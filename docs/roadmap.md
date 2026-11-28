@@ -49,11 +49,13 @@ Plus Email (project 35: the thread as message cards with the reply as its last c
 - `SPA-452` `record-tabs` — the many side of a paired relationship is a record tab with a table (Team, Associated deals, People, Companies, custom objects'); the rail keeps a three-row preview with `All n ›` (D115). Project 42; `afk`.
 - `SPA-458` `head-quick` — a record head offers New note and New task as two icons before its verbs (A4). Project 42; `afk`, after SPA-450.
 - `SPA-459` `rail-set` — the rail's `n empty` row opens in place into `Set <attribute>` rows, then `New attribute…` and `Fewer`. Project 42; `afk`.
-- `SPA-450` `tasks-1` — one task window for new and edit; `T` opens it on every page; the row menu drops its two edit windows (D113). Project 36; `afk`.
-- `SPA-451` `tasks-2` — the Tasks page: a fixed pane, a person chip (`Mine` by default), plain bands, a Done log in week bands (D113). Project 36; `afk`, after SPA-450 and SPA-440.
-- `SPA-454` `tasks-3` — a record's and a space's Tasks section: everyone's open tasks, five rows then `n more ›`, Undo on a tick (D113). Project 36; `afk`, after SPA-450.
-- `SPA-455` `tasks-4` — Today's tasks and the sidebar's `n due` are your own; a task opens in the window (D113). Project 36; `afk`, after SPA-450.
-- `SPA-456` `tasks-5` — a task made from an action item keeps its write-up; pending items head Tasks › Open (D113). Project 36; `migration`, `afk`, after SPA-442 and SPA-451.
+- `SPA-450` `tasks-1` — one task window for new and edit; `T` opens it on every page; the row menu holds `Open <record>`, `Move to`, `Copy link` and `Delete…` behind the drawn confirm (D113). Project 36; `afk`.
+- `SPA-451` `tasks-2` — the Tasks page: a fixed pane, `Mine · Everyone`, tall serif rows for what is overdue or due today and small rows for the rest, the task box that presses in, a Done log (D113). Project 36; `afk`, after SPA-450.
+- `SPA-454` `tasks-3` — a record's and a space's Tasks section: everyone's open tasks in the small row, five then `n more ›`, Undo on a tick (D113). Project 36; `afk`, after SPA-451.
+- `SPA-455` `tasks-4` — Today's tasks and the sidebar's `n due` are your own; a task opens in the window (D113). Project 36; `afk`, after SPA-451.
+- `SPA-456` `tasks-5` — a task made from an action item keeps its write-up and stays in the write-up's list as a task row; pending items head Tasks › Open (D113). Project 36; `migration`, `afk`, after SPA-450 and SPA-451.
+- `SPA-505` `tasks-6` — the ruler of days above the open tasks: a cell a day for five weeks, one square a task, a count past three (D113). Project 36; `afk`, after SPA-451.
+- `SPA-506` `tasks-7` — `Filter`, the arrange menu and search on the Tasks page (D113). Project 36; `afk`, after SPA-451.
 - `SPA-471` `deps-1` — drop `@tailwindcss/typography` (unused) and `dotenv`/`dotenv-cli` (Node 22 reads env files); the site sets in IBM Plex. Project 40; `afk`.
 - `SPA-472` `errors-1` — a failed query shows its area's plain line and logs the cause; every failure class carries a message; one query failure per area; unknown `/api` paths answer 404 (D117). Project 40; `afk`.
 - `SPA-490` `toasts-1` — an error toast closes after 10 seconds; only one whose failure shows nowhere else stays until dismissed. Project 40; `afk`.
