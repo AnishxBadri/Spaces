@@ -184,12 +184,14 @@ export function TallTaskRow(props: RowProps) {
           onOpen={props.onOpen}
           className="font-serif text-head"
         />
-        <span className="flex min-w-0 items-center gap-3.5">
+        {/* Clipped, so a second record never runs under the end lane. */}
+        <span className="flex min-w-0 items-center gap-3.5 overflow-hidden">
           <Records task={task} omit={omit} />
         </span>
       </span>
       <Who who={who} />
-      <span className="flex w-24 shrink-0 justify-end">{end}</span>
+      {/* On a phone the lane is as wide as its words, which leaves the task the room. */}
+      <span className="flex shrink-0 justify-end md:w-24">{end}</span>
       <MoreMenu variant="row" label={task.content} items={menu} />
     </li>
   )

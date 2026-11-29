@@ -18,6 +18,7 @@ import { user } from '@spaces/db/schema/auth'
 import { DONE_WINDOW } from './bands'
 import type { TasksTab } from './bands'
 import type { DueDay } from './due'
+import { TASK_RECORD_KINDS } from './kinds'
 
 /**
  * The /tasks read, outside the server-fn barrel so a test can run it without
@@ -255,7 +256,14 @@ export const listTasksProgram = Effect.fn('listTasksProgram')(function* (
               kind: entity.kind,
             })
             .from(entity)
-            .where(eq(entity.id, about))
+            // Only a kind a task can be about is named: a note's id must
+            // not read its title back.
+            .where(
+              and(
+                eq(entity.id, about),
+                inArray(entity.kind, TASK_RECORD_KINDS),
+              ),
+            )
             .limit(1),
         )).at(0) ?? null)
 
