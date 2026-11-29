@@ -54,6 +54,9 @@ Plus Email (project 35: the thread as message cards with the reply as its last c
 - `SPA-509` — a record's Cmd-K offers New note beside New task, through the head's own create-and-open. Project 40; `afk`.
 - `SPA-510` — a rail picker says so when a typed term matches no record, instead of showing the bare field. Project 40; `afk`.
 - `SPA-511` — an empty status attribute never prints a `Set status` row in the rail that does nothing. Project 40; `afk`.
+- `SPA-512` — linking or unlinking a record is one link on or off at the server, so two edits to the same relationship at once both survive. Project 40; `afk`.
+- `SPA-513` — a record's folded head on a phone has no room for the record's name. Project 40; `hitl` (what the folded bar keeps on a phone).
+- `SPA-514` — a relationship tab's Filter leaves out the field the tab is already narrowed by. Project 40; `afk`.
 - `SPA-486` `mcp-schema` — an MCP tool's JSON Schema is generated from its Effect decoder; a live MCP client check. Project 40; `afk`.
 - `SPA-487` `schema-tidy` — one plain-record guard, the registry's error wording, no exports kept only for tests. Project 40; `afk`.
 - `SPA-488` `auth-links` — `/join` and `/reset` require their token; a link without one says so. Project 40; `afk`.
