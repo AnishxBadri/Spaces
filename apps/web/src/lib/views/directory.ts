@@ -344,7 +344,7 @@ export const listCompaniesPageProgram = Effect.fn('listCompaniesPageProgram')(
  * any custom reference — so the cells can print them. Merged-away targets
  * are left out: their links have already moved to the winner.
  */
-async function referenceNamesFor(
+export async function referenceNamesFor(
   ids: Array<string>,
 ): Promise<Record<string, { name: string }>> {
   if (ids.length === 0) return {}

@@ -804,6 +804,7 @@ export function RailGroup({
   empty = false,
   add,
   change,
+  all,
   children,
 }: {
   label: string
@@ -811,6 +812,8 @@ export function RailGroup({
   empty?: boolean | undefined
   add?: ((trigger: ReactElement) => ReactNode) | undefined
   change?: string | undefined
+  /** Before the `+`: the group's way to its full list (`All n ›`). */
+  all?: ReactNode
   children?: ReactNode
 }) {
   if (empty)
@@ -823,6 +826,9 @@ export function RailGroup({
     <section aria-label={label} className="flex flex-col">
       <div className="flex h-7 items-center justify-between gap-3">
         <h2 className="min-w-0 truncate text-ui text-graphite">{label}</h2>
+        {all === undefined ? null : (
+          <span className="ml-auto flex shrink-0 items-center">{all}</span>
+        )}
         {add ? (
           add(
             change === undefined ? (

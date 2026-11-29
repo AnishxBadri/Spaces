@@ -581,7 +581,10 @@ describe('recordSearch', () => {
     ],
     ["{ tab: 'files' }", { tab: 'files' }, { tab: 'files' }],
     ["{ tab: 'history' }", { tab: 'history' }, { tab: 'history' }],
-    ["{ tab: 'context' }", { tab: 'context' }, { tab: undefined }],
+    // Slug-shaped: a relationship tab's id; the page opens Overview when
+    // the record has none by that name.
+    ["{ tab: 'context' }", { tab: 'context' }, { tab: 'context' }],
+    ["{ tab: 'Team!' }", { tab: 'Team!' }, { tab: undefined }],
     ['{ tab: 4 }', { tab: 4 }, { tab: undefined }],
     ['{ tab: undefined }', { tab: undefined }, { tab: undefined }],
     [

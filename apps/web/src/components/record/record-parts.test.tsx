@@ -320,10 +320,11 @@ describe('the tab head', () => {
     expect(overview?.hasAttribute('data-empty')).toBe(false)
     expect(classes(overview)).toContain('text-foreground')
     expect(doc.body.textContent).not.toMatch(/Context/)
-    const list = doc.querySelector('[role="tablist"]')
-    expect(classes(list)).toContain('h-11')
+    // The record's bar folds, so its line is the tablist's row with `More`.
+    const line = doc.querySelector('[role="tablist"]')?.parentElement ?? null
+    expect(classes(line)).toContain('h-11')
     // Pinned under the folded head only below `xl`; in the pane it never moves.
-    const bar = list?.parentElement ?? null
+    const bar = line?.parentElement ?? null
     expect(classes(bar)).toEqual(
       expect.arrayContaining([
         'bg-bone',
@@ -361,7 +362,7 @@ describe('the tab head', () => {
 describe('which tab opens', () => {
   it('reads ?tab= as a deep link and anything else as none', () => {
     expect(recordSearch.parse({ tab: 'files' })).toEqual({ tab: 'files' })
-    expect(recordSearch.parse({ tab: 'context' })).toEqual({})
+    expect(recordSearch.parse({ tab: 'Context!' })).toEqual({})
     expect(recordSearch.parse({})).toEqual({})
   })
 

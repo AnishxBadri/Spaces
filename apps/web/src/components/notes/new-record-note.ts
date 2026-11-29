@@ -6,11 +6,11 @@ import {
   fileNoteAgainst,
 } from '#/lib/server-fns'
 import {
-  RECORD_TABS,
+  DEFAULT_RECORD_TAB,
+  isRecordTabParam,
   linkedRecordTab,
-  openRecordTab,
 } from '#/lib/records/record-tabs'
-import type { RecordTab } from '#/lib/records/record-tabs'
+import type { RecordTabId } from '#/lib/records/record-tabs'
 
 /** The record a new note is born about, as `createNote` takes it. */
 export type NoteAbout = {
@@ -29,7 +29,7 @@ export type NoteAbout = {
  */
 export function useNewRecordNote(
   about: NoteAbout,
-  tab?: RecordTab | undefined,
+  tab?: RecordTabId | undefined,
 ): {
   newNote: () => Promise<void>
   fromTemplate: (templateId: string) => Promise<void>
@@ -46,12 +46,11 @@ export function useNewRecordNote(
         // the Notes tab.
         tab:
           tab ??
-          openRecordTab(
-            linkedRecordTab({
-              tab: RECORD_TABS.find((t) => t === prev.tab),
-              modal: prev.modal,
-            }),
-          ),
+          linkedRecordTab({
+            tab: isRecordTabParam(prev.tab) ? prev.tab : undefined,
+            modal: prev.modal,
+          }) ??
+          DEFAULT_RECORD_TAB,
         modal: 'note' as const,
         id,
       }),

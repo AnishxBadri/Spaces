@@ -226,28 +226,3 @@ export const getPerson = createServerFn()
     await requireUser()
     return Effect.runPromise(getPersonProgram(data.id))
   })
-
-export const setPersonCompany = createServerFn({ method: 'POST' })
-  .validator(
-    input(
-      Schema.Struct({
-        personId: uuid,
-        companyId: uuid,
-        action: Schema.Literals(['link', 'unlink']),
-      }),
-    ),
-  )
-  .handler(async ({ data }) => {
-    const u = await requireUser()
-    // One company on or off the person's `companies`, through the one write
-    // path: an `attribute_event` and the `references` link it materializes.
-    const { setPersonCompanyProgram } = await import('../people/companies')
-    const { effectFn } = await import('./effect')
-    await effectFn(setPersonCompanyProgram)({
-      personId: data.personId,
-      companyId: data.companyId,
-      action: data.action,
-      actor: { type: 'user', id: u.id },
-    })
-    return { ok: true }
-  })

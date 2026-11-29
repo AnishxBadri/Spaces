@@ -1,9 +1,17 @@
-import { useEffect, useId, useRef } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 import {
   PIN_UNDER_HEAD_BAR,
   PIN_UNDER_HEAD_BAR_NARROW,
 } from '#/components/head-fold'
+import { ChevronDown } from '#/components/icons'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  MenuCheck,
+} from '#/components/ui/dropdown-menu'
 import type { FolderScroll } from '#/lib/folder-scroll'
 import { cn } from '#/lib/utils'
 
@@ -38,6 +46,11 @@ import { cn } from '#/lib/utils'
  *   with the table card's right border under it.
  * - A switch transitions the text colour only: the open tab's fill
  *   switches at once, so no frame shows two half-drawn tabs.
+ * - `fold` folds the tabs that do not fit, from the end, into one
+ *   `More ▾` at the bar's end: a button whose menu lists them with their
+ *   counts, never a tab. The open tab always shows, taking the last place
+ *   when it would fold. Measured in a layout effect: the server and the
+ *   first render draw every tab, and the fold lands before paint.
  *
  * Generic over the tab ids so a caller with a union gets it back in
  * `onValueChange`.
@@ -83,6 +96,39 @@ export function nextTabIndex(
   }
 }
 
+/**
+ * Which tabs fold into `More ▾`, by index, from each tab's width, the room
+ * the bar has and the `More` button's width: none when they all fit or the
+ * bar is unmeasured, else the ones past the last that fits beside `More`,
+ * with the open tab taking the last place when it is among them.
+ */
+function foldedTabs(
+  widths: ReadonlyArray<number>,
+  available: number,
+  more: number,
+  open: number,
+): Array<number> {
+  const total = widths.reduce((a, w) => a + w, 0)
+  if (available <= 0 || total <= available) return []
+  const room = available - more
+  const shown: Array<number> = []
+  let used = 0
+  for (const [i, w] of widths.entries()) {
+    if (used + w > room) break
+    shown.push(i)
+    used += w
+  }
+  if (!shown.includes(open)) {
+    const own = widths.at(open) ?? 0
+    while (shown.length > 0 && used + own > room) {
+      const last = shown.pop()
+      used -= last === undefined ? 0 : (widths.at(last) ?? 0)
+    }
+    shown.push(open)
+  }
+  return widths.flatMap((_, i) => (shown.includes(i) ? [] : [i]))
+}
+
 /** The rule between a list's tabs and its tools. */
 export function TabDivider() {
   return (
@@ -105,6 +151,7 @@ export function Tabs<T extends string>({
   plain = false,
   trail,
   flush = false,
+  fold = false,
   labelId,
   children,
   className,
@@ -125,6 +172,8 @@ export function Tabs<T extends string>({
   trail?: ReactNode
   /** The trail ends on the folder's right edge: a list's search box. */
   flush?: boolean | undefined
+  /** Tabs that do not fit fold into `More ▾`; a bar with no `trail` only. */
+  fold?: boolean | undefined
   /**
    * The open tab's label carries this id, so what the tab shows (a list's
    * table) can be named by it; the count stays out of the name.
@@ -146,6 +195,62 @@ export function Tabs<T extends string>({
   // The open tab is brought into the bar whenever it changes, a deep link
   // included; only the bar scrolls, never the window.
   const scrollRef = useRef<HTMLDivElement>(null)
+
+  // Folding: null until measured, so the server and the first client render
+  // draw every tab. Widths are read while every tab shows and kept, since a
+  // folded tab has none; a change of tabs or counts unfolds and reads again.
+  const folding = fold && trail === undefined
+  const [folded, setFolded] = useState<ReadonlyArray<number> | null>(null)
+  const widths = useRef<Array<number>>([])
+  const measuredFor = useRef<string | null>(null)
+  const moreRef = useRef<HTMLButtonElement>(null)
+  const focusNext = useRef<number | null>(null)
+  const shape = items.map((t) => `${t.id}:${String(t.count ?? '')}`).join('|')
+  const refold = useRef(() => {})
+  refold.current = () => {
+    const bar = scrollRef.current
+    if (!folding || !bar) return
+    const next = foldedTabs(
+      widths.current,
+      bar.clientWidth,
+      moreRef.current?.offsetWidth ?? 0,
+      selected,
+    )
+    setFolded((prev) =>
+      prev !== null &&
+      prev.length === next.length &&
+      prev.every((i, k) => i === next[k])
+        ? prev
+        : next,
+    )
+  }
+  useLayoutEffect(() => {
+    if (!folding) return
+    if (measuredFor.current !== shape) {
+      if (folded !== null && folded.length > 0) {
+        setFolded(null)
+        return
+      }
+      widths.current = items.map((_, i) => refs.current[i]?.offsetWidth ?? 0)
+      measuredFor.current = shape
+    }
+    refold.current()
+  }, [folding, shape, selected, folded, items])
+  useEffect(() => {
+    const bar = scrollRef.current
+    if (!folding || !bar || typeof ResizeObserver === 'undefined') return
+    const watch = new ResizeObserver(() => refold.current())
+    watch.observe(bar)
+    return () => watch.disconnect()
+  }, [folding])
+  // A key that moved onto a folded tab focuses it once it shows.
+  useEffect(() => {
+    const at = focusNext.current
+    if (at === null || at !== selected) return
+    focusNext.current = null
+    refs.current[at]?.focus()
+  }, [selected, folded])
+  const foldedSet = new Set(folding ? (folded ?? []) : [])
   useEffect(() => {
     const bar = scrollRef.current
     const open = refs.current[selected]
@@ -163,7 +268,8 @@ export function Tabs<T extends string>({
     if (next === null || !item) return
     e.preventDefault()
     if (item.id !== value) onValueChange(item.id)
-    refs.current[next]?.focus()
+    if (foldedSet.has(next)) focusNext.current = next
+    else refs.current[next]?.focus()
   }
 
   // The open tab stands on this foot line. The line is a `before:` so it
@@ -184,8 +290,9 @@ export function Tabs<T extends string>({
       onKeyDown={onKeyDown}
       // Alone, the tablist is the line, as wide as its tabs or the bar,
       // whichever is wider, so the line runs under every tab as it scrolls.
+      // Folding, the line is its row with `More ▾`.
       className={
-        trail === undefined
+        trail === undefined && !folding
           ? cn(line, 'w-max min-w-full')
           : 'flex shrink-0 items-end'
       }
@@ -214,6 +321,7 @@ export function Tabs<T extends string>({
             {...(children !== undefined ? { 'aria-controls': panelId } : {})}
             tabIndex={open ? 0 : -1}
             {...(empty ? { 'data-empty': true } : {})}
+            hidden={foldedSet.has(i)}
             disabled={disabled}
             onClick={() => {
               if (!open) onValueChange(t.id)
@@ -253,6 +361,46 @@ export function Tabs<T extends string>({
     </div>
   )
 
+  const moreTabs = items.filter((_, i) => foldedSet.has(i))
+  const more = folding ? (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          ref={moreRef}
+          type="button"
+          data-tab-more
+          // Unfolded it still renders, out of the flow and unseen, so its
+          // width is known before the first fold.
+          {...(moreTabs.length === 0
+            ? { 'aria-hidden': true, tabIndex: -1 }
+            : {})}
+          disabled={disabled}
+          className={cn(
+            'focus-ring-inset flex h-9 shrink-0 items-center gap-1 px-3 text-ui whitespace-nowrap text-foreground',
+            moreTabs.length === 0 && 'invisible absolute',
+          )}
+        >
+          More
+          <ChevronDown aria-hidden className="size-4 text-graphite" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-40">
+        {moreTabs.map((t) => (
+          <DropdownMenuItem
+            key={t.id}
+            icon={<MenuCheck checked={false} />}
+            onSelect={() => onValueChange(t.id)}
+          >
+            <span className="min-w-0 flex-1 truncate">{t.label}</span>
+            {t.count !== undefined && t.count > 0 ? (
+              <span className="tabular mono text-micro">{t.count}</span>
+            ) : null}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  ) : null
+
   return (
     <div
       className={cn('flex flex-col', pane && 'xl:min-h-0 xl:flex-1', className)}
@@ -268,7 +416,14 @@ export function Tabs<T extends string>({
             pin,
           )}
         >
-          {list}
+          {folding ? (
+            <div className={cn(line, 'min-w-full')}>
+              {list}
+              {more}
+            </div>
+          ) : (
+            list
+          )}
         </div>
       ) : (
         <div data-tab-bar className={cn(line, pin)}>

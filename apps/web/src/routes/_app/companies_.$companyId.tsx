@@ -2,6 +2,7 @@ import { splitReadouts } from '#/lib/records/overview'
 import { pickSearch } from '#/lib/records/pick-search'
 import { createFileRoute, redirect, useRouter } from '@tanstack/react-router'
 import { useMemo } from 'react'
+import type { ReactElement } from 'react'
 import { toast } from 'sonner'
 import { AttributeCreateDialog } from '#/components/attributes/attribute-create-dialog'
 import { RailField } from '#/components/attributes/rail-field'
@@ -24,8 +25,11 @@ import {
   RelationSection,
   RelationSections,
   relationRows,
+  useRelationEdit,
   withDerived,
 } from '#/components/record/relation-section'
+import { useRelationTabs } from '#/components/record/relation-tab'
+import { relationTabOf } from '#/lib/records/relation-tabs'
 import {
   LongTextParagraphs,
   useLongTextPick,
@@ -75,7 +79,6 @@ import {
   listRecordNotes,
   listRegistry,
   listSpaces,
-  setPersonCompany,
   updateRecord,
 } from '#/lib/server-fns'
 
@@ -166,15 +169,37 @@ function CompanyRecordPage() {
   const router = useRouter()
   const go = Route.useNavigate()
   const search = Route.useSearch()
-  const [tab, changeTab] = useRecordTab(
-    linkedRecordTab(search),
-    (next) =>
-      void go({ search: { tab: next }, replace: true, resetScroll: false }),
-  )
 
   // Both sides of each relationship come from the one resolver.
   const team = relationRows(company.relations, 'team', true)
   const deals = relationRows(company.relations, 'associated_deals', true)
+  const teamEdit = useRelationEdit({
+    recordId: company.id,
+    slug: 'team',
+    name: 'Team',
+    multi: true,
+    rows: team,
+  })
+  // A deal is added to a company by making it here, as the rail does.
+  const newDeal = (trigger: ReactElement) => (
+    <CreateDealDialog
+      registry={dealRegistry}
+      presetCompany={{ id: company.id, name: company.name }}
+      trigger={trigger}
+    />
+  )
+  const relationTabs = useRelationTabs({
+    record: { id: company.id, name: company.name },
+    defs: registry,
+    halves: company.relations,
+    add: { associated_deals: newDeal },
+  })
+  const [tab, changeTab] = useRecordTab(
+    linkedRecordTab(search),
+    relationTabs.map((t) => t.id),
+    (next) =>
+      void go({ search: { tab: next }, replace: true, resetScroll: false }),
+  )
   const values = withDerived(company.values, company.relations)
   const rail = recordRailDefs('company', registry)
   const longText = useLongTextPick(() => changeTab('overview'))
@@ -318,6 +343,7 @@ function CompanyRecordPage() {
             <RelationSection
               label="Team"
               rows={team}
+              tab={relationTabOf(relationTabs, 'team')}
               mark={(p) => <InitialsMark name={p.name} outline />}
               lane={(p) =>
                 p.id in company.teamRoles ? (
@@ -332,51 +358,23 @@ function CompanyRecordPage() {
                   placeholder="Add a person…"
                   eager
                   search={searchPeople}
-                  onPick={async (hit) => {
-                    await setPersonCompany({
-                      data: {
-                        personId: hit.id,
-                        companyId: company.id,
-                        action: 'link',
-                      },
-                    })
-                    void router.invalidate()
-                  }}
+                  onPick={(hit) => teamEdit.link(hit.id)}
                 />
               )}
-              onRemove={(p) =>
-                void setPersonCompany({
-                  data: {
-                    personId: p.id,
-                    companyId: company.id,
-                    action: 'unlink',
-                  },
-                })
-                  .then(() => router.invalidate())
-                  .catch((err: unknown) =>
-                    toast.error(
-                      err instanceof Error ? err.message : 'Could not remove',
-                    ),
-                  )
-              }
+              onRemove={teamEdit.unlink}
             />
 
             <RelationSection
               label="Associated deals"
               rows={deals}
+              tab={relationTabOf(relationTabs, 'associated_deals')}
               lane={(d) => {
                 const stage = company.dealStages[d.id]
                 return stage && stageDef ? (
                   <OptionChip def={stageDef} id={stage} className="shrink-0" />
                 ) : null
               }}
-              add={(trigger) => (
-                <CreateDealDialog
-                  registry={dealRegistry}
-                  presetCompany={{ id: company.id, name: company.name }}
-                  trigger={trigger}
-                />
-              )}
+              add={newDeal}
             />
 
             <RelationSections
@@ -384,7 +382,7 @@ function CompanyRecordPage() {
               defs={registry}
               halves={company.relations}
               skip={OWN_SECTIONS.company}
-              onAdd={saveValue}
+              tabs={relationTabs}
             />
 
             <RecordSpacesSection
@@ -403,6 +401,7 @@ function CompanyRecordPage() {
           tab={tab}
           onTabChange={changeTab}
           counts={recordTabCounts({ notes, timeline, documents })}
+          relations={relationTabs}
           panels={{
             overview: (
               <RecordOverview

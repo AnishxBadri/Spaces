@@ -37,6 +37,7 @@ import {
 import { isLongText, recordRailDefs } from '#/lib/records/rail-defs'
 import { RecordSpacesSection } from '#/components/record/spaces-section'
 import { RecordTabs, useRecordTab } from '#/components/record/record-tabs'
+import { useRelationTabs } from '#/components/record/relation-tab'
 import { RecordOverview } from '#/components/record/record-overview'
 import { RecordNotes } from '#/components/record/record-notes'
 import { RecordFiles } from '#/components/record-files'
@@ -155,8 +156,14 @@ function ObjectRecordPage() {
   const values = withDerived(record.values, record.relations)
   const go = Route.useNavigate()
   const search = Route.useSearch()
+  const relationTabs = useRelationTabs({
+    record: { id: record.id, name: record.name },
+    defs: registry,
+    halves: record.relations,
+  })
   const [tab, changeTab] = useRecordTab(
     linkedRecordTab(search),
+    relationTabs.map((t) => t.id),
     (next) =>
       void go({ search: { tab: next }, replace: true, resetScroll: false }),
   )
@@ -318,7 +325,7 @@ function ObjectRecordPage() {
               recordId={record.id}
               defs={registry}
               halves={record.relations}
-              onAdd={saveValue}
+              tabs={relationTabs}
             />
 
             {/* The records that point here outside any relationship, one
@@ -371,6 +378,7 @@ function ObjectRecordPage() {
           tab={tab}
           onTabChange={changeTab}
           counts={recordTabCounts({ notes, timeline, documents })}
+          relations={relationTabs}
           panels={{
             overview: (
               <RecordOverview

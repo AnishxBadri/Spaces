@@ -268,6 +268,38 @@ export const listObjectRecords = createServerFn()
     )
   })
 
+/**
+ * A relationship tab's table: the records one of a record's relationship
+ * attributes (`slug`) holds, as the target object's list reads them, with
+ * the tab's own filter and sort; `relationTableProgram` is imported inside
+ * the handler because this module is re-exported by the client barrel.
+ */
+export const listRelationTable = createServerFn()
+  .validator(
+    input(
+      Schema.Struct({
+        recordId: uuid,
+        slug: Schema.String.check(
+          Schema.isMinLength(1),
+          Schema.isMaxLength(64),
+        ),
+        ...pagedListShape,
+      }),
+    ),
+  )
+  .handler(async ({ data }) => {
+    await requireUser()
+    const { relationTableProgram } =
+      await import('#/lib/records/relation-table')
+    const { effectFn } = await import('./effect')
+    return effectFn(relationTableProgram)(
+      data.recordId,
+      data.slug,
+      data.conditions ?? [],
+      pageOptions(data),
+    )
+  })
+
 /** The registry-generated record page's data. */
 export const getObjectRecord = createServerFn()
   .validator(input(Schema.Struct({ id: uuid })))

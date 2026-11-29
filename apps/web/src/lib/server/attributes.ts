@@ -63,15 +63,26 @@ const listRegistryProgram = Effect.fn('listRegistryProgram')(function* (
             db
               .select({
                 id: attribute.id,
+                slug: attribute.slug,
                 name: attribute.name,
                 objectPlural: objectDef.plural,
                 archived: attribute.archived,
+                options: attribute.options,
               })
               .from(attribute)
               .innerJoin(objectDef, eq(objectDef.id, attribute.objectId))
               .where(inArray(attribute.id, pairIds)),
           'Registry read failed',
-        )).map((p) => [p.id, p]),
+        )).map(({ options, ...p }) => [
+          p.id,
+          {
+            ...p,
+            // Whether the pair holds many and must hold one: a record tab
+            // reads them to know if unlinking would empty a required value.
+            multi: options.multi === true,
+            required: options.required === true,
+          },
+        ]),
   )
   return listed.map((d) => ({
     id: d.id,

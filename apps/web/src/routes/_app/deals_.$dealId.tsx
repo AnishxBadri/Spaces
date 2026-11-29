@@ -38,6 +38,7 @@ import {
   RelationSection,
   RelationSections,
   relationRows,
+  useRelationEdit,
   withDerived,
 } from '#/components/record/relation-section'
 import {
@@ -52,6 +53,8 @@ import {
 import { PropertyFold } from '#/components/record/property-fold'
 import { RecordSpacesSection } from '#/components/record/spaces-section'
 import { RecordTabs, useRecordTab } from '#/components/record/record-tabs'
+import { useRelationTabs } from '#/components/record/relation-tab'
+import { relationTabOf } from '#/lib/records/relation-tabs'
 import { RecordOverview } from '#/components/record/record-overview'
 import { RecordNotes } from '#/components/record/record-notes'
 import { RecordFiles } from '#/components/record-files'
@@ -163,8 +166,14 @@ function DealRecordPage() {
   const [moveOpen, setMoveOpen] = useState(false)
   const go = Route.useNavigate()
   const search = Route.useSearch()
+  const relationTabs = useRelationTabs({
+    record: { id: deal.id, name: deal.name },
+    defs: registry,
+    halves: deal.relations,
+  })
   const [tab, changeTab] = useRecordTab(
     linkedRecordTab(search),
+    relationTabs.map((t) => t.id),
     (next) =>
       void go({ search: { tab: next }, replace: true, resetScroll: false }),
   )
@@ -204,6 +213,13 @@ function DealRecordPage() {
   // Both sides of each relationship come from the one resolver.
   const people = relationRows(deal.relations, 'people', false)
   const peopleIds = useMemo(() => people.map((p) => p.id), [people])
+  const peopleEdit = useRelationEdit({
+    recordId: deal.id,
+    slug: 'people',
+    name: 'People',
+    multi: true,
+    rows: people,
+  })
   const company = relationRows(deal.relations, 'company', false)
   const values = withDerived(deal.values, deal.relations)
   const rail = recordRailDefs('deal', registry)
@@ -453,6 +469,7 @@ function DealRecordPage() {
             <RelationSection
               label="People"
               rows={people}
+              tab={relationTabOf(relationTabs, 'people')}
               mark={(p) => <InitialsMark name={p.name} />}
               add={(trigger) => (
                 <PickPopover
@@ -460,12 +477,10 @@ function DealRecordPage() {
                   placeholder="Add a person…"
                   eager
                   search={searchPeople}
-                  onPick={(hit) => save({ people: [...peopleIds, hit.id] })}
+                  onPick={(hit) => peopleEdit.link(hit.id)}
                 />
               )}
-              onRemove={(p) =>
-                void save({ people: peopleIds.filter((id) => id !== p.id) })
-              }
+              onRemove={peopleEdit.unlink}
             />
 
             <RelationSections
@@ -473,7 +488,7 @@ function DealRecordPage() {
               defs={registry}
               halves={deal.relations}
               skip={OWN_SECTIONS.deal}
-              onAdd={(slug, value) => save({ [slug]: value })}
+              tabs={relationTabs}
             />
 
             <RecordSpacesSection
@@ -492,6 +507,7 @@ function DealRecordPage() {
           tab={tab}
           onTabChange={changeTab}
           counts={recordTabCounts({ notes, timeline, documents })}
+          relations={relationTabs}
           panels={{
             overview: (
               <RecordOverview

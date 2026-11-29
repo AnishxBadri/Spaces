@@ -505,7 +505,7 @@ function ViewLabel({
  * record's own editor for that type, so a select condition picks from the
  * same options a record does.
  */
-function FilterPopover({
+export function FilterPopover({
   registry,
   conditions,
   onChange,

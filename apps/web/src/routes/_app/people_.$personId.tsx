@@ -43,11 +43,14 @@ import {
   RelationSection,
   RelationSections,
   relationRows,
+  useRelationEdit,
   withDerived,
 } from '#/components/record/relation-section'
 import { PropertyFold } from '#/components/record/property-fold'
 import { RecordSpacesSection } from '#/components/record/spaces-section'
 import { RecordTabs, useRecordTab } from '#/components/record/record-tabs'
+import { useRelationTabs } from '#/components/record/relation-tab'
+import { relationTabOf } from '#/lib/records/relation-tabs'
 import { RecordOverview } from '#/components/record/record-overview'
 import { RecordPicture } from '#/components/record/record-picture'
 import { LogInteractionDialog } from '#/components/log-interaction-dialog'
@@ -83,7 +86,6 @@ import {
   listRecordNotes,
   listRegistry,
   listSpaces,
-  setPersonCompany,
   updateRecord,
 } from '#/lib/server-fns'
 
@@ -168,8 +170,14 @@ function PersonRecordPage() {
   const router = useRouter()
   const go = Route.useNavigate()
   const search = Route.useSearch()
+  const relationTabs = useRelationTabs({
+    record: { id: person.id, name: person.name },
+    defs: registry,
+    halves: person.relations,
+  })
   const [tab, changeTab] = useRecordTab(
     linkedRecordTab(search),
+    relationTabs.map((t) => t.id),
     (next) =>
       void go({ search: { tab: next }, replace: true, resetScroll: false }),
   )
@@ -178,6 +186,20 @@ function PersonRecordPage() {
   // Both sides of each relationship come from the one resolver.
   const companies = relationRows(person.relations, 'companies', false)
   const deals = relationRows(person.relations, 'deals', true)
+  const companiesEdit = useRelationEdit({
+    recordId: person.id,
+    slug: 'companies',
+    name: 'Companies',
+    multi: true,
+    rows: companies,
+  })
+  const dealsEdit = useRelationEdit({
+    recordId: person.id,
+    slug: 'deals',
+    name: 'Deals',
+    multi: true,
+    rows: deals,
+  })
   const values = withDerived(person.values, person.relations)
   // Beside the name: `role · company`.
   const nameMeta = [role, companies.at(0)?.name]
@@ -344,6 +366,7 @@ function PersonRecordPage() {
             <RelationSection
               label="Companies"
               rows={companies}
+              tab={relationTabOf(relationTabs, 'companies')}
               mark={() => <DitherMark size={14} />}
               lane={(_, i) =>
                 i === 0 && role ? (
@@ -358,59 +381,26 @@ function PersonRecordPage() {
                   placeholder="Add a company…"
                   eager
                   search={searchCompanies}
-                  onPick={async (hit) => {
-                    await setPersonCompany({
-                      data: {
-                        personId: person.id,
-                        companyId: hit.id,
-                        action: 'link',
-                      },
-                    })
-                    void router.invalidate()
-                  }}
+                  onPick={(hit) => companiesEdit.link(hit.id)}
                 />
               )}
-              onRemove={(c) =>
-                void setPersonCompany({
-                  data: {
-                    personId: person.id,
-                    companyId: c.id,
-                    action: 'unlink',
-                  },
-                })
-                  .then(() => router.invalidate())
-                  .catch((err: unknown) =>
-                    toast.error(
-                      err instanceof Error ? err.message : 'Could not remove',
-                    ),
-                  )
-              }
+              onRemove={companiesEdit.unlink}
             />
 
             <RelationSection
               label="Deals"
               rows={deals}
+              tab={relationTabOf(relationTabs, 'deals')}
               add={(trigger) => (
                 <PickPopover
                   trigger={trigger}
                   placeholder="Add to a deal…"
                   eager
                   search={searchDeals}
-                  onPick={(hit) =>
-                    saveValue('deals', [...deals.map((d) => d.id), hit.id])
-                  }
+                  onPick={(hit) => dealsEdit.link(hit.id)}
                 />
               )}
-              onRemove={(d) =>
-                void saveValue(
-                  'deals',
-                  deals.filter((x) => x.id !== d.id).map((x) => x.id),
-                ).catch((err: unknown) =>
-                  toast.error(
-                    err instanceof Error ? err.message : 'Could not remove',
-                  ),
-                )
-              }
+              onRemove={dealsEdit.unlink}
             />
 
             <RelationSections
@@ -418,7 +408,7 @@ function PersonRecordPage() {
               defs={registry}
               halves={person.relations}
               skip={OWN_SECTIONS.person}
-              onAdd={saveValue}
+              tabs={relationTabs}
             />
 
             {/* Inbound record-references outside any relationship, one
@@ -471,6 +461,7 @@ function PersonRecordPage() {
           tab={tab}
           onTabChange={changeTab}
           counts={recordTabCounts({ notes, timeline, documents })}
+          relations={relationTabs}
           panels={{
             overview: (
               <RecordOverview

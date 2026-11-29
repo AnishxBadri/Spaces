@@ -143,6 +143,7 @@ export function RecordTable<T>({
   rowEndWidth = TRAILING_WIDTH,
   joined = false,
   folder = false,
+  frameless = false,
 }: {
   table: Table<T>
   /** Column pinned to the left edge while the rest scrolls under it. */
@@ -205,6 +206,11 @@ export function RecordTable<T>({
    * tab bar over it the table is a rule card.
    */
   folder?: boolean | undefined
+  /**
+   * The table sits inside a frame it does not draw: a record's folder,
+   * whose tab holds it under its own toolbar.
+   */
+  frameless?: boolean | undefined
 }) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const rows = table.getRowModel().rows
@@ -293,9 +299,13 @@ export function RecordTable<T>({
       data-table-box
       data-frame={folder ? 'folder' : 'card'}
       className={cn(
-        'isolate flex min-h-0 flex-1 flex-col border-x border-b bg-paper',
-        folder ? 'border-hairline' : 'border-rule',
-        !joined && 'border-t',
+        'isolate flex min-h-0 flex-1 flex-col bg-paper',
+        !frameless &&
+          cn(
+            'border-x border-b',
+            folder ? 'border-hairline' : 'border-rule',
+            !joined && 'border-t',
+          ),
       )}
     >
       {/* The frame draws the scroller's focus marks: on the scroller they
