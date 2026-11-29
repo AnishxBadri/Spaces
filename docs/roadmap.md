@@ -52,6 +52,9 @@ Plus Email (project 35: the thread as message cards with the reply as its last c
 - `SPA-504` — a citation's label is resolved without asking whether the reader may read its source, in Ask and in the brief's `Ask about this`. Project 40; `afk`.
 - `SPA-507` — in the task window `↵` after picking a day reopens the day sheet instead of creating the task (focus stays on the field's button); a tick on Today reloads its data twice. Project 40; `afk`.
 - `SPA-508` — the Meetings page runs sideways on a phone: its bar's Filter and search overflow at 390px (Tasks shows only the tabs and `Mine · Everyone` under `md`). Project 40; `afk`.
+- `SPA-509` — a record's Cmd-K offers New note beside New task, through the head's own create-and-open. Project 40; `afk`.
+- `SPA-510` — a rail picker says so when a typed term matches no record, instead of showing the bare field. Project 40; `afk`.
+- `SPA-511` — an empty status attribute never prints a `Set status` row in the rail that does nothing. Project 40; `afk`.
 - `SPA-486` `mcp-schema` — an MCP tool's JSON Schema is generated from its Effect decoder; a live MCP client check. Project 40; `afk`.
 - `SPA-487` `schema-tidy` — one plain-record guard, the registry's error wording, no exports kept only for tests. Project 40; `afk`.
 - `SPA-488` `auth-links` — `/join` and `/reset` require their token; a link without one says so. Project 40; `afk`.
