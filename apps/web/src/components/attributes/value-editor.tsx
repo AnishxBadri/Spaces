@@ -548,6 +548,10 @@ function TextLikeEditor({ def, value, onSave, variant }: Props) {
   // input over it holding the whole value for the click that edits it.
   const monoRow = variant === 'field' && MONO_VALUE_TYPES.has(def.type)
   const href = variant === 'field' && def.type === 'url' ? webHref(draft) : null
+  // A single url, email, domain or phone copies as a multi-valued one does;
+  // a form is filling a record in, so it has no copy.
+  const copyable = variant !== 'form' && MONO_VALUE_TYPES.has(def.type)
+  const [copied, copy] = useCopiedValue()
   const area = useRef<HTMLTextAreaElement>(null)
   useLayoutEffect(() => {
     const el = area.current
@@ -682,11 +686,16 @@ function TextLikeEditor({ def, value, onSave, variant }: Props) {
       ) : null}
     </span>
   )
-  if (!(variant === 'field' && def.type === 'url')) return box
-  // One shape with or without the link: wrapping the box only once the draft
-  // reads as a url would remount the input under the second slash typed.
+  if (!copyable) return box
+  // One shape with or without the link and the copy: wrapping the box only
+  // once the draft reads as a value would remount the input mid-typing.
   return (
-    <span className="flex w-full min-w-0 items-center gap-1">
+    <span
+      className={cn(
+        'group/pick flex w-full min-w-0 items-center gap-1',
+        variant === 'cell' && 'h-full pr-1',
+      )}
+    >
       {box}
       {href === null ? null : (
         <a
@@ -699,6 +708,16 @@ function TextLikeEditor({ def, value, onSave, variant }: Props) {
         >
           ↗
         </a>
+      )}
+      {/* After the link, so ↗ stays beside the value and the copy takes the
+          lane's end. Shown once a value is stored; it copies the draft,
+          which is what the blur from a click here has just written. */}
+      {display === '' ? null : (
+        <CopyAfter
+          label={shown === '' ? display : shown}
+          held={copied !== null}
+          onCopy={() => copy(draft.trim() === '' ? display : draft.trim())}
+        />
       )}
     </span>
   )
@@ -893,6 +912,34 @@ function LaneTip({
   )
 }
 
+/**
+ * The copy after a value off the menu, in a cell or a property row: shown
+ * while its `group/pick` is hovered or holds focus, so nothing reflows. The
+ * caller owns the copy, so one copy at a time says `Copied`.
+ */
+function CopyAfter({
+  label,
+  held,
+  onCopy,
+}: {
+  label: string
+  held: boolean
+  onCopy: () => void
+}) {
+  return (
+    <LaneTip label="Copy" held={held}>
+      <button
+        type="button"
+        aria-label={`Copy ${label}`}
+        onClick={onCopy}
+        className="focus-ring pointer-events-auto flex size-4 shrink-0 items-center justify-center text-graphite opacity-0 transition-opacity duration-150 group-focus-within/pick:opacity-100 group-hover/pick:opacity-100 hover:text-foreground focus-visible:opacity-100"
+      >
+        <icon.copy className="size-4" />
+      </button>
+    </LaneTip>
+  )
+}
+
 /** Hands focus to the next row (or the one before) as `row` leaves the menu. */
 function focusNeighbour(row: Element | null) {
   const items = [
@@ -1003,16 +1050,11 @@ function MultiTextPicker({ def, value, onSave, variant }: Props) {
 
   const copyAfter = (v: string) =>
     copyable ? (
-      <LaneTip label="Copy" held={copiedOutside === v}>
-        <button
-          type="button"
-          aria-label={`Copy ${shown(v)}`}
-          onClick={() => copyOutside(v)}
-          className="focus-ring pointer-events-auto flex size-4 shrink-0 items-center justify-center text-graphite opacity-0 transition-opacity duration-150 group-focus-within/pick:opacity-100 group-hover/pick:opacity-100 hover:text-foreground focus-visible:opacity-100"
-        >
-          <icon.copy className="size-4" />
-        </button>
-      </LaneTip>
+      <CopyAfter
+        label={shown(v)}
+        held={copiedOutside === v}
+        onCopy={() => copyOutside(v)}
+      />
     ) : null
 
   const printed = (
