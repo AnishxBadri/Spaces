@@ -165,8 +165,6 @@ function RelationTable({
     recordId: record.id,
     slug: def.slug,
     name: def.name,
-    multi: true,
-    rows: held,
   })
   const [sorting, setSorting] = useState<SortingState>(() =>
     defaultSorting(def),

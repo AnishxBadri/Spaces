@@ -1,6 +1,6 @@
 import { Link, useRouter } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useMemo, useRef } from 'react'
+import { useMemo } from 'react'
 import type { ReactElement, ReactNode } from 'react'
 import { toast } from 'sonner'
 import { isDerived } from '@spaces/core/attributes/relationship'
@@ -15,11 +15,10 @@ import type { RecordTabId } from '#/lib/records/record-tabs'
 import {
   canUnlink,
   holdsManyHere,
-  relationNext,
   relationTabOf,
 } from '#/lib/records/relation-tabs'
 import type { RelationTab } from '#/lib/records/relation-tabs'
-import { updateRecord } from '#/lib/server-fns'
+import { setRelation } from '#/lib/server-fns'
 
 /** A record on the far side of a relationship, as the resolver names it. */
 export type RelationRow = {
@@ -72,48 +71,30 @@ export const RELATION_TABLE_KEY = 'relation-table'
 /**
  * One relationship's writes, shared by its rail group and its tab: a
  * record joins it, or leaves it with a toast whose `Undo` joins it again.
- * - Each is the half's whole value through `updateRecord`, the one write
- *   path; a derived half's write lands on its owner. Leaving never
- *   deletes the record.
- * - `rows` are the records the half holds now, as the resolver read them;
- *   a write reads the latest, so an Undo after a reload starts from it.
+ * - Each sends one id and the action through `setRelation`; the server
+ *   reads the stored value inside the write, so a stale page never drops
+ *   another page's link. A derived half's write lands on its owner.
+ *   Leaving never deletes the record.
  * - After a write the page reloads and every relationship table re-reads.
  */
 export function useRelationEdit({
   recordId,
   slug,
   name,
-  multi,
-  rows,
 }: {
   recordId: string
   slug: string
   /** The attribute's name, as the toast says it. */
   name: string
-  multi: boolean
-  rows: ReadonlyArray<{ id: string }>
 }): {
   link: (id: string) => Promise<void>
   unlink: (row: { id: string; name: string }) => void
 } {
   const router = useRouter()
   const queryClient = useQueryClient()
-  const held = useRef<ReadonlyArray<string>>(rows.map((r) => r.id))
-  useEffect(() => {
-    held.current = rows.map((r) => r.id)
-  }, [rows])
 
-  async function write(id: string, action: 'link' | 'unlink') {
-    await updateRecord({
-      data: {
-        id: recordId,
-        patch: { [slug]: relationNext(held.current, id, action, multi) },
-      },
-    })
-    held.current =
-      action === 'link'
-        ? [...held.current.filter((h) => h !== id), id]
-        : held.current.filter((h) => h !== id)
+  async function write(otherId: string, action: 'link' | 'unlink') {
+    await setRelation({ data: { recordId, slug, otherId, action } })
     void router.invalidate()
     void queryClient.invalidateQueries({ queryKey: [RELATION_TABLE_KEY] })
   }
@@ -270,7 +251,7 @@ type PairDef = {
  * own for, either half, read through the resolver. A derived half whose
  * owner is archived stores nothing and is left out.
  * - The `+` and a row's unlink are `useRelationEdit`'s, the tab's writes;
- *   `setValues` puts a derived half's write on its owner.
+ *   `setRelation` puts a derived half's write on its owner.
  * - A relationship with a tab (`tabs`) previews three rows and `All n ›`.
  */
 export function RelationSections({
@@ -315,13 +296,7 @@ function PairSection({
   tab: RecordTabId | undefined
 }) {
   const multi = holdsManyHere(def)
-  const edit = useRelationEdit({
-    recordId,
-    slug: def.slug,
-    name: def.name,
-    multi,
-    rows,
-  })
+  const edit = useRelationEdit({ recordId, slug: def.slug, name: def.name })
   const targetObjectId = def.options.targetObjectId
   const targetKind = def.options.targetKind
   const search = useMemo(

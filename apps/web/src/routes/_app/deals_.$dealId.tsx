@@ -217,8 +217,6 @@ function DealRecordPage() {
     recordId: deal.id,
     slug: 'people',
     name: 'People',
-    multi: true,
-    rows: people,
   })
   const company = relationRows(deal.relations, 'company', false)
   const values = withDerived(deal.values, deal.relations)

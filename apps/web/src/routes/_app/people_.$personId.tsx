@@ -190,15 +190,11 @@ function PersonRecordPage() {
     recordId: person.id,
     slug: 'companies',
     name: 'Companies',
-    multi: true,
-    rows: companies,
   })
   const dealsEdit = useRelationEdit({
     recordId: person.id,
     slug: 'deals',
     name: 'Deals',
-    multi: true,
-    rows: deals,
   })
   const values = withDerived(person.values, person.relations)
   // Beside the name: `role · company`.

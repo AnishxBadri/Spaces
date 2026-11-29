@@ -177,8 +177,6 @@ function CompanyRecordPage() {
     recordId: company.id,
     slug: 'team',
     name: 'Team',
-    multi: true,
-    rows: team,
   })
   // A deal is added to a company by making it here, as the rail does.
   const newDeal = (trigger: ReactElement) => (

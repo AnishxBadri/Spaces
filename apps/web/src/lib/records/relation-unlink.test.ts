@@ -1,12 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import { relationNext } from './relation-tabs'
 
 /**
- * `Remove from team` and its Undo, as the tab sends them: the company's
- * derived `team` half written whole through `setValues`, which lands on
- * each person's `companies`. Removing unlinks and keeps the person; Undo
- * links them again, and the tab's table reads both.
+ * `Remove from team` and its Undo, as the tab sends them: one link off and
+ * on the company's derived `team` half through `setRelationProgram`, which
+ * lands on the person's `companies`. Removing unlinks and keeps the person;
+ * Undo links them again, and the tab's table reads both.
  */
 
 async function actorId() {
@@ -26,6 +25,7 @@ describe('removing a row from a relationship tab', () => {
     const { recordRelationsProgram } =
       await import('@spaces/core/writes/read/relations')
     const { relationTableProgram } = await import('./relation-table')
+    const { setRelationProgram } = await import('./relation-edit')
 
     const tag = randomUUID().slice(0, 8)
     const actor = { type: 'user' as const, id: await actorId() }
@@ -62,12 +62,19 @@ describe('removing a row from a relationship tab', () => {
     const held = await team()
     expect(held).toEqual([selvam, kavya].sort())
 
+    const edit = (action: 'link' | 'unlink') =>
+      Effect.runPromise(
+        setRelationProgram({
+          recordId: co.id,
+          slug: 'team',
+          otherId: kavya,
+          action,
+          actor,
+        }),
+      )
+
     // Remove Kavya from Team.
-    await setValues({
-      entityId: co.id,
-      patch: { team: relationNext(held, kavya, 'unlink', true) },
-      actor,
-    })
+    await edit('unlink')
     expect(await team()).toEqual([selvam])
     expect(await tab()).toEqual([selvam])
     const kept = await db
@@ -85,11 +92,7 @@ describe('removing a row from a relationship tab', () => {
     expect(kept.at(0)?.values.companies ?? []).toEqual([])
 
     // Undo: the same write, linking her again.
-    await setValues({
-      entityId: co.id,
-      patch: { team: relationNext(await team(), kavya, 'link', true) },
-      actor,
-    })
+    await edit('link')
     expect(await team()).toEqual([selvam, kavya].sort())
     expect(await tab()).toEqual([selvam, kavya].sort())
   })

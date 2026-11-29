@@ -316,6 +316,23 @@ export const getCompany = createServerFn()
     return Effect.runPromise(getCompanyProgram(data.id))
   })
 
+/**
+ * After a values write commits: the embeddable values it set queued (core
+ * hands them back rather than reaching the queue), and the domain events
+ * for a deal's new party and an identity the record gained, which may
+ * start auto-enrich. These fail as they always have.
+ */
+const afterValuesWrite = Effect.fn('afterValuesWrite')(function* (
+  result: Pick<SetValuesResult, 'reembed' | 'dealParties' | 'identityAdded'>,
+) {
+  for (const s of result.reembed)
+    yield* Effect.promise(() => enqueueSourceEmbed(s))
+  for (const party of result.dealParties)
+    yield* Effect.promise(() => emitDomainEvent(dealLinked(party, 'manual')))
+  for (const added of result.identityAdded)
+    yield* Effect.promise(() => emitDomainEvent(added))
+})
+
 const updateRecordProgram = Effect.fn('updateRecordProgram')(function* (
   data: {
     readonly id: string
@@ -349,17 +366,7 @@ const updateRecordProgram = Effect.fn('updateRecordProgram')(function* (
     })
     identity = result.identity
     identityValues = result.identityValues
-    // After the commit: the embeddable values this write set, queued here
-    // because core hands them back rather than reaching the queue. These
-    // fail as they always have.
-    for (const s of result.reembed)
-      yield* Effect.promise(() => enqueueSourceEmbed(s))
-    // A company or person this write made a deal's party.
-    for (const party of result.dealParties)
-      yield* Effect.promise(() => emitDomainEvent(dealLinked(party, 'manual')))
-    // A domain or email the record gained: auto-enrich may run now.
-    for (const added of result.identityAdded)
-      yield* Effect.promise(() => emitDomainEvent(added))
+    yield* afterValuesWrite(result)
     // The pipeline→portfolio seam: a deal reaching Invested births a
     // holding (idempotent — follow-ons land on the existing one).
     if (patch.stage === 'invested') {
@@ -399,6 +406,50 @@ export const updateRecord = createServerFn({ method: 'POST' })
     const u = await requireUser()
     return Effect.runPromise(updateRecordProgram(data, u.id))
   })
+
+/**
+ * One record joining or leaving a relationship on a record, either half:
+ * the server reads the stored value inside the write and puts one link on
+ * or takes one off, so two pages editing the same relationship never undo
+ * each other. A derived half's write lands on its owner.
+ */
+export const setRelation = createServerFn({ method: 'POST' })
+  .validator(
+    input(
+      Schema.Struct({
+        recordId: uuid,
+        slug: Schema.String.check(Schema.isMinLength(1)),
+        otherId: uuid,
+        action: Schema.Literals(['link', 'unlink']),
+      }),
+    ),
+  )
+  .handler(async ({ data }) => {
+    const u = await requireUser()
+    return Effect.runPromise(setRelationServerProgram(data, u.id))
+  })
+
+const setRelationServerProgram = Effect.fn('setRelationServerProgram')(
+  function* (
+    data: {
+      readonly recordId: string
+      readonly slug: string
+      readonly otherId: string
+      readonly action: 'link' | 'unlink'
+    },
+    actorId: string,
+  ) {
+    const { setRelationProgram } = yield* Effect.promise(
+      () => import('../records/relation-edit'),
+    )
+    const result = yield* setRelationProgram({
+      ...data,
+      actor: { type: 'user', id: actorId },
+    })
+    if (result) yield* afterValuesWrite(result)
+    return { ok: true, changed: result !== null }
+  },
+)
 
 const spaceTagInput = input(Schema.Struct({ entityId: uuid, spaceId: uuid }))
 
