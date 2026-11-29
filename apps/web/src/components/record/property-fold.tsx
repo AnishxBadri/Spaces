@@ -34,6 +34,8 @@ const FOOT_ROW =
  * - The `n empty` row and `Fewer` are one button, so focus stays on it.
  * - `away`: attributes printed elsewhere (long text, in Overview). Never a
  *   filled row; empty, it is listed and its click goes to `onPickAway`.
+ * - A status is set nowhere on the rail (`ValueEditor` only reads it outside
+ *   a form), so an empty one is neither listed nor counted.
  * - `create` renders the caller's create window, held open by the fold.
  * - `after`: a read-only row after the last filled row, before the fold
  *   (a record's lone readout).
@@ -63,12 +65,14 @@ export function PropertyFold<TDef extends FoldDef>({
   const [listed, setListed] = useState<ReadonlyArray<string>>([])
   const isAway = (d: TDef) => away?.(d) === true
   const isEmpty = (d: TDef) => isEmptyValue(valueOf(d))
+  // An empty row the fold may offer: a Set row must open something.
+  const isUnset = (d: TDef) => d.type !== 'status' && isEmpty(d)
   // A long text leaves the list once it has a value: Overview prints it.
   const inList = (d: TDef) =>
-    open && (isEmpty(d) || (!isAway(d) && listed.includes(d.slug)))
+    open && (isUnset(d) || (!isAway(d) && listed.includes(d.slug)))
   const filled = defs.filter((d) => !isAway(d) && !isEmpty(d) && !inList(d))
   const list = defs.filter(inList)
-  const emptyCount = defs.filter(isEmpty).length
+  const emptyCount = defs.filter(isUnset).length
 
   const rows: Array<ReactNode> = [
     ...filled.map((d) => (
@@ -119,7 +123,7 @@ export function PropertyFold<TDef extends FoldDef>({
         data-property-foot
         aria-expanded={open}
         onClick={() => {
-          if (!open) setListed(defs.filter(isEmpty).map((d) => d.slug))
+          if (!open) setListed(defs.filter(isUnset).map((d) => d.slug))
           setOpen(!open)
         }}
         className={FOOT_ROW}

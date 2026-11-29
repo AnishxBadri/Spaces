@@ -441,6 +441,9 @@ describe('the empty attributes fold', () => {
   const description = attr('description', 'Description', 'text', {
     longText: true,
   })
+  const phase = attr('phase', 'Phase', 'status', {
+    options: [{ id: 'live', label: 'Live', group: 'active' }],
+  })
 
   /** A rail over values it holds, so a set row prints as a filled one. */
   function Rail({
@@ -527,7 +530,8 @@ describe('the empty attributes fold', () => {
     const picked: Array<string> = []
     const el = await mount(
       <Rail
-        defs={[location, description, industry, arr]}
+        // An empty status has no rail editor: never a Set row, never counted.
+        defs={[location, phase, description, industry, arr]}
         initial={{ location: 'Pune' }}
         onPickAway={(d) => picked.push(d.slug)}
       />,
