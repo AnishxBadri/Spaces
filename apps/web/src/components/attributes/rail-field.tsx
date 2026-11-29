@@ -63,7 +63,6 @@ export function RailField({
 }) {
   const [editing, setEditing] = useState(false)
   const { error, attempt, reject, save } = useRejectedWrite(def.slug, onSave)
-  const TypeIcon = attributeIcon(def)
 
   return (
     <PropertyCell
@@ -72,15 +71,7 @@ export function RailField({
       reject={reject}
       label={
         <>
-          <TypeIcon aria-hidden className="mr-1 size-4 shrink-0" />
-          <span
-            className="min-w-0 truncate"
-            title={
-              def.description ? `${def.name}: ${def.description}` : def.name
-            }
-          >
-            {def.name}
-          </span>
+          <AttributeLaneName def={def} />
           {attr ? (
             <button
               type="button"
@@ -127,6 +118,32 @@ export function RailField({
         </WithWhereFrom>
       </MaybeAiCell>
     </PropertyCell>
+  )
+}
+
+/**
+ * An attribute's name on the rail's label lane: its type's glyph, then the
+ * name on one line, cut with the whole name (and description) in its title.
+ */
+export function AttributeLaneName({
+  def,
+}: {
+  def: Pick<RegistryEntry, 'name' | 'type'> & {
+    options?: RegistryEntry['options'] | undefined
+    description?: string | null | undefined
+  }
+}) {
+  const TypeIcon = attributeIcon(def)
+  return (
+    <>
+      <TypeIcon aria-hidden className="mr-1 size-4 shrink-0" />
+      <span
+        className="min-w-0 truncate"
+        title={def.description ? `${def.name}: ${def.description}` : def.name}
+      >
+        {def.name}
+      </span>
+    </>
   )
 }
 

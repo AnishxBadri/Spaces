@@ -1,10 +1,11 @@
-import { act } from 'react'
+import { act, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AttributeDialog } from '#/components/attributes/attribute-dialog'
 import type { EditableAttribute } from '#/components/attributes/attribute-dialog'
+import { RailField } from '#/components/attributes/rail-field'
 import { ValueEditor } from '#/components/attributes/value-editor'
 import type { RegistryEntry } from '#/components/attributes/value-editor'
 import { ClockProvider } from '#/components/clock'
@@ -427,46 +428,198 @@ describe('a long text paragraph', () => {
   })
 })
 
-describe('the fold and long text', () => {
-  const defs = [
-    { slug: 'location', name: 'Location', type: 'text', value: 'Pune' },
-    { slug: 'description', name: 'Description', type: 'text', value: 'Sats' },
-    { slug: 'thesis', name: 'Thesis', type: 'text', value: null },
-  ]
-  type Def = (typeof defs)[number]
-  const away = (d: Def) => d.slug === 'description' || d.slug === 'thesis'
+describe('the empty attributes fold', () => {
+  const attr = (
+    slug: string,
+    name: string,
+    attrType = 'text',
+    options: RegistryEntry['options'] = null,
+  ): RegistryEntry => ({ slug, name, type: attrType, options, isSystem: false })
+  const location = attr('location', 'Location')
+  const industry = attr('industry', 'Industry')
+  const arr = attr('arr', 'ARR', 'number')
+  const description = attr('description', 'Description', 'text', {
+    longText: true,
+  })
 
-  it('never prints a long text as a row, offers an empty one, and sends its pick to Overview', async () => {
+  /** A rail over values it holds, so a set row prints as a filled one. */
+  function Rail({
+    defs: initialDefs,
+    initial,
+    onPickAway,
+    create = false,
+  }: {
+    defs: Array<RegistryEntry>
+    initial: Record<string, unknown>
+    onPickAway?: (def: RegistryEntry) => void
+    create?: boolean
+  }) {
+    const [defs, setDefs] = useState(initialDefs)
+    const [values, setValues] = useState(initial)
+    return (
+      <PropertyGrid>
+        <PropertyFold
+          defs={defs}
+          valueOf={(d) => values[d.slug]}
+          away={(d) => d.options?.longText === true}
+          onPickAway={onPickAway}
+          render={(d) => (
+            <RailField
+              key={d.slug}
+              def={d}
+              value={values[d.slug] ?? null}
+              objectPlural="Companies"
+              onSave={(v) => {
+                setValues((now) => ({ ...now, [d.slug]: v }))
+                return Promise.resolve()
+              }}
+            />
+          )}
+          create={
+            create
+              ? ({ open, onOpenChange }) =>
+                  open ? (
+                    <button
+                      type="button"
+                      data-created
+                      onClick={() => {
+                        setDefs((now) => [...now, attr('fit', 'Thesis fit')])
+                        onOpenChange(false)
+                      }}
+                    />
+                  ) : null
+              : undefined
+          }
+        />
+      </PropertyGrid>
+    )
+  }
+
+  const click = (el: Element) =>
+    fire(el, new MouseEvent('click', { bubbles: true }))
+  const labels = (el: HTMLElement) =>
+    [...el.querySelectorAll('[data-property-label]')].map((l) => l.textContent)
+  const resting = (el: HTMLElement) =>
+    [...el.querySelectorAll('[data-empty-dash]')].map((d) => d.textContent)
+  const foot = (el: HTMLElement) => {
+    const found = el.querySelector<HTMLButtonElement>('[data-property-foot]')
+    if (found === null) throw new Error('no fold row')
+    return found
+  }
+  const named = (el: HTMLElement, text: string) => {
+    const found = [...el.querySelectorAll('button')].find(
+      (b) => b.textContent === text,
+    )
+    if (found === undefined) throw new Error(`no ${text}`)
+    return found
+  }
+  async function setText(el: HTMLElement, name: string, text: string) {
+    const area = el.querySelector<HTMLTextAreaElement>(
+      `textarea[aria-label="${name}"]`,
+    )
+    if (area === null) throw new Error(`no ${name} editor`)
+    await fire(area, new FocusEvent('focusin', { bubbles: true }))
+    type(area, text)
+    await fire(area, new FocusEvent('focusout', { bubbles: true }))
+  }
+
+  it('opens in place into a Set row per empty attribute, keeping focus on its button, and sends a long text to Overview', async () => {
     const picked: Array<string> = []
     const el = await mount(
-      <PropertyFold
-        defs={defs}
-        valueOf={(d) => d.value}
-        render={(d) => (
-          <p key={d.slug} data-row={d.slug}>
-            {d.slug}
-          </p>
-        )}
-        away={away}
+      <Rail
+        defs={[location, description, industry, arr]}
+        initial={{ location: 'Pune' }}
         onPickAway={(d) => picked.push(d.slug)}
       />,
     )
-    const rows = () =>
-      [...el.querySelectorAll('[data-row]')].map((r) =>
-        r.getAttribute('data-row'),
-      )
-    expect(rows()).toEqual(['location'])
-    const foot = el.querySelector('[data-property-foot]')
-    if (foot === null) throw new Error('no foot')
-    expect(foot.textContent).toBe('1 empty+')
-    await fire(foot, new MouseEvent('click', { bubbles: true }))
-    const thesis = [...document.querySelectorAll('button')].find(
-      (b) => b.textContent === 'Thesistext',
+    expect(labels(el)).toEqual(['Location'])
+    expect(foot(el).textContent).toBe('3 empty')
+    expect(foot(el).getAttribute('aria-expanded')).toBe('false')
+    const pressed = foot(el)
+    pressed.focus()
+    await click(pressed)
+    expect(labels(el)).toEqual(['Location', 'Description', 'Industry', 'ARR'])
+    expect(el.textContent).toContain('Set description')
+    expect(resting(el)).toEqual(['Set industry', 'Set ARR'])
+    expect(document.querySelector('[data-radix-popper-content-wrapper]')).toBe(
+      null,
     )
-    if (thesis === undefined) throw new Error('not offered')
-    await fire(thesis, new MouseEvent('click', { bubbles: true }))
-    expect(picked).toEqual(['thesis'])
-    expect(rows()).toEqual(['location'])
+    expect(foot(el)).toBe(pressed)
+    expect(pressed.textContent).toBe('Fewer')
+    expect(pressed.getAttribute('aria-expanded')).toBe('true')
+    expect(document.activeElement).toBe(pressed)
+    // The long text edits in Overview: the click opens nothing in the rail.
+    await click(named(el, 'Set description'))
+    expect(picked).toEqual(['description'])
+    expect(el.querySelector('textarea[aria-label="Description"]')).toBeNull()
+  })
+
+  it('sets a value from its Set row, which stays in its place as a filled row', async () => {
+    const el = await mount(
+      <Rail defs={[industry, location, arr]} initial={{ location: 'Pune' }} />,
+    )
+    await click(foot(el))
+    expect(labels(el)).toEqual(['Location', 'Industry', 'ARR'])
+    await setText(el, 'Industry', 'Lasers')
+    expect(labels(el)).toEqual(['Location', 'Industry', 'ARR'])
+    expect(
+      el.querySelector<HTMLTextAreaElement>('textarea[aria-label="Industry"]')
+        ?.value,
+    ).toBe('Lasers')
+    expect(resting(el)).toEqual(['Set ARR'])
+    expect(foot(el).textContent).toBe('Fewer')
+  })
+
+  it('ends the list on New attribute…, whose new attribute joins the open list', async () => {
+    const el = await mount(
+      <Rail
+        defs={[location, industry]}
+        initial={{ location: 'Pune' }}
+        create
+      />,
+    )
+    expect(() => named(el, 'New attribute…')).toThrow()
+    await click(foot(el))
+    const ends = [...el.querySelectorAll('button')]
+      .map((b) => b.textContent)
+      .slice(-2)
+    expect(ends).toEqual(['New attribute…', 'Fewer'])
+    await click(named(el, 'New attribute…'))
+    const created = el.querySelector('[data-created]')
+    if (created === null) throw new Error('no create window')
+    await click(created)
+    expect(labels(el)).toEqual(['Location', 'Industry', 'Thesis fit'])
+    expect(resting(el)).toEqual(['Set industry', 'Set thesis fit'])
+    expect(foot(el).textContent).toBe('Fewer')
+    act(() => root?.unmount())
+    // Nothing empty: New attribute… alone, never a 0 empty; without
+    // create, no row at all.
+    const full = await mount(
+      <Rail defs={[location]} initial={{ location: 'Pune' }} create />,
+    )
+    expect(full.querySelector('[data-property-foot]')).toBeNull()
+    expect(named(full, 'New attribute…')).toBeDefined()
+    act(() => root?.unmount())
+    const bare = await mount(
+      <Rail defs={[location]} initial={{ location: 'Pune' }} />,
+    )
+    expect(bare.querySelectorAll('button')).toHaveLength(0)
+  })
+
+  it('folds back on Fewer: a set row in its registry place, the rest counted', async () => {
+    const el = await mount(
+      <Rail defs={[industry, location, arr]} initial={{ location: 'Pune' }} />,
+    )
+    expect(foot(el).textContent).toBe('2 empty')
+    await click(foot(el))
+    await setText(el, 'Industry', 'Lasers')
+    const pressed = foot(el)
+    pressed.focus()
+    await click(pressed)
+    expect(labels(el)).toEqual(['Industry', 'Location'])
+    expect(pressed.textContent).toBe('1 empty')
+    expect(pressed.getAttribute('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(pressed)
   })
 })
 

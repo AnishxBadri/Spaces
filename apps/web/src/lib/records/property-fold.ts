@@ -9,13 +9,13 @@ export function isEmptyValue(value: unknown): boolean {
   return false
 }
 
-/** The filled attributes in order, then the empty ones, from one list. */
-export function splitByFilled<TDef>(
-  defs: ReadonlyArray<TDef>,
-  valueOf: (def: TDef) => unknown,
-): { filled: Array<TDef>; empty: Array<TDef> } {
-  const filled: Array<TDef> = []
-  const empty: Array<TDef> = []
-  for (const d of defs) (isEmptyValue(valueOf(d)) ? empty : filled).push(d)
-  return { filled, empty }
+/**
+ * An empty row's resting words in the open fold: `Set ` and the name with
+ * its first letter lowered, unless the first word is an acronym or carries
+ * an inner capital (`Set ARR`, `Set LinkedIn`), which stays as written.
+ */
+export function setLabel(name: string): string {
+  const first = name.split(/\s/, 1).at(0) ?? ''
+  const kept = /\p{Lu}/u.test(first.slice(1))
+  return `Set ${kept ? name : name.charAt(0).toLowerCase() + name.slice(1)}`
 }

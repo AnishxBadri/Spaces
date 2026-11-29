@@ -1,5 +1,12 @@
 import { ChevronDown, icon } from '#/components/icons'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import type { KeyboardEvent, ReactElement } from 'react'
 import { toast } from 'sonner'
 import {
@@ -64,13 +71,26 @@ const pickerChrome = (variant: Variant) =>
   )
 
 /**
+ * What an empty value prints at rest in place of the dash: the rail fold's
+ * `Set <attribute>` while it lists the empty attributes. `null` is the dash.
+ */
+export const EmptyRestLabel = createContext<string | null>(null)
+
+/**
  * An empty value: one em dash in sans graphite whatever face the value would
  * print in, because in mono an em dash reads as a hyphen.
  */
 function EmptyDash() {
+  const label = useContext(EmptyRestLabel)
   return (
-    <span data-empty-dash className="font-sans text-ui text-graphite">
-      —
+    <span
+      data-empty-dash
+      className={cn(
+        'font-sans text-ui text-graphite',
+        label !== null && 'min-w-0 truncate',
+      )}
+    >
+      {label ?? '—'}
     </span>
   )
 }

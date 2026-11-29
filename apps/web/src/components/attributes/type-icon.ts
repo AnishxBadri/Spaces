@@ -49,7 +49,11 @@ function isAttributeType(type: string): type is AttributeType {
  * The glyph a rail label leads with. A relationship draws its target kind's
  * noun (a company's building, a person), falling back to the link.
  */
-export function attributeIcon(def: RegistryEntry): IconComponent {
+export function attributeIcon(
+  def: Pick<RegistryEntry, 'type'> & {
+    options?: RegistryEntry['options'] | undefined
+  },
+): IconComponent {
   if (def.type === 'record_reference') {
     const target = def.options?.targetKind
     const kind = typeof target === 'string' ? KIND_ICONS[target] : undefined

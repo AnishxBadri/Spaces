@@ -12,7 +12,6 @@ import {
   macroFigure,
 } from '#/components/record-timeline'
 import { ClockProvider } from '#/components/clock'
-import { PropertyFold } from './property-fold'
 import { RecordNotes } from './record-notes'
 import type { RecordNoteRow } from './record-notes'
 import type { MacroFacts } from '#/lib/timeline/record'
@@ -297,106 +296,6 @@ const threadIds = (el: HTMLElement) =>
   [...el.querySelectorAll('li[data-thread]')].map((r) =>
     r.getAttribute('data-thread'),
   )
-
-describe('the empties fold', () => {
-  const defs = [
-    { slug: 'description', name: 'Description', type: 'text', value: 'Sats' },
-    { slug: 'founders', name: 'Founders', type: 'record_reference', value: [] },
-    { slug: 'twitter', name: 'Twitter', type: 'url', value: null },
-    { slug: 'location', name: 'Location', type: 'text', value: '  ' },
-  ]
-  type Def = (typeof defs)[number]
-  const render = (d: Def) => (
-    <p key={d.slug} data-row={d.slug}>
-      {d.slug}
-    </p>
-  )
-  const rows = (el: HTMLElement) =>
-    [...el.querySelectorAll('[data-row]')].map((r) =>
-      r.getAttribute('data-row'),
-    )
-
-  it('shows the filled values and folds the empties into one n empty + row', async () => {
-    const el = await mount(
-      <PropertyFold defs={defs} valueOf={(d) => d.value} render={render} />,
-    )
-    expect(rows(el)).toEqual(['description'])
-    const foot = el.querySelector('[data-property-foot]')
-    expect(foot?.className.split(' ')).toEqual(
-      expect.arrayContaining(['h-8', 'bg-bone', 'text-label', 'text-graphite']),
-    )
-    expect(foot?.textContent).toBe('3 empty+')
-    expect(foot?.getAttribute('aria-label')).toBe('Add an attribute')
-  })
-
-  it('opens a search of the empties, name and mono type, and picks one into the grid', async () => {
-    const el = await mount(
-      <PropertyFold defs={defs} valueOf={(d) => d.value} render={render} />,
-    )
-    const foot = el.querySelector('[data-property-foot]')
-    if (foot === null) throw new Error('no foot')
-    await click(foot)
-    const input = document.querySelector<HTMLInputElement>(
-      'input[placeholder="Add an attribute…"]',
-    )
-    expect(input).not.toBeNull()
-    const offered = [
-      ...document.querySelectorAll('[aria-label="Empty attributes"] button'),
-    ].map((b) => b.textContent)
-    expect(offered).toEqual([
-      'Foundersrecord reference',
-      'Twitterurl',
-      'Locationtext',
-    ])
-    expect(document.body.textContent).not.toMatch(/New attribute…/)
-    await click(button(/^Twitterurl$/))
-    expect(rows(el)).toEqual(['description', 'twitter'])
-  })
-
-  it("ends the popover on New attribute…, which opens the caller's window", async () => {
-    const seen: Array<boolean> = []
-    const el = await mount(
-      <PropertyFold
-        defs={defs}
-        valueOf={(d) => d.value}
-        render={render}
-        create={({ open }) => {
-          seen.push(open)
-          return open ? <p data-creating /> : null
-        }}
-      />,
-    )
-    const foot = el.querySelector('[data-property-foot]')
-    if (foot === null) throw new Error('no foot')
-    await click(foot)
-    await click(button(/^New attribute…$/))
-    expect(seen.at(-1)).toBe(true)
-    expect(el.querySelector('[data-creating]')).not.toBeNull()
-  })
-
-  it('draws no row when nothing is empty and nothing creates', async () => {
-    const el = await mount(
-      <PropertyFold
-        defs={defs.slice(0, 1)}
-        valueOf={(d) => d.value}
-        render={render}
-      />,
-    )
-    expect(el.querySelector('[data-property-foot]')).toBeNull()
-  })
-
-  it('keeps the row for the + alone when nothing is empty, with no 0', async () => {
-    const el = await mount(
-      <PropertyFold
-        defs={defs.slice(0, 1)}
-        valueOf={(d) => d.value}
-        render={render}
-        create={() => null}
-      />,
-    )
-    expect(el.querySelector('[data-property-foot]')?.textContent).toBe('+')
-  })
-})
 
 describe('the Interactions tab', () => {
   const items: Items = [
