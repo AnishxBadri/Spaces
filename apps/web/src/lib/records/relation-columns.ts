@@ -44,6 +44,18 @@ export function hasLastContact(kind: ListKind): boolean {
 }
 
 /**
+ * A target list's attributes less the relationship's other half: on the
+ * tab every row holds this record there, so the half's column would only
+ * name it again and a filter on it could only empty the table.
+ */
+export function withoutPair<TDef extends { slug: string }>(
+  registry: ReadonlyArray<TDef>,
+  pairSlug: string | null,
+): Array<TDef> {
+  return registry.filter((d) => d.slug !== pairSlug)
+}
+
+/**
  * The columns a relationship tab shows after the name, four in all at
  * most: the target list's next attributes in its order, less the
  * relationship's other half (it would only name this record again), then
@@ -57,9 +69,10 @@ export function relationTabColumns<TDef extends ColumnDef>(
 ): { attributes: Array<TDef>; lastContact: boolean } {
   const lastContact = hasLastContact(kind)
   return {
-    attributes: listAttributeOrder(kind, registry)
-      .filter((d) => d.slug !== pairSlug)
-      .slice(0, lastContact ? 2 : 3),
+    attributes: withoutPair(listAttributeOrder(kind, registry), pairSlug).slice(
+      0,
+      lastContact ? 2 : 3,
+    ),
     lastContact,
   }
 }

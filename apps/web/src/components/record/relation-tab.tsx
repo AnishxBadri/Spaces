@@ -40,6 +40,7 @@ import { pickSearch } from '#/lib/records/pick-search'
 import {
   relationTabColumns,
   relationTabSort,
+  withoutPair,
 } from '#/lib/records/relation-columns'
 import { relationTabId } from '#/lib/records/record-tabs'
 import {
@@ -204,6 +205,12 @@ function RelationTable({
   const total = pages?.at(-1)?.total ?? 0
 
   const pairSlug = def.pair?.slug ?? null
+  // The tab's conditions live in its state alone, so none can name the
+  // pair: leaving it out of the picker is enough.
+  const filterFields = useMemo(
+    () => withoutPair(registry, pairSlug),
+    [registry, pairSlug],
+  )
 
   async function saveCell(entityId: string, slug: string, value: unknown) {
     try {
@@ -345,7 +352,7 @@ function RelationTable({
     <div data-relation-tab className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-11 shrink-0 items-center gap-1 border-b border-rule px-3">
         <FilterPopover
-          registry={registry}
+          registry={filterFields}
           conditions={conditions}
           onChange={setConditions}
           open={filterOpen}
