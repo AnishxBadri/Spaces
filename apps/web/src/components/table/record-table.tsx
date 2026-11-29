@@ -213,7 +213,8 @@ export function RecordTable<T>({
    */
   frameless?: boolean | undefined
   /**
-   * The foot's `n more columns →`. Off where the columns are few and set
+   * The reader's say over which columns show: the head's Columns menu and
+   * the foot's `n more columns →`. Off where the columns are few and set
    * by the surface, not the reader: a relationship tab.
    */
   moreColumns?: boolean | undefined
@@ -372,7 +373,7 @@ export function RecordTable<T>({
                   >
                     <div className="flex items-center justify-end gap-0.5">
                       {addColumn ?? null}
-                      <ColumnsMenu table={table} />
+                      {moreColumns ? <ColumnsMenu table={table} /> : null}
                     </div>
                   </th>
                 </tr>
