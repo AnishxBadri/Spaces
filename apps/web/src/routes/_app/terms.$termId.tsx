@@ -9,7 +9,9 @@ import { Card } from '#/components/page-header'
 import {
   DitherMark,
   RecordBody,
+  RecordGone,
   RecordHeadPending,
+  RecordLoadFailed,
   RecordHeader,
 } from '#/components/record/record-parts'
 import { TermHeadActions } from '#/components/record/record-heads'
@@ -33,6 +35,8 @@ export const Route = createFileRoute('/_app/terms/$termId')({
     return page
   },
   pendingComponent: () => <RecordHeadPending kind="Term" />,
+  notFoundComponent: () => <RecordGone kind="Term" />,
+  errorComponent: ({ error }) => <RecordLoadFailed kind="Term" error={error} />,
   component: TermPage,
 })
 

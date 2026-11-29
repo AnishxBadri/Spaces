@@ -20,7 +20,9 @@ import {
   InitialsMark,
   RailGroup,
   RecordBody,
+  RecordGone,
   RecordHeadPending,
+  RecordLoadFailed,
   RecordHeader,
   PropertyGrid,
   StageStepper,
@@ -145,6 +147,10 @@ export const Route = createFileRoute('/_app/deals_/$dealId')({
     }
   },
   pendingComponent: () => <RecordHeadPending kind="Deal" />,
+  notFoundComponent: () => (
+    <RecordGone kind="Deal" listTo="/deals" listLabel="Open Deals" />
+  ),
+  errorComponent: ({ error }) => <RecordLoadFailed kind="Deal" error={error} />,
   component: DealRecordPage,
 })
 

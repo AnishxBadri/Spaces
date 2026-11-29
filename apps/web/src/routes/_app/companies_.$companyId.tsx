@@ -12,7 +12,9 @@ import {
   InitialsMark,
   PropertyGrid,
   RecordBody,
+  RecordGone,
   RecordHeadPending,
+  RecordLoadFailed,
   RecordHeader,
   RailReadout,
 } from '#/components/record/record-parts'
@@ -146,6 +148,12 @@ export const Route = createFileRoute('/_app/companies_/$companyId')({
     }
   },
   pendingComponent: () => <RecordHeadPending kind="Company" />,
+  notFoundComponent: () => (
+    <RecordGone kind="Company" listTo="/companies" listLabel="Open Companies" />
+  ),
+  errorComponent: ({ error }) => (
+    <RecordLoadFailed kind="Company" error={error} />
+  ),
   component: CompanyRecordPage,
 })
 

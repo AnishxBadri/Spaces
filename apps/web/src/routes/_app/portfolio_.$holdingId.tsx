@@ -13,7 +13,9 @@ import {
   RailRow,
   RailSection,
   RecordBody,
+  RecordGone,
   RecordHeadPending,
+  RecordLoadFailed,
   RecordHeader,
 } from '#/components/record/record-parts'
 import { HoldingHeadActions } from '#/components/record/record-heads'
@@ -73,6 +75,12 @@ export const Route = createFileRoute('/_app/portfolio_/$holdingId')({
     })
   },
   pendingComponent: () => <RecordHeadPending kind="Holding" />,
+  notFoundComponent: () => (
+    <RecordGone kind="Holding" listTo="/portfolio" listLabel="Open Portfolio" />
+  ),
+  errorComponent: ({ error }) => (
+    <RecordLoadFailed kind="Holding" error={error} />
+  ),
   component: HoldingPage,
 })
 

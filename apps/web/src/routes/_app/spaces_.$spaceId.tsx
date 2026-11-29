@@ -1,4 +1,9 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import {
+  RecordGone,
+  RecordHeadPending,
+  RecordLoadFailed,
+} from '#/components/record/record-parts'
 import { SpacePageView } from '#/components/space-page'
 import {
   getEntitySensitivity,
@@ -26,6 +31,13 @@ export const Route = createFileRoute('/_app/spaces_/$spaceId')({
     return { spc, terms, sensitivity, watching }
   },
   component: SpacePage,
+  pendingComponent: () => <RecordHeadPending kind="Space" />,
+  notFoundComponent: () => (
+    <RecordGone kind="Space" listTo="/spaces" listLabel="Open Spaces" />
+  ),
+  errorComponent: ({ error }) => (
+    <RecordLoadFailed kind="Space" error={error} />
+  ),
 })
 
 function SpacePage() {

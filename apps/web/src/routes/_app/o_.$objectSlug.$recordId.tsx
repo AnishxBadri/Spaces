@@ -16,7 +16,9 @@ import {
   RailGroup,
   RailGroupRow,
   RecordBody,
+  RecordGone,
   RecordHeadPending,
+  RecordLoadFailed,
   RecordHeader,
   RailReadout,
 } from '#/components/record/record-parts'
@@ -136,6 +138,10 @@ export const Route = createFileRoute('/_app/o_/$objectSlug/$recordId')({
     }
   },
   pendingComponent: () => <RecordHeadPending kind="Record" />,
+  notFoundComponent: () => <RecordGone kind="Record" />,
+  errorComponent: ({ error }) => (
+    <RecordLoadFailed kind="Record" error={error} />
+  ),
   component: ObjectRecordPage,
 })
 
