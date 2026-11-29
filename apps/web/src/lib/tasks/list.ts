@@ -6,11 +6,11 @@ import {
   desc,
   eq,
   inArray,
-  isNotNull,
   isNull,
   lte,
   sql,
 } from 'drizzle-orm'
+import type { SQL } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { entity, objectDef } from '@spaces/db/schema'
 import { task, taskEntity } from '@spaces/db/schema/tasks'
@@ -18,16 +18,19 @@ import { user } from '@spaces/db/schema/auth'
 import { DONE_WINDOW } from './bands'
 import type { TasksTab } from './bands'
 import type { DueDay } from './due'
+import type { TaskDue, TaskSort, TasksFilters } from './filter'
+import { tabSql, taskFilterConditions, taskSearchSql } from './filter-sql'
 import { TASK_RECORD_KINDS } from './kinds'
 
 /**
  * The /tasks read, outside the server-fn barrel so a test can run it without
  * a request — `listTasks` is the request half only. One tab at a time, for
- * one params object: what Filter and the search add later are more fields
- * on it, never another argument.
+ * one params object: a filter, the search or a sort is another field on
+ * it, never another argument.
  *
- * Open is every open task, soonest first. Done is a log read 50 at a time,
- * newest first, by a cursor. A Cmd-K hit routes to `/tasks?task=<id>`, and a
+ * Open is every open task the filters leave, in the sort's order. Done is a
+ * log read 50 at a time, newest closed first whatever the sort, by a cursor
+ * of `(done_at, id)`, so a page never repeats or skips a row. A Cmd-K hit routes to `/tasks?task=<id>`, and a
  * task closed long ago falls outside the first page, so `focus` names a task
  * the page must carry regardless.
  */
@@ -73,10 +76,24 @@ const taskColumns = {
 /** The list read's one params object. */
 export type TasksQuery = {
   tab: TasksTab
-  /** One member's tasks; undefined is everyone's. */
+  /** `Mine`: the reader's tasks; undefined is everyone's. */
   assignee?: string | undefined
   /** Only the tasks about this record. */
   about?: string | undefined
+  /** Only the tasks about no record; ORed with `about`. */
+  noRecord?: boolean | undefined
+  /** `Assigned to`: one member's tasks, ANDed with `assignee`. */
+  assignedTo?: string | undefined
+  /** `Due`, on Open only: any of these, against `today`. */
+  due?: ReadonlyArray<TaskDue> | undefined
+  /** `Made by`: the member who made the task. */
+  madeBy?: string | undefined
+  /** The search over the tasks' words. */
+  q?: string | undefined
+  /** Open's order; Done is always newest closed first. */
+  sort?: TaskSort | undefined
+  /** The reader's day, `YYYY-MM-DD`, that `Due` is counted against. */
+  today?: string | undefined
   /** Done's next page, from the page before; absent for the first. */
   cursor?: string | undefined
   /**
@@ -85,6 +102,35 @@ export type TasksQuery = {
    */
   focus?: string | undefined
 }
+
+/** The filters a params object names, as the SQL helpers take them. */
+export const tasksFiltersOfQuery = (params: TasksQuery): TasksFilters => ({
+  about: params.about ?? null,
+  noRecord: params.noRecord === true,
+  assignedTo: params.assignedTo ?? null,
+  due: params.due ?? [],
+  madeBy: params.madeBy ?? null,
+})
+
+/** Open's order under a sort; ties fall to the task made first. */
+const openOrder = (sort: TaskSort) => {
+  switch (sort) {
+    case 'soonest':
+      // Ascending puts a dateless task last, which is where it belongs.
+      return [asc(task.dueDate), asc(task.createdAt), asc(task.id)]
+    case 'latest':
+      return [
+        sql`${task.dueDate} desc nulls last`,
+        asc(task.createdAt),
+        asc(task.id),
+      ]
+    case 'newest':
+      return [desc(task.createdAt), desc(task.id)]
+  }
+}
+
+/** The server's own day, for a caller that names none. */
+const serverToday = () => new Date().toISOString().slice(0, 10)
 
 const linkedEntitiesProgram = Effect.fn('linkedEntitiesProgram')(function* (
   taskIds: Array<string>,
@@ -155,14 +201,14 @@ export const listTasksProgram = Effect.fn('listTasksProgram')(function* (
   params: TasksQuery,
 ) {
   const { about, cursor, focus } = params
-  const linked =
-    about === undefined
-      ? undefined
-      : sql`exists (select 1 from ${taskEntity} where ${taskEntity.taskId} = ${task.id} and ${taskEntity.entityId} = ${about})`
+  const today = params.today ?? serverToday()
+  const filters = tasksFiltersOfQuery(params)
+  const searched = taskSearchSql(params.q ?? '')
 
   // A focused task picks the tab it lives in and, when the assignee would
-  // hide it, the whole team. A task the record filter leaves out, or an
-  // unknown id, focuses nothing.
+  // hide it, the whole team. A task the filters or the search leave out,
+  // or an unknown id, focuses nothing. `Due` is Open's, so it cannot rule
+  // on a task that may be closed.
   const focused =
     focus === undefined || cursor !== undefined
       ? undefined
@@ -174,7 +220,13 @@ export const listTasksProgram = Effect.fn('listTasksProgram')(function* (
               assigneeId: task.assigneeId,
             })
             .from(task)
-            .where(and(eq(task.id, focus), linked))
+            .where(
+              and(
+                eq(task.id, focus),
+                ...taskFilterConditions(filters, { tab: 'done', today }),
+                searched ?? undefined,
+              ),
+            )
             .limit(1),
         )).at(0)
   const tab: TasksTab =
@@ -191,14 +243,20 @@ export const listTasksProgram = Effect.fn('listTasksProgram')(function* (
   const mine =
     assignee === undefined ? undefined : eq(task.assigneeId, assignee)
 
-  const openWhere = and(isNull(task.doneAt), mine, linked)
+  const narrowedTo = (on: TasksTab) =>
+    taskFilterConditions(filters, { tab: on, today })
+  const tabWhere = and(tabSql(tab), mine)
+  const listWhere = and(tabWhere, ...narrowedTo(tab), searched ?? undefined)
+  // `Open n` follows the filters but not the search, as Files' tabs do: the
+  // search narrows the tab that is open, never the count of the other.
+  const openWhere = and(tabSql('open'), mine, ...narrowedTo('open'))
   const at = cursor === undefined ? null : decodeCursor(cursor)
   const rows =
     tab === 'open'
       ? yield* query(() =>
           selectTasks()
-            .where(openWhere)
-            .orderBy(asc(task.dueDate), asc(task.createdAt), asc(task.id)),
+            .where(listWhere)
+            .orderBy(...openOrder(params.sort ?? 'soonest')),
         )
       : cursor !== undefined && at === null
         ? // A cursor this read did not write reads nothing rather than
@@ -208,9 +266,7 @@ export const listTasksProgram = Effect.fn('listTasksProgram')(function* (
             selectTasks()
               .where(
                 and(
-                  isNotNull(task.doneAt),
-                  mine,
-                  linked,
+                  listWhere,
                   at === null
                     ? undefined
                     : sql`(${task.doneAt}, ${task.id}) < (${at.at}::timestamptz, ${at.id}::uuid)`,
@@ -238,16 +294,36 @@ export const listTasksProgram = Effect.fn('listTasksProgram')(function* (
       : []
   const all = [...page, ...outside]
 
-  const openCount =
-    tab === 'open'
-      ? all.length
-      : ((yield* query(() =>
-          db.select({ n: count() }).from(task).where(openWhere),
-        )).at(0)?.n ?? 0)
-  const [anyTask, members] = yield* Effect.all([
+  const counted = (where: SQL | undefined) =>
+    query(() => db.select({ n: count() }).from(task).where(where)).pipe(
+      Effect.map((r) => r.at(0)?.n ?? 0),
+    )
+  // Open reads whole, so its rows are their own count while nothing but
+  // the filters narrows them.
+  const [openCount, shown, total] = yield* Effect.all([
+    tab === 'open' && searched === null
+      ? Effect.succeed(all.length)
+      : counted(openWhere),
+    tab === 'open' ? Effect.succeed(all.length) : counted(listWhere),
+    counted(tabWhere),
+  ])
+  const memberIds = [filters.assignedTo, filters.madeBy].flatMap((id) =>
+    id === null ? [] : [id],
+  )
+  const [anyTask, members, named] = yield* Effect.all([
     query(() => db.select({ id: task.id }).from(task).limit(1)),
     query(() => db.select({ n: count() }).from(user)),
+    memberIds.length === 0
+      ? Effect.succeed([])
+      : query(() =>
+          db
+            .select({ id: user.id, name: user.name })
+            .from(user)
+            .where(inArray(user.id, memberIds)),
+        ),
   ])
+  const nameOf = (id: string | null) =>
+    id === null ? null : (named.find((m) => m.id === id)?.name ?? null)
   const scope: TaskScope | null =
     about === undefined
       ? null
@@ -287,13 +363,22 @@ export const listTasksProgram = Effect.fn('listTasksProgram')(function* (
       entities: links.get(t.id) ?? [],
     })),
     nextCursor,
-    /** What the `Open n` tab prints, under the same assignee and record. */
+    /** What the `Open n` tab prints: the filters, not the search. */
     openCount,
+    /** The tab's tasks the filters and the search leave, every page counted. */
+    shown,
+    /** The tab's tasks under `Mine · Everyone` alone: the foot's `of 12`. */
+    total,
     /** The workspace holds a task at all, open or done: the first run is none. */
     any: anyTask.length > 0,
     /** More than one member: the list draws `Mine · Everyone`. */
     team: (members.at(0)?.n ?? 0) > 1,
     about: scope,
+    /** The members `Assigned to` and `Made by` name, for their chips. */
+    named: {
+      assignedTo: nameOf(filters.assignedTo),
+      madeBy: nameOf(filters.madeBy),
+    },
     focus: focused?.id ?? null,
   }
 })

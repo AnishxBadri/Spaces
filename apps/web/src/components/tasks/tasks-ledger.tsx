@@ -1,7 +1,10 @@
+import { useId, useState } from 'react'
 import type { ReactNode } from 'react'
 import { EmptyLine } from '#/components/empty-state'
 import { CheckboxChecked } from '#/components/icons'
+import { KindIcon } from '#/components/kind-icon'
 import { Band } from '#/components/ledger-section'
+import { FoldBand } from '#/components/list/fold-band'
 import { ListFoot } from '#/components/table/list-foot'
 import type { ListFootPage } from '#/components/table/list-foot'
 import { ListErrorRow, ListLoadingRow } from '#/components/table/list-states'
@@ -16,6 +19,9 @@ import {
   openBands,
 } from '#/lib/tasks/bands'
 import type { TaskBand, TasksTab } from '#/lib/tasks/bands'
+import type { TaskGroup } from '#/lib/tasks/filter'
+import { assigneeGroups, recordGroups } from '#/lib/tasks/groups'
+import type { TaskGroupBand } from '#/lib/tasks/groups'
 import type { FinishPhase } from './finish-task'
 import {
   DayLane,
@@ -29,10 +35,12 @@ import type { RowTask } from './task-rows'
 /**
  * The Tasks folder's body: the applied chips, then what holds still over
  * Open's rows (the ruler), then the rows scrolling under the bar, then the
- * foot holding the bottom (`8 tasks`, and Done's `Load 50 more`). Open is
- * the urgency bands, with a slot above the first that scrolls with them;
- * Done is the log of closes. Loading, a failed read and a tab that matches
- * nothing draw in the rows' place.
+ * foot holding the bottom (`8 tasks`, `3 of 12` while narrowed, and Done's
+ * `Load 50 more`). Grouped by due day, Open is the urgency bands, with a
+ * slot above the first that scrolls with them, and Done is the log of
+ * closes; grouped otherwise, both are small rows under bands that fold, or
+ * one run of them. Loading, a failed read and a tab that matches nothing
+ * draw in the rows' place.
  */
 
 /** A row as the list read hands it: a task, and when it closed. */
@@ -71,7 +79,9 @@ const tasksWord = (n: number) => `${String(n)} ${n === 1 ? 'task' : 'tasks'}`
 
 export function TasksLedger({
   tab,
+  group = 'due',
   state,
+  narrowed = null,
   today,
   actions,
   head,
@@ -80,7 +90,15 @@ export function TasksLedger({
   onShowDone,
 }: {
   tab: TasksTab
+  /** How the rows are banded; due days unless named. */
+  group?: TaskGroup | undefined
   state: TasksLedgerState
+  /**
+   * What the filters or the search leave of the tab's tasks, every page
+   * counted; null while nothing narrows it, and the foot counts the rows.
+   */
+  narrowed?: { readonly shown: number; readonly total: number } | null
+
   /** The reader's day, `YYYY-MM-DD`. */
   today: string
   actions: TaskRowActions
@@ -111,7 +129,9 @@ export function TasksLedger({
             onRetry={state.onRetry}
           />
         ) : state.rows.length === 0 ? (
-          tab === 'open' ? (
+          narrowed !== null ? (
+            <EmptyLine icon={CheckboxChecked}>Nothing matches</EmptyLine>
+          ) : tab === 'open' ? (
             <EmptyLine
               icon={CheckboxChecked}
               action={
@@ -129,6 +149,16 @@ export function TasksLedger({
           ) : (
             <EmptyLine icon={CheckboxChecked}>No done tasks</EmptyLine>
           )
+        ) : group !== 'due' ? (
+          <GroupedRows
+            // Each grouping folds its own bands.
+            key={group}
+            tab={tab}
+            group={group}
+            rows={state.rows}
+            today={today}
+            actions={actions}
+          />
         ) : tab === 'open' ? (
           <OpenBands rows={state.rows} today={today} actions={actions} />
         ) : (
@@ -139,7 +169,9 @@ export function TasksLedger({
         folder
         {...(loaded === null || loaded.rows.length === 0
           ? {}
-          : { words: tasksWord(loaded.rows.length) })}
+          : narrowed !== null
+            ? { count: narrowed }
+            : { words: tasksWord(loaded.rows.length) })}
         {...(loaded?.page === undefined
           ? {}
           : { page: { ...loaded.page, step: DONE_WINDOW } })}
@@ -246,4 +278,95 @@ export function DoneLog({
       </ol>
     </section>
   ))
+}
+
+/**
+ * Grouped by record or assignee, a band that folds per group, with its
+ * count; grouped by nothing, one run of rows. Every row is the small one,
+ * its end lane the day it falls due or closed. Under a record's band the
+ * band names the record, so the row's own lane of records goes; under an
+ * assignee's band the name does.
+ */
+function GroupedRows({
+  tab,
+  group,
+  rows,
+  today,
+  actions: a,
+}: {
+  tab: TasksTab
+  group: Exclude<TaskGroup, 'due'>
+  rows: ReadonlyArray<ListedTask>
+  today: string
+  actions: TaskRowActions
+}) {
+  const base = useId()
+  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set())
+  const row = (t: ListedTask, band: string) => (
+    <SmallTaskRow
+      key={`${band}:${t.id}`}
+      task={t}
+      done={tab === 'done'}
+      phase={a.phaseOf(t.id)}
+      onToggle={() => a.onToggle(t)}
+      onOpen={() => a.onOpen(t)}
+      menu={a.menuFor(t)}
+      who={
+        group === 'assignee' || t.assigneeId === a.readerId
+          ? null
+          : t.assigneeName
+      }
+      records={group !== 'record'}
+      focused={t.id === a.focus}
+      {...(tab === 'open'
+        ? {
+            wash: a.washes(t.id),
+            onPoint: (on: boolean) => a.onPoint?.(t.id, on),
+          }
+        : {})}
+      end={
+        tab === 'open' ? (
+          <DueDayButton
+            task={t}
+            label={dueLane(t.dueDate, today)}
+            today={today}
+            onMove={(day) => a.onMove(t, day)}
+          />
+        ) : (
+          <DayLane day={closedLane(t.doneAt, today)} />
+        )
+      }
+    />
+  )
+  if (group === 'none') return <ol>{rows.map((t) => row(t, 'all'))}</ol>
+  const bands: Array<TaskGroupBand<ListedTask>> =
+    group === 'record' ? recordGroups(rows) : assigneeGroups(rows, a.readerId)
+  return bands.map((band, i) => {
+    const open = !folded.has(band.key)
+    const id = `${base}-${String(i)}`
+    return (
+      <section key={band.key} data-band-key={band.key} aria-label={band.label}>
+        <FoldBand
+          label={band.label}
+          count={band.rows.length}
+          {...(band.kind === null
+            ? {}
+            : { mark: <KindIcon of={{ kind: band.kind }} /> })}
+          open={open}
+          onOpenChange={(next) =>
+            setFolded((s) => {
+              const out = new Set(s)
+              if (next) out.delete(band.key)
+              else out.add(band.key)
+              return out
+            })
+          }
+          controls={id}
+        />
+        <ol id={id} hidden={!open}>
+          {band.rows.map((t) => row(t, band.key))}
+        </ol>
+      </section>
+    )
+  })
 }

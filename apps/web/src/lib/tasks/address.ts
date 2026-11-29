@@ -1,29 +1,62 @@
+import { dueTokens } from './filter'
+import type { TaskGroup, TaskSort, TasksFilters } from './filter'
+
 /**
- * The Tasks page's filters as its address keys, client-safe. One field
- * today, `about`, the record the list is narrowed to (`?about=<entity
- * id>`); the Filter panel adds its fields here, each absent at its default.
- * An older link's `?record=` reads as `about`.
+ * The Tasks page's filters and arrangement as its address keys, client-safe,
+ * each absent at its default so `/tasks` stays plain: `about` (an entity
+ * id), `norecord`, `assigned` and `by` (member ids), `due` (a comma list),
+ * `group` and `sort`. An older link's `?record=` reads as `about`.
  */
 
-export type TasksFilters = {
-  /** The record the list is about; null for every task. */
-  readonly about: string | null
-}
-
-export const NO_TASK_FILTERS: TasksFilters = { about: null }
-
-/** The filters an address holds. */
-export function tasksFiltersOf(search: {
+/** The filter keys an address may hold, as `tasksSearch` validates them. */
+export type TasksFiltersAddress = {
   readonly about?: string | undefined
   readonly record?: string | undefined
-}): TasksFilters {
-  return { about: search.about ?? search.record ?? null }
+  readonly norecord?: boolean | undefined
+  readonly assigned?: string | undefined
+  readonly due?: string | undefined
+  readonly by?: string | undefined
+}
+
+const member = (raw: string | undefined): string | null => {
+  const id = raw?.trim() ?? ''
+  return id === '' ? null : id
+}
+
+/** The filters an address holds; an unknown `due` token is dropped, not an error. */
+export function tasksFiltersOf(search: TasksFiltersAddress): TasksFilters {
+  return {
+    about: search.about ?? search.record ?? null,
+    noRecord: search.norecord === true,
+    assignedTo: member(search.assigned),
+    due: dueTokens(search.due),
+    madeBy: member(search.by),
+  }
 }
 
 /** The address keys for `filters`, the old `record` key dropped. */
 export function tasksAddressOf(filters: TasksFilters): {
   about: string | undefined
   record: undefined
+  norecord: true | undefined
+  assigned: string | undefined
+  due: string | undefined
+  by: string | undefined
 } {
-  return { about: filters.about ?? undefined, record: undefined }
+  return {
+    about: filters.about ?? undefined,
+    record: undefined,
+    norecord: filters.noRecord ? true : undefined,
+    assigned: filters.assignedTo ?? undefined,
+    due: filters.due.length === 0 ? undefined : filters.due.join(','),
+    by: filters.madeBy ?? undefined,
+  }
+}
+
+/** The arrangement an address holds: due-day bands, soonest first, by default. */
+export function tasksArrangeOf(search: {
+  readonly group?: TaskGroup | undefined
+  readonly sort?: TaskSort | undefined
+}): { group: TaskGroup; sort: TaskSort } {
+  return { group: search.group ?? 'due', sort: search.sort ?? 'soonest' }
 }

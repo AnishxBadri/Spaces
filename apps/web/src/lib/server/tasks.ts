@@ -6,6 +6,7 @@ import { task } from '@spaces/db/schema/tasks'
 import { requireUser } from './shared'
 import { input } from './input'
 import { serverQuery } from './query'
+import { taskListFields, taskReadOf } from '#/lib/tasks/filter'
 
 /**
  * Tasks. Any member sees and completes any task — a
@@ -51,20 +52,19 @@ export const createTask = createServerFn({ method: 'POST' })
 /**
  * One tab of the Tasks list for one params object: `tab` (Open unless
  * named), `whose` (everyone's unless `mine`, which the reader's session
- * turns into the assignee), `about` a record, Done's `cursor`, and `focus`,
- * the task a `/tasks?task=<id>` link lands on, carried even when it closed
- * too long ago to sit on the first page. The read lives outside the
- * server-fn modules so a test can call it without a request; this is the
- * request half only.
+ * turns into the assignee), the Filter panel's facets, the search and
+ * Open's sort, the reader's `today`, Done's `cursor`, and `focus`, the task
+ * a `/tasks?task=<id>` link lands on, carried even when it closed too long
+ * ago to sit on the first page. The read lives outside the server-fn
+ * modules so a test can call it without a request; this is the request
+ * half only.
  */
 export const listTasks = createServerFn()
   .validator(
     input(
       Schema.UndefinedOr(
         Schema.Struct({
-          tab: Schema.optional(Schema.Literals(['open', 'done'])),
-          whose: Schema.optional(Schema.Literals(['mine', 'everyone'])),
-          about: Schema.optional(uuid),
+          ...taskListFields,
           cursor: Schema.optional(
             Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,400}$/)),
           ),
@@ -78,9 +78,7 @@ export const listTasks = createServerFn()
     const { listTasksProgram } = await import('#/lib/tasks/list')
     const { effectFn } = await import('./effect')
     return effectFn(listTasksProgram)({
-      tab: data?.tab ?? 'open',
-      assignee: data?.whose === 'mine' ? u.id : undefined,
-      about: data?.about,
+      ...taskReadOf(data, u.id),
       cursor: data?.cursor,
       focus: data?.focus,
     })

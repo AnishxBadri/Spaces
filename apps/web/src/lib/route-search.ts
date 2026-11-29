@@ -6,6 +6,7 @@ import { MONTH } from '#/lib/meetings/filter'
 import { WHOSE } from '#/lib/list/whose'
 import { MEETINGS_TABS } from '#/lib/meetings/list'
 import { TASKS_TABS } from '#/lib/tasks/bands'
+import { TASK_GROUPS, TASK_SORTS } from '#/lib/tasks/filter'
 import { composeSearchShape, modalSearchShape } from '#/lib/modal-search'
 import { caught, fallback, searchValidator } from '#/lib/search-validator'
 
@@ -130,9 +131,11 @@ export const usageSearch = searchValidator(
 
 /**
  * `/tasks`: the tab (`done`, else Open), `Mine · Everyone`, the record the
- * list is about (`about`; an older link's `record` reads the same), and the
- * row a hit lands on (`task`). A malformed value catches to undefined: the
- * page renders at its defaults, with no error.
+ * list is about (`about`; an older link's `record` reads the same), the row
+ * a hit lands on (`task`), the search (`q`), the Filter panel's `norecord`,
+ * `assigned`, `due` (a comma list) and `by`, and the arrange menu's `group`
+ * and `sort`. A malformed value catches to undefined: the page renders at
+ * its defaults, with no error.
  */
 export const tasksSearch = searchValidator(
   Schema.Struct({
@@ -141,6 +144,13 @@ export const tasksSearch = searchValidator(
     about: caught(uuidString),
     record: caught(uuidString),
     task: caught(uuidString),
+    q: caught(Schema.String.check(Schema.isMaxLength(200))),
+    norecord: caught(Schema.Boolean),
+    assigned: caught(Schema.String.check(Schema.isMaxLength(100))),
+    due: caught(Schema.String.check(Schema.isMaxLength(100))),
+    by: caught(Schema.String.check(Schema.isMaxLength(100))),
+    group: caught(Schema.Literals(TASK_GROUPS)),
+    sort: caught(Schema.Literals(TASK_SORTS)),
   }),
 )
 

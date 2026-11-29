@@ -272,9 +272,12 @@ const TASKS = {
   ],
   nextCursor: null,
   openCount: 4,
+  shown: 4,
+  total: 4,
   any: true,
   team: true,
   about: null,
+  named: { assignedTo: null, madeBy: null },
   focus: null,
 }
 
@@ -291,7 +294,7 @@ describe('Tasks', () => {
     expect(head()).toEqual(['New task'])
     // Mine is the default, and the read asks for it.
     expect(fns.listTasks).toHaveBeenCalledWith({
-      data: { tab: 'open', whose: 'mine' },
+      data: { tab: 'open', whose: 'mine', today: '2026-10-15' },
     })
     expect(
       Array.from(document.querySelectorAll('[role="tab"]')).map(
@@ -367,7 +370,12 @@ describe('Tasks', () => {
       ),
     )
     expect(fns.listTasks).toHaveBeenCalledWith({
-      data: { tab: 'open', whose: 'everyone', about: FLENT.id },
+      data: {
+        tab: 'open',
+        whose: 'everyone',
+        today: '2026-10-15',
+        about: FLENT.id,
+      },
     })
     expect(
       document.querySelector('[role="radio"][aria-checked="true"]')

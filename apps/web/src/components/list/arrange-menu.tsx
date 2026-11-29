@@ -12,7 +12,8 @@ import { cn } from '#/lib/utils'
 /**
  * A list's arrange menu: the toolbar button labelled by its grouping
  * (`By record`), opening `Group` and `Sort`, the current one of each
- * checked. The options and what choosing does are the list's.
+ * checked. The options and what choosing does are the list's; a list with
+ * no sorts to offer passes none and the menu has no `Sort` band.
  */
 
 export type ArrangeOption<T extends string> = {
@@ -58,13 +59,15 @@ export function ArrangeMenu<TGroup extends string, TSort extends string>({
           current={group}
           onPick={onGroup}
         />
-        <ArrangeGroup
-          title="Sort"
-          options={sorts}
-          current={sort}
-          onPick={onSort}
-          ruled
-        />
+        {sorts.length === 0 ? null : (
+          <ArrangeGroup
+            title="Sort"
+            options={sorts}
+            current={sort}
+            onPick={onSort}
+            ruled
+          />
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )

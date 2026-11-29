@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { beforeAll, describe, expect, it } from 'vitest'
+import type { TasksQuery } from './list'
 
 /**
  * The /tasks read carries the focused task, against the test
@@ -45,13 +46,7 @@ async function seed() {
   return { oldest: oldest?.id ?? '', open: open.id }
 }
 
-async function list(input: {
-  tab?: 'open' | 'done'
-  assignee?: string
-  about?: string
-  cursor?: string
-  focus?: string
-}) {
+async function list(input: Partial<TasksQuery>) {
   const { Effect } = await import('effect')
   const { listTasksProgram } = await import('./list')
   return Effect.runPromise(listTasksProgram({ tab: 'open', ...input }))
@@ -201,5 +196,211 @@ describe('listTasks about a record', () => {
     expect(everything.rows.map((t) => t.content)).toEqual(
       expect.arrayContaining(['Chase Flent', 'Chase Other', 'Unlinked']),
     )
+  })
+})
+
+/**
+ * Five open tasks against a Wednesday, `2026-11-25`: two about Ohm Grid,
+ * three about nothing, split between two members as assignee and maker.
+ * Earlier cases leave their own tasks in the file's database, so each
+ * assertion reads only these five.
+ */
+async function seedNarrowing() {
+  const { db } = await import('@spaces/db')
+  const { entity } = await import('@spaces/db/schema')
+  const { task, taskEntity } = await import('@spaces/db/schema/tasks')
+  const { user } = await import('@spaces/db/schema/auth')
+  const me = await actorId()
+  const sameer = randomUUID()
+  await db.insert(user).values({
+    id: sameer,
+    name: 'Sameer Joshi',
+    email: `sameer-${sameer}@fund.example`,
+  })
+  const [ohm] = await db
+    .insert(entity)
+    .values({ kind: 'company', canonicalName: 'Ohm Grid' })
+    .returning({ id: entity.id })
+  const rows = await db
+    .insert(task)
+    .values([
+      {
+        content: 'Second call with Ohm Grid on the discom pipeline',
+        dueDate: '2026-11-30',
+        assigneeId: me,
+        createdBy: me,
+      },
+      {
+        content: 'Ask for two discom references',
+        dueDate: '2026-11-20',
+        assigneeId: sameer,
+        createdBy: sameer,
+      },
+      {
+        content: 'Draft the annual LP letter',
+        dueDate: '2026-11-25',
+        assigneeId: me,
+        createdBy: sameer,
+      },
+      {
+        content: 'Book the Garuda secondary proceeds',
+        dueDate: '2026-11-29',
+        assigneeId: sameer,
+        createdBy: me,
+      },
+      {
+        content: 'Read the Keyhold deck',
+        assigneeId: me,
+        createdBy: me,
+        // One statement stamps one instant: this one is made last.
+        createdAt: new Date(Date.now() + 60_000),
+      },
+    ])
+    .returning({ id: task.id, content: task.content })
+  const id = (start: string) =>
+    rows.find((r) => r.content.startsWith(start))?.id ?? ''
+  await db.insert(taskEntity).values([
+    { taskId: id('Second call'), entityId: ohm.id },
+    { taskId: id('Ask for two'), entityId: ohm.id },
+  ])
+  const ours = new Set(rows.map((r) => r.content))
+  /** The seeded tasks a read returned, by their first two words, in its order. */
+  const read = (result: { rows: ReadonlyArray<{ content: string }> }) =>
+    result.rows
+      .filter((t) => ours.has(t.content))
+      .map((t) => t.content.split(' ').slice(0, 2).join(' '))
+  return { me, sameer, ohm: ohm.id, read }
+}
+
+describe('listTasks narrowed by the Filter panel', () => {
+  const today = '2026-11-25'
+  let seeded: Awaited<ReturnType<typeof seedNarrowing>>
+  beforeAll(async () => {
+    seeded = await seedNarrowing()
+  })
+
+  it('narrows to the tasks about a record, or about none, and counts what is left of the tab', async () => {
+    const { ohm, read } = seeded
+    const about = await list({ about: ohm, today })
+    expect(read(about)).toEqual(['Ask for', 'Second call'])
+    expect(about.rows).toHaveLength(2)
+    expect(about.shown).toBe(2)
+    expect(about.openCount).toBe(2)
+    expect(about.total).toBeGreaterThan(2)
+    expect(about.about?.name).toBe('Ohm Grid')
+
+    const none = await list({ noRecord: true, today })
+    expect(read(none)).toEqual(['Draft the', 'Book the', 'Read the'])
+    expect(none.rows.every((t) => t.entities.length === 0)).toBe(true)
+    // The two values of `About` are ORed.
+    const either = await list({ about: ohm, noRecord: true, today })
+    expect(read(either)).toHaveLength(5)
+  })
+
+  it('narrows to one assignee, and names them for the chip', async () => {
+    const { me, sameer, ohm, read } = seeded
+    const theirs = await list({ assignedTo: sameer, today })
+    expect(read(theirs)).toEqual(['Ask for', 'Book the'])
+    expect(theirs.named.assignedTo).toBe('Sameer Joshi')
+    // Facets are ANDed: `Mine` and `Assigned to` someone else leave nothing.
+    expect(
+      read(await list({ assignee: me, assignedTo: sameer, today })),
+    ).toEqual([])
+    expect(read(await list({ about: ohm, assignedTo: sameer, today }))).toEqual(
+      ['Ask for'],
+    )
+  })
+
+  it('narrows Open by the due day against the reader’s today, and Done not at all', async () => {
+    const { read } = seeded
+    expect(read(await list({ due: ['overdue'], today }))).toEqual(['Ask for'])
+    expect(read(await list({ due: ['today'], today }))).toEqual(['Draft the'])
+    // `This week` is after today through Sunday, as its band.
+    expect(read(await list({ due: ['week'], today }))).toEqual(['Book the'])
+    expect(read(await list({ due: ['nodate'], today }))).toEqual(['Read the'])
+    expect(read(await list({ due: ['overdue', 'week'], today }))).toEqual([
+      'Ask for',
+      'Book the',
+    ])
+    // Another reader's day moves the chips with it.
+    expect(read(await list({ due: ['today'], today: '2026-11-29' }))).toEqual([
+      'Book the',
+    ])
+    const done = await list({ tab: 'done', due: ['overdue'], today })
+    expect(done.rows.length).toBeGreaterThan(0)
+  })
+
+  it('narrows to the tasks one member made', async () => {
+    const { sameer, read } = seeded
+    const made = await list({ madeBy: sameer, today })
+    expect(read(made)).toEqual(['Ask for', 'Draft the'])
+    expect(made.named.madeBy).toBe('Sameer Joshi')
+    expect(read(await list({ madeBy: sameer, noRecord: true, today }))).toEqual(
+      ['Draft the'],
+    )
+  })
+
+  it('orders Open by the sort it is asked for', async () => {
+    const { read } = seeded
+    expect(read(await list({ sort: 'latest', today }))).toEqual([
+      'Second call',
+      'Book the',
+      'Draft the',
+      'Ask for',
+      'Read the',
+    ])
+    expect(read(await list({ sort: 'newest', today })).at(0)).toBe('Read the')
+  })
+})
+
+describe('listTasks searched', () => {
+  it('finds the open tasks that hold a word, by its start while it is typed, and leaves Open’s count alone', async () => {
+    const { db } = await import('@spaces/db')
+    const { task } = await import('@spaces/db/schema/tasks')
+    const me = await actorId()
+    await db.insert(task).values([
+      {
+        // A name of its own: the cases above leave an Ohm Grid task here.
+        content: 'Second call with Voltra Grid',
+        assigneeId: me,
+        createdBy: me,
+      },
+      { content: 'Ask Voltra for references', assigneeId: me, createdBy: me },
+      {
+        content: 'Voltra Grid closed note',
+        assigneeId: me,
+        createdBy: me,
+        doneAt: new Date(),
+      },
+      { content: 'Draft the LP letter', assigneeId: me, createdBy: me },
+    ])
+    const words = (r: { rows: ReadonlyArray<{ content: string }> }) =>
+      r.rows.map((t) => t.content).sort()
+
+    const found = await list({ q: 'voltra' })
+    expect(words(found)).toEqual([
+      'Ask Voltra for references',
+      'Second call with Voltra Grid',
+    ])
+    expect(found.shown).toBe(2)
+    expect(found.openCount).toBe(found.total)
+    expect(found.openCount).toBeGreaterThan(2)
+
+    // A word's start finds it, every word must, and the stem reads plurals.
+    expect(words(await list({ q: 'Voltra Gr' }))).toEqual([
+      'Second call with Voltra Grid',
+    ])
+    expect(words(await list({ q: 'voltra refer' }))).toEqual([
+      'Ask Voltra for references',
+    ])
+    // Typed punctuation is never query syntax.
+    expect(words(await list({ q: 'voltra & !(gr' }))).toEqual([
+      'Second call with Voltra Grid',
+    ])
+    expect(words(await list({ q: 'zebra' }))).toEqual([])
+
+    const done = await list({ tab: 'done', q: 'voltra' })
+    expect(words(done)).toEqual(['Voltra Grid closed note'])
+    expect(done.shown).toBe(1)
   })
 })

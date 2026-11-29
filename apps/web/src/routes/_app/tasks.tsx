@@ -11,6 +11,13 @@ import { useFinishTask } from '#/components/tasks/finish-task'
 import { useMoveTask } from '#/components/tasks/move-task'
 import { useTaskMenu } from '#/components/tasks/task-menu'
 import { TaskRuler, useRulerPointer } from '#/components/tasks/task-ruler'
+import {
+  TasksArrange,
+  TasksFilter,
+  TasksSearch,
+  taskReadFields,
+  tasksAppliedFilters,
+} from '#/components/tasks/tasks-filters'
 import { TasksLedger } from '#/components/tasks/tasks-ledger'
 import type {
   TaskRowActions,
@@ -24,12 +31,17 @@ import type { Whose } from '#/lib/list/whose'
 import { tasksSearch } from '#/lib/route-search'
 import { listTasks } from '#/lib/server-fns'
 import {
-  NO_TASK_FILTERS,
   tasksAddressOf,
+  tasksArrangeOf,
   tasksFiltersOf,
 } from '#/lib/tasks/address'
-import type { TasksFilters } from '#/lib/tasks/address'
 import type { TasksTab } from '#/lib/tasks/bands'
+import {
+  NO_TASK_FILTERS,
+  taskFiltersFor,
+  taskFiltersOn,
+} from '#/lib/tasks/filter'
+import type { TaskGroup, TaskSort, TasksFilters } from '#/lib/tasks/filter'
 import {
   openNewTask,
   openTask,
@@ -40,10 +52,13 @@ import { cn } from '#/lib/utils'
 
 /**
  * Tasks: what is due written large, the rest filed small, in a fixed pane.
- * - The tab (`done`), `Mine · Everyone` (`whose`) and the record the list is
- *   about (`about`) are the URL's, so Back restores them. `Mine` until the
- *   reader picks, remembered per browser; narrowed to a record the list
- *   starts on `Everyone`. A one-member workspace has no control.
+ * - The tab (`done`), `Mine · Everyone` (`whose`), the search (`q`), the
+ *   filters and the arrangement are the URL's, so Back restores them.
+ *   `Mine` until the reader picks, remembered per browser; narrowed to a
+ *   record the list starts on `Everyone`. `Assigned to` names one
+ *   colleague's tasks and the control then reads `Everyone`; picking
+ *   `Mine` lets the colleague go. A one-member workspace has no control.
+ * - `Due` and the sort are Open's: a change of tab lets `Due` go.
  * - `?task=` is the row a link lands on, focused. The read puts it on its
  *   tab, and widens to `Everyone` for the visit when `Mine` would hide it.
  *   The first interaction spends it.
@@ -69,28 +84,52 @@ function TasksPage() {
   const me = useRouteContext({ from: '/_app' }).session.user
   const { today } = useClock()
   const { stored, ready } = useStoredWhose(WHOSE_KEY)
-  const { about: aboutId, record: recordId } = search
-  const filters = useMemo(
-    () => tasksFiltersOf({ about: aboutId, record: recordId }),
-    [aboutId, recordId],
-  )
+  const {
+    about: aboutId,
+    record: recordId,
+    norecord,
+    assigned,
+    due,
+    by,
+  } = search
   const tab: TasksTab = search.tab ?? 'open'
-  // Narrowed to a record, the list is everyone's tasks about it.
+  const filters = useMemo(
+    () =>
+      taskFiltersFor(
+        tasksFiltersOf({
+          about: aboutId,
+          record: recordId,
+          norecord,
+          assigned,
+          due,
+          by,
+        }),
+        tab,
+      ),
+    [aboutId, recordId, norecord, assigned, due, by, tab],
+  )
+  const q = search.q ?? ''
+  const { group, sort } = tasksArrangeOf(search)
+  // `Assigned to` is one colleague's tasks, so it reads under `Everyone`;
+  // narrowed to a record, the list is everyone's tasks about it.
   const whose: Whose =
-    search.whose ?? (filters.about !== null ? 'everyone' : (stored ?? 'mine'))
+    filters.assignedTo !== null
+      ? 'everyone'
+      : (search.whose ??
+        (filters.about !== null ? 'everyone' : (stored ?? 'mine')))
   const focus = search.task ?? null
+  const read = { tab, whose, q, filters, today }
 
   const query = useInfiniteQuery({
-    queryKey: [TASKS_QUERY, tab, whose, filters, focus],
+    queryKey: [TASKS_QUERY, read, sort, focus],
     enabled: ready,
     // Annotated: inference otherwise narrows `pageParam` to the literal
     // type of `initialPageParam` and refuses the cursor a later page carries.
     queryFn: ({ pageParam }: { pageParam: string | null }) =>
       listTasks({
         data: {
-          tab,
-          whose,
-          ...(filters.about === null ? {} : { about: filters.about }),
+          ...taskReadFields(read),
+          ...(tab === 'open' && sort !== 'soonest' ? { sort } : {}),
           ...(pageParam === null
             ? focus === null
               ? {}
@@ -253,9 +292,28 @@ function TasksPage() {
     onPoint: pointer.point,
   }
 
+  // A filter or an arrangement is its own history step, so Back undoes it.
   const filterBy = (next: TasksFilters) =>
     void go({
       search: (prev) => ({ ...prev, ...tasksAddressOf(next), task: undefined }),
+      resetScroll: false,
+    })
+  const arrange = (patch: {
+    group?: TaskGroup | undefined
+    sort?: TaskSort | undefined
+  }) =>
+    void go({
+      search: (prev) => ({ ...prev, ...patch, task: undefined }),
+      resetScroll: false,
+    })
+  const searchFor = (text: string) =>
+    void go({
+      search: (prev) => ({
+        ...prev,
+        q: text === '' ? undefined : text,
+        task: undefined,
+      }),
+      replace: true,
       resetScroll: false,
     })
   const switchTab = (next: TasksTab) =>
@@ -263,10 +321,20 @@ function TasksPage() {
       search: (prev) => ({
         ...prev,
         tab: next === 'open' ? undefined : next,
+        due: undefined,
         task: undefined,
       }),
       resetScroll: false,
     })
+  const named = {
+    about: scope?.name ?? null,
+    assignedTo: first?.named.assignedTo ?? null,
+    madeBy: first?.named.madeBy ?? null,
+  }
+  const narrowed =
+    first !== undefined && (taskFiltersOn(filters, tab) > 0 || q !== '')
+      ? { shown: first.shown, total: first.total }
+      : null
 
   // The first run: nothing anywhere, not merely nothing here.
   const firstRun = first !== undefined && !first.any && scope === null
@@ -290,11 +358,36 @@ function TasksPage() {
           onWhoseChange={(w) => {
             keepWhose(WHOSE_KEY, w)
             void go({
-              search: (prev) => ({ ...prev, whose: w, task: undefined }),
+              search: (prev) => ({
+                ...prev,
+                whose: w,
+                // `Mine` is the reader's own: a chosen colleague lets go.
+                ...(w === 'mine' ? { assigned: undefined } : {}),
+                task: undefined,
+              }),
               replace: true,
               resetScroll: false,
             })
           }}
+          trail={
+            <>
+              <TasksFilter
+                read={{ ...read, team: bar?.team ?? false }}
+                named={named}
+                onChange={filterBy}
+              />
+              <TasksArrange
+                tab={shownTab}
+                group={group}
+                sort={sort}
+                onGroup={(g) => arrange({ group: g === 'due' ? undefined : g })}
+                onSort={(s) =>
+                  arrange({ sort: s === 'soonest' ? undefined : s })
+                }
+              />
+              <TasksSearch q={q} onSearch={searchFor} />
+            </>
+          }
         />
       )}
       <PageBody className={cn('min-h-0', !firstRun && 'pt-0')}>
@@ -320,7 +413,9 @@ function TasksPage() {
           ) : (
             <TasksLedger
               tab={shownTab}
+              group={group}
               state={state}
+              narrowed={narrowed}
               today={today}
               actions={actions}
               onShowDone={() => switchTab('done')}
@@ -334,18 +429,7 @@ function TasksPage() {
               }
               head={
                 <FilterChips
-                  filters={
-                    filters.about === null
-                      ? []
-                      : [
-                          {
-                            key: 'about',
-                            label: `About ${scope?.name ?? '…'}`,
-                            onRemove: () =>
-                              filterBy({ ...filters, about: null }),
-                          },
-                        ]
-                  }
+                  filters={tasksAppliedFilters(filters, tab, named, filterBy)}
                   onClear={() => filterBy(NO_TASK_FILTERS)}
                 />
               }
