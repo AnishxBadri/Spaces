@@ -29,10 +29,9 @@
   --badge-blue-ink: oklch(0.45 0.129 250);
   --radius: 0.125rem;
 
-  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
-  --font-serif: 'Source Serif 4 Variable', Georgia, serif;
-  --font-mono:
-    'JetBrains Mono Variable', ui-monospace, 'SF Mono', Menlo, monospace;
+  --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-serif: 'IBM Plex Serif', Georgia, serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
 
   /* The product's named steps (the design contract) … */
   --text-field: 0.625rem;
@@ -82,9 +81,6 @@ body {
   font-family: var(--font-sans);
   font-size: var(--text-body);
   line-height: 1.25rem;
-  font-feature-settings:
-    'cv11' 1,
-    'ss01' 1;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow-x: clip;
@@ -141,16 +137,14 @@ pre {
 
 /* ---- the three voices ------------------------------------------------- */
 
-/* Inter's cv11/ss01 are set on body; JetBrains Mono reads the same tags as
-   different glyphs, and its ligatures turn `://` and `->` into one shape.
-   Everything mono prints exactly the characters it was given. */
+/* Everything mono prints exactly the characters it was given: no ligature
+   joins two of them into one shape. */
 .mono,
 .label-caps,
 .field-label,
 code,
 pre,
 .copy {
-  font-feature-settings: normal;
   font-variant-ligatures: none;
 }
 

@@ -7,13 +7,13 @@
     "#/*": "./src/*"
   },
   "scripts": {
-    "dev": "dotenv -e ../../.env.local -- vite dev --port 3000",
-    "db:migrate:run": "dotenv -e ../../.env.local -- tsx src/db/boot.ts",
-    "db:seed": "dotenv -e ../../.env.local -- tsx src/db/seed.ts",
+    "dev": "node --env-file-if-exists=../../.env.local ./node_modules/vite/bin/vite.js dev --port 3000",
+    "db:migrate:run": "tsx --env-file-if-exists=../../.env.local src/db/boot.ts",
+    "db:seed": "tsx --env-file-if-exists=../../.env.local src/db/seed.ts",
     "db:seed:big": "tsx src/db/seed-big.ts",
     "generate-routes": "tsr generate",
     "build": "vite build && vite build --config vite.boot.config.ts",
-    "preview": "dotenv -e ../../.env.local -- vite preview",
+    "preview": "node --env-file-if-exists=../../.env.local ./node_modules/vite/bin/vite.js preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "lint": "NODE_OPTIONS=--max-old-space-size=4096 eslint ."
@@ -71,7 +71,6 @@
   "devDependencies": {
     "@spaces/config": "workspace:*",
     "@spaces/sdk": "workspace:*",
-    "@tailwindcss/typography": "^0.5.16",
     "@tanstack/devtools-vite": "^0.8.3",
     "@tanstack/router-cli": "^1.132.0",
     "@types/jsdom": "^30.0.0",
@@ -81,8 +80,6 @@
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^6.0.1",
-    "dotenv": "^17.3.1",
-    "dotenv-cli": "^11.0.0",
     "eslint": "^9.20.0",
     "fflate": "^0.8.3",
     "happy-dom": "^20.14.5",

@@ -1,5 +1,6 @@
+import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { config as dotenv } from 'dotenv'
+import { parseEnv } from 'node:util'
 import { Client } from 'pg'
 import { runMigrations } from './migrate.ts'
 import type { SqlQuery } from './downgrade-guard.ts'
@@ -45,7 +46,14 @@ export type TestDatabaseReady = {
  */
 export function loadWorkspaceEnv(): Record<string, string> {
   const out: Record<string, string> = {}
-  dotenv({ path: ENV_FILES, processEnv: out })
+  // Either file may be absent (CI writes neither). Where both set a key, the
+  // first file listed keeps it.
+  for (const file of ENV_FILES) {
+    if (!existsSync(file)) continue
+    const parsed = parseEnv(readFileSync(file, 'utf8'))
+    for (const [key, value] of Object.entries(parsed))
+      if (value !== undefined && !(key in out)) out[key] = value
+  }
   // A real environment variable wins over the file for the two keys this
   // harness reads, so `DATABASE_URL_TEST=… pnpm test` works from the shell
   // and turbo's `globalEnv: ["DATABASE_URL"]` declaration stays true.

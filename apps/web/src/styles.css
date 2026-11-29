@@ -18,7 +18,6 @@
 @import '@fontsource/ibm-plex-mono/500.css';
 @import '@fontsource/ibm-plex-mono/600.css';
 @import 'tailwindcss';
-@plugin '@tailwindcss/typography';
 
 @import 'tw-animate-css';
 

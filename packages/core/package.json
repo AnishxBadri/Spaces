@@ -54,7 +54,7 @@
     "pg-boss": "^12.26.3",
     "unpdf": "^1.8.0"
   },
-  "//devDependencies": "pg is the test harness's (the global setup migrates `spaces_test_core1`; `vitest.config.ts` loads the workspace `.env.local` through @spaces/db/test-db, which owns dotenv), imported by no shipping code.",
+  "//devDependencies": "pg is the test harness's (the global setup migrates `spaces_test_core1`; `vitest.config.ts` loads the workspace `.env.local` through @spaces/db/test-db), imported by no shipping code.",
   "devDependencies": {
     "@spaces/config": "workspace:*",
     "@types/node": "^22.10.2",

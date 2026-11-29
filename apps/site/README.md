@@ -120,11 +120,10 @@ All of it is off under `prefers-reduced-motion`.
 Instrument, as in the app: the tokens and type steps are copied from
 `apps/web/src/styles.css` into `apps/site/src/styles/site.css` (a copy, since
 the site imports nothing from the workspace; change both when a token
-changes). Fonts are the same three `@fontsource-variable` packages the app
-uses, self-hosted, so the site makes no third-party font request; the site
-loads Inter and Source Serif with their optical-size axis (`opsz.css`, and
-Source Serif's italic), which is what the design's display sizes are drawn
-with. Code blocks
+changes). Fonts are IBM Plex Sans, Serif and Mono from the same three
+`@fontsource/ibm-plex-*` packages the app uses, self-hosted, so the site makes
+no third-party font request; `src/layouts/Base.astro` lists every weight the
+site draws. Code blocks
 are unhighlighted mono on bone (`markdown.syntaxHighlight: false`).
 
 ## Deploying to Vercel
