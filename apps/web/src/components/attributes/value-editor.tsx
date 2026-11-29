@@ -942,6 +942,8 @@ function MultiTextPicker({ def, value, onSave, variant }: Props) {
     typed.current = ''
   }, [adding])
   const [copied, copy] = useCopiedValue()
+  // Its own, so a copy made in the menu does not also say so behind it.
+  const [copiedOutside, copyOutside] = useCopiedValue()
   const phone = def.type === 'phone'
   const shown = (v: string) => (phone ? formatPhone(v) : v)
   const noun = MULTI_NOUN[def.type] ?? def.name.toLowerCase()
@@ -997,11 +999,11 @@ function MultiTextPicker({ def, value, onSave, variant }: Props) {
 
   const copyAfter = (v: string) =>
     copyable ? (
-      <LaneTip label="Copy" held={copied === v}>
+      <LaneTip label="Copy" held={copiedOutside === v}>
         <button
           type="button"
           aria-label={`Copy ${shown(v)}`}
-          onClick={() => copy(v)}
+          onClick={() => copyOutside(v)}
           className="focus-ring pointer-events-auto flex size-4 shrink-0 items-center justify-center text-graphite opacity-0 transition-opacity duration-150 group-focus-within/pick:opacity-100 group-hover/pick:opacity-100 hover:text-foreground focus-visible:opacity-100"
         >
           <icon.copy className="size-4" />
