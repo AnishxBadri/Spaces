@@ -28,6 +28,7 @@ const interaction = Schema.Struct({
   url: urlString,
 })
 
+/** A cassette file's shape. Exported for its characterisation table. */
 export const cassetteFile = Schema.Struct({
   keyHeader: nonEmpty,
   interactions: Schema.Array(interaction).check(Schema.isMinLength(1)),

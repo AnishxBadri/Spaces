@@ -102,7 +102,7 @@ export const feedPoll: JobDef<typeof scheduledData.Type, Enqueue> = {
     }),
 }
 
-export const feedFetchData = Schema.Struct({ feedId: uuid })
+const feedFetchData = Schema.Struct({ feedId: uuid })
 
 /**
  * Within the half hour: a timeout, a 5xx or a 429 tries again a minute
@@ -178,7 +178,7 @@ export const feedPrune: JobDef<typeof scheduledData.Type> = {
     ),
 }
 
-export const feedImagesData = Schema.Struct({
+const feedImagesData = Schema.Struct({
   itemIds: Schema.Array(uuid).check(Schema.isMaxLength(FEED_IMAGE_BATCH)),
 })
 
@@ -224,7 +224,7 @@ const logoSummaryOf = (fetched: FeedLogoFetched): string => {
   }
 }
 
-export const feedLogoData = Schema.Struct({ feedId: uuid })
+const feedLogoData = Schema.Struct({ feedId: uuid })
 
 /**
  * feed.logo: one source's logo, the feed's own image else the site's icon.

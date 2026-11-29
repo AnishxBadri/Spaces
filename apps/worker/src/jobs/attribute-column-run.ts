@@ -21,7 +21,7 @@ import type { JobDef } from '../run-job'
  */
 export const COLUMN_RUN_EXPIRE_SECONDS = 4 * 60 * 60
 
-export const attributeColumnRunData = Schema.Struct({
+const attributeColumnRunData = Schema.Struct({
   viewId: uuid,
   attributeId: uuid,
   userId: nonEmpty,

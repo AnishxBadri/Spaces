@@ -34,7 +34,7 @@ import type { JobDef, JobRetryPolicy } from '../run-job'
  * Nullish data: pg-boss stores `null` for a schedule with no payload.
  */
 
-export const pollStorageChangesData = scheduled(emptyObject, {})
+const pollStorageChangesData = scheduled(emptyObject, {})
 
 export type PollStorageChangesData = typeof pollStorageChangesData.Type
 

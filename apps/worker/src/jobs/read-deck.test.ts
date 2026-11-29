@@ -3,7 +3,7 @@ import { Effect, Result } from 'effect'
 import { describe, expect, it } from 'vitest'
 import { decodeJobData } from '../job-data'
 import { JobPermanent } from '../run-job'
-import { readDeck, readDeckData, runReadDeck } from './read-deck'
+import { readDeck, runReadDeck } from './read-deck'
 
 /**
  * The wrapper's view. The program's own behaviour is apps/web's read-deck
@@ -38,13 +38,13 @@ describe('document.read-deck', () => {
     expect(readDeck.retry?.limit).toBe(0)
     expect(
       Result.isSuccess(
-        decodeJobData(readDeckData, { documentId: randomUUID() }),
+        decodeJobData(readDeck.schema, { documentId: randomUUID() }),
       ),
     ).toBe(false)
     // Read deck and summarize: the same job, with the summary's record.
     expect(
       Result.isSuccess(
-        decodeJobData(readDeckData, {
+        decodeJobData(readDeck.schema, {
           documentId: randomUUID(),
           userId: 'someone',
           summarizeOnto: randomUUID(),

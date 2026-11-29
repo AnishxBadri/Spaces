@@ -14,7 +14,7 @@ import {
 import { pagedListShape, pageOptions } from '#/lib/views/page-input'
 import type { IdentityKey } from '@spaces/core/attributes/registry'
 import { recordSpaces } from '#/lib/spaces/filed-in'
-import { plainRecord } from '../plain-record'
+import { plainRecord } from '@spaces/core/json'
 import { input } from './input'
 
 const uuid = Schema.String.check(Schema.isUUID())

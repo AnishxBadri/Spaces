@@ -18,7 +18,7 @@ import type { JobDef } from '../run-job'
  * - A run that finds no answer completes; the cell's status counts its rows.
  */
 
-export const attributeRunData = Schema.Struct({
+const attributeRunData = Schema.Struct({
   entityId: uuid,
   attributeId: uuid,
   userId: nonEmpty,

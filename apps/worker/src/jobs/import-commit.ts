@@ -17,7 +17,7 @@ import type { JobDef } from '../run-job'
  *   the same prefix in `job_run.error`.
  */
 
-export const importCommitData = Schema.Struct({
+const importCommitData = Schema.Struct({
   batchId: uuid,
   userId: nonEmpty,
   onlyFailed: Schema.Boolean,

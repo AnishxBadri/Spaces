@@ -12,7 +12,7 @@ import { fakeOllama } from '#web/test/fake-ollama'
 import { QUEUES } from '@spaces/core/queue/names'
 import { FIXTURE_ACTOR } from '../../vitest.seed'
 import { JobPermanent } from '../run-job'
-import { embedSource, embedSourceData, runEmbedSource } from './embed-source'
+import { embedSource, runEmbedSource } from './embed-source'
 
 /**
  * `chunk.embed`'s wrapper view: the payload it accepts and how the program's
@@ -44,7 +44,7 @@ describe('chunk.embed', () => {
   it('accepts a note with an empty key and an attribute with a slug, nothing else', () => {
     const entityId = randomUUID()
     const ok = (data: unknown) =>
-      Result.isSuccess(decodeJobData(embedSourceData, data))
+      Result.isSuccess(decodeJobData(embedSource.schema, data))
     expect(ok({ entityId, sourceKind: 'note', sourceKey: '' })).toBe(true)
     expect(
       ok({ entityId, sourceKind: 'attribute', sourceKey: 'close_reason' }),

@@ -20,7 +20,7 @@ import type { JobDef } from '../run-job'
  *   transaction makes the run idempotent
  */
 
-export const embedDocumentData = Schema.Struct({
+const embedDocumentData = Schema.Struct({
   documentId: uuid,
 })
 

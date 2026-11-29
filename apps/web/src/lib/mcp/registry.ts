@@ -5,8 +5,7 @@ import {
   DEFAULT_BUDGET_CHARS,
   recordContextProgram,
 } from '@spaces/core/writes/context/record'
-import { jsonValue } from '@spaces/core/json'
-import { plainRecord } from '#/lib/plain-record'
+import { jsonValue, plainRecord } from '@spaces/core/json'
 import { SimilarLaneLive } from '#/lib/ai/similar'
 import {
   McpToolRefused,

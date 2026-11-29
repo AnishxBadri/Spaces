@@ -3,11 +3,7 @@ import { Effect, Result } from 'effect'
 import { describe, expect, it } from 'vitest'
 import { decodeJobData } from '../job-data'
 import { JobPermanent } from '../run-job'
-import {
-  extractKeyTerms,
-  extractKeyTermsData,
-  runExtractKeyTerms,
-} from './extract-key-terms'
+import { extractKeyTerms, runExtractKeyTerms } from './extract-key-terms'
 
 /**
  * The wrapper's view. The program's own behaviour is apps/web's key-terms
@@ -30,12 +26,12 @@ describe('document.key-terms', () => {
     expect(extractKeyTerms.retry?.limit).toBe(0)
     expect(
       Result.isSuccess(
-        decodeJobData(extractKeyTermsData, { documentId: randomUUID() }),
+        decodeJobData(extractKeyTerms.schema, { documentId: randomUUID() }),
       ),
     ).toBe(false)
     expect(
       Result.isSuccess(
-        decodeJobData(extractKeyTermsData, {
+        decodeJobData(extractKeyTerms.schema, {
           documentId: randomUUID(),
           userId: 'u',
         }),

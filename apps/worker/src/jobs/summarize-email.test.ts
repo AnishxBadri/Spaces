@@ -8,7 +8,6 @@ import {
   runSummarizeEmailBackfill,
   summarizeEmail,
   summarizeEmailBackfill,
-  summarizeEmailData,
 } from './summarize-email'
 
 vi.mock('#web/lib/queue', () => import('#web/test/queue-stub'))
@@ -28,10 +27,12 @@ describe('interaction.summarize-email', () => {
   it('names its queue, takes one interaction id, and retries a provider outage', () => {
     expect(summarizeEmail.name).toBe(QUEUES.summarizeEmail)
     expect(summarizeEmail.retry?.limit).toBe(2)
-    expect(Result.isSuccess(decodeJobData(summarizeEmailData, {}))).toBe(false)
+    expect(Result.isSuccess(decodeJobData(summarizeEmail.schema, {}))).toBe(
+      false,
+    )
     expect(
       Result.isSuccess(
-        decodeJobData(summarizeEmailData, { interactionId: randomUUID() }),
+        decodeJobData(summarizeEmail.schema, { interactionId: randomUUID() }),
       ),
     ).toBe(true)
   })

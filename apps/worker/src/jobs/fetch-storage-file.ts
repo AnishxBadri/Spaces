@@ -36,7 +36,7 @@ import type { JobDef, JobFailure } from '../run-job'
  *   the pending row; only a rate limit or a store that blinked retries.
  */
 
-export const fetchStorageFileData = Schema.Struct({
+const fetchStorageFileData = Schema.Struct({
   url: urlString,
   connectionId: uuid,
   attachTo: uuid,

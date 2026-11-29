@@ -38,7 +38,7 @@ export const DEDUPE_SWEEP_BOUNDS = {
  * schedule, which a bare struct would fail as `invalid-data`.
  * `objectId` scopes a run to one object.
  */
-export const dedupeSweepData = scheduled(
+const dedupeSweepData = scheduled(
   Schema.Struct({ objectId: Schema.optional(uuid) }),
   {},
 )

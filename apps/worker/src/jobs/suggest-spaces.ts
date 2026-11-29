@@ -18,7 +18,7 @@ import type { JobDef } from '../run-job'
  * - A run that finds nothing completes; the rail counts the rows it wrote.
  */
 
-export const suggestSpacesData = Schema.Struct({
+const suggestSpacesData = Schema.Struct({
   entityId: uuid,
   userId: nonEmpty,
 })

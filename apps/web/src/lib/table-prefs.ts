@@ -1,6 +1,6 @@
 import { Option, Schema } from 'effect'
 import type { ColumnSizingState, VisibilityState } from '@tanstack/react-table'
-import { plainRecord } from '#/lib/plain-record'
+import { plainRecord } from '@spaces/core/json'
 
 export type TablePrefs = {
   columnVisibility: VisibilityState

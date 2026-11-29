@@ -17,7 +17,6 @@ import {
   VISION_REMOTE_REFUSAL,
   runVisionDocument,
   visionDocument,
-  visionDocumentData,
 } from './vision-document'
 
 vi.mock('#web/lib/queue', () => import('#web/test/queue-stub'))
@@ -367,7 +366,7 @@ describe('document.vision — refusals leave the row alone', () => {
     expect(visionDocument.name).toBe(QUEUES.visionDocument)
     expect(
       Result.isSuccess(
-        decodeJobData(visionDocumentData, { documentId: randomUUID() }),
+        decodeJobData(visionDocument.schema, { documentId: randomUUID() }),
       ),
     ).toBe(false)
   })

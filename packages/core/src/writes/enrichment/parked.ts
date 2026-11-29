@@ -49,7 +49,10 @@ const coercedNumber = Schema.Unknown.pipe(
   ),
 )
 
-/** One grouped row of the parked-run read; pg hands counts back as text. */
+/**
+ * One grouped row of the parked-run read; pg hands counts back as text.
+ * Exported for its characterisation table.
+ */
 export const parkedRow = Schema.Struct({
   integration_id: Schema.String,
   source: Schema.String,

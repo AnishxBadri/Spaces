@@ -279,6 +279,8 @@ const notGranted = (defect: unknown): string | null => {
   return key === undefined ? null : portOfKey(key)
 }
 
+// What a schedule and a watch job hand back, exported for their
+// characterisation table.
 export const scheduleOutput = Schema.Struct({
   nextCursor: Schema.NullOr(Schema.String),
 })

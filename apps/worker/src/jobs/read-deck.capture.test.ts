@@ -29,7 +29,7 @@ import { API_PREFIX, CAPTURE_SCHEMA_VERSION } from '#web/lib/rpc/versions'
 import { storage } from '@spaces/core/writes/storage'
 import { createApiTokenProgram } from '#web/lib/tokens/store'
 import { storeCredential } from '@spaces/core/writes/vault'
-import { readDeckData, runReadDeck } from './read-deck'
+import { readDeck, runReadDeck } from './read-deck'
 
 /**
  * Capture extraction, the deck reader's twin pointed at a person. A page
@@ -156,7 +156,7 @@ async function runQueued(documentId: string, answer: Answer) {
     (e) => e.name === QUEUES.readDeck && e.data.documentId === documentId,
   )
   expect(job).toBeDefined()
-  const data = Schema.decodeUnknownSync(readDeckData)(job?.data)
+  const data = Schema.decodeUnknownSync(readDeck.schema)(job?.data)
   const model = mockModel(() => answer)
   await Effect.runPromise(runReadDeck(data, { extractModel: model }))
   return model

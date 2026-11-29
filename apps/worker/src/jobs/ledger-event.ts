@@ -19,7 +19,7 @@ import type { JobDef } from '../run-job'
  *   not a failure: the job completes and says why.
  */
 
-export const ledgerEventData = Schema.Struct({
+const ledgerEventData = Schema.Struct({
   documentId: uuid,
   revisionId: nonEmpty,
 })

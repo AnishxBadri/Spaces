@@ -21,6 +21,7 @@ const nonEmpty = Schema.String.check(Schema.isMinLength(1))
  * The vault's write boundary. A kind Postgres would reject is rejected here
  * first, with a field-named schema error instead of a 22P02 from the driver —
  * the database is the backstop, not the validator.
+ * Exported for its characterisation table.
  */
 export const credentialInput = Schema.Struct({
   scope: Schema.Literals(credentialScope.enumValues),

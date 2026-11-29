@@ -28,7 +28,7 @@ import type { JobDef, JobRetryPolicy } from '../run-job'
  *   fail for good.
  */
 
-export const exportDocumentData = Schema.Struct({
+const exportDocumentData = Schema.Struct({
   documentId: uuid,
 })
 

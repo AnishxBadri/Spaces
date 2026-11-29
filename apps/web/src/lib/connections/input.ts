@@ -3,7 +3,7 @@ import { KEYED_PROVIDER_IDS } from '@spaces/core/providers/keyed'
 import type { KeyedProviderId } from '@spaces/core/providers/keyed'
 import { PROVIDER_IDS } from '@spaces/core/providers/registry'
 import type { ProviderId } from '@spaces/core/providers/registry'
-import { plainRecord } from '../plain-record'
+import { plainRecord } from '@spaces/core/json'
 
 const uuid = Schema.String.check(Schema.isUUID())
 

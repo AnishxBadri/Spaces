@@ -37,7 +37,7 @@ export const ORPHAN_BLOB_PER_RUN = 500
  * Nullish-tolerant: pg-boss stores `data = null` for the payload-less nightly
  * schedule, which a bare struct would fail as `invalid-data`.
  */
-export const sweepOrphanBlobsData = scheduled(
+const sweepOrphanBlobsData = scheduled(
   Schema.Struct({ graceMs: Schema.optional(nonNegativeInt) }),
   {},
 )

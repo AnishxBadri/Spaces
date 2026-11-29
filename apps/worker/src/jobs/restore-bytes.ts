@@ -35,7 +35,7 @@ import type { JobDef, JobFailure } from '../run-job'
  * - Every refusal is a `JobPermanent` whose reason the viewer shows.
  */
 
-export const restoreBytesData = Schema.Struct({
+const restoreBytesData = Schema.Struct({
   documentId: uuid,
 })
 

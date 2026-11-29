@@ -1,7 +1,7 @@
 import { createServerFn } from '@tanstack/react-start'
 import { Schema } from 'effect'
 import { int, uuidString } from '@spaces/core/attributes/registry'
-import { plainRecord } from '../plain-record'
+import { plainRecord } from '@spaces/core/json'
 import { requireUser } from './shared'
 import { input } from './input'
 

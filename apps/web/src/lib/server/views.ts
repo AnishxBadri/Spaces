@@ -9,7 +9,7 @@ import {
   surfaceKey,
 } from '@spaces/core/views/target'
 import type { SurfaceKey, ViewTarget } from '@spaces/core/views/target'
-import { plainRecord } from '../plain-record'
+import { plainRecord } from '@spaces/core/json'
 import type { ViewCount } from '../views/counts'
 import { input } from './input'
 import { requireUser } from './shared'

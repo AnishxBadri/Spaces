@@ -51,10 +51,13 @@ export type KeyedOptions = {
 const networkFetch: FetchLike = (url, init) =>
   fetch(url, { method: init.method, headers: init.headers })
 
-/** The provider's `/me` answer: the account a key belongs to. */
+/**
+ * The provider's `/me` answer: the account a key belongs to.
+ * Exported for its characterisation table.
+ */
 export const keyedOwner = Schema.Struct({ email: emailString })
 
-/** The provider's `/folders` answer. */
+/** The provider's `/folders` answer. Exported for its characterisation table. */
 export const keyedFolders = Schema.Struct({
   folders: Schema.Array(
     Schema.Struct({

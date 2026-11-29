@@ -71,7 +71,9 @@ function isPlainJsonObject(u: unknown): u is { readonly [k: string]: unknown } {
 }
 
 /** A plain object, its `__proto__` key dropped rather than copied. */
-const plainObject = Schema.declare(isPlainJsonObject).pipe(
+const plainObject = Schema.declare(isPlainJsonObject, {
+  expected: 'a plain object',
+}).pipe(
   Schema.decode(
     SchemaTransformation.transform({
       decode: (o: { readonly [k: string]: unknown }) =>
@@ -108,7 +110,7 @@ export const jsonValue: Schema.Decoder<Json> = Schema.Union([
  * A string-keyed record whose every value decodes through `value`.
  * `Schema.Record` alone takes a date, a map or a class instance as a record
  * and keeps a `__proto__` key; this refuses the first three and drops the
- * key.
+ * key. Client-safe: server fn validators use it and ship to the browser.
  */
 export const plainRecord = <TValue extends Schema.Top>(value: TValue) =>
   plainObject.pipe(

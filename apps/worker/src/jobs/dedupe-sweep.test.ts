@@ -8,7 +8,6 @@ import type { JobHost, JobOutcome, JobRunLedger } from '../run-job'
 import {
   DEDUPE_SWEEP_BOUNDS,
   dedupeSweep,
-  dedupeSweepData,
   runDedupeSweepJob,
 } from './dedupe-sweep'
 
@@ -112,17 +111,17 @@ describe('dedupeSweepData', () => {
     // pg-boss stores `data = null` for a schedule registered with no
     // payload, which is exactly how the 03:30 row is registered. A bare
     // struct would fail every nightly run before the handler ran.
-    expect(Schema.decodeUnknownSync(dedupeSweepData)(null)).toEqual({})
-    expect(Schema.decodeUnknownSync(dedupeSweepData)(undefined)).toEqual({})
-    expect(Schema.decodeUnknownSync(dedupeSweepData)({})).toEqual({})
+    expect(Schema.decodeUnknownSync(dedupeSweep.schema)(null)).toEqual({})
+    expect(Schema.decodeUnknownSync(dedupeSweep.schema)(undefined)).toEqual({})
+    expect(Schema.decodeUnknownSync(dedupeSweep.schema)({})).toEqual({})
 
     const objectId = randomUUID()
-    expect(Schema.decodeUnknownSync(dedupeSweepData)({ objectId })).toEqual({
+    expect(Schema.decodeUnknownSync(dedupeSweep.schema)({ objectId })).toEqual({
       objectId,
     })
     expect(
       Result.isSuccess(
-        decodeJobData(dedupeSweepData, { objectId: 'not-a-uuid' }),
+        decodeJobData(dedupeSweep.schema, { objectId: 'not-a-uuid' }),
       ),
     ).toBe(false)
   })

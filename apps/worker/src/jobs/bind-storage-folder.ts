@@ -23,7 +23,7 @@ import type { JobDef, JobFailure } from '../run-job'
  * - Every refusal is a `JobPermanent` whose reason the bind dialog shows.
  */
 
-export const bindStorageFolderData = Schema.Struct({
+const bindStorageFolderData = Schema.Struct({
   connectionId: uuid,
   folder: Schema.Union([
     Schema.Struct({ url: urlString }),

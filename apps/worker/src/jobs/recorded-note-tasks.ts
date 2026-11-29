@@ -40,7 +40,7 @@ const failed = (failure: RecordedNoteTasksFailure) => {
 }
 
 /** A typed write-up carries no recorder and no receipt. */
-export const recordedNoteTasksData = Schema.Struct({
+const recordedNoteTasksData = Schema.Struct({
   interactionId: uuid,
   noteId: uuid,
   integrationId: Schema.optionalKey(uuid),

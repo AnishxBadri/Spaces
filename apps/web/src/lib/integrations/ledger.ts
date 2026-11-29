@@ -14,7 +14,7 @@ import {
   sql,
 } from 'drizzle-orm'
 import { formatAge } from '@spaces/core/format'
-import { plainRecord } from '../plain-record'
+import { plainRecord } from '@spaces/core/json'
 import { db } from '@spaces/db'
 import {
   accountConnection,

@@ -3,7 +3,7 @@ import { liveOptions } from '../attributes/options'
 import { decodeValue, valueValidator } from '../attributes/registry'
 import { isDerived } from '../attributes/relationship'
 import type { AttributeDef } from '../attributes/registry'
-import { list, number, object, plainRecord, readFirst, text } from './decode'
+import { list, number, object, readFirst, slugKeyed, text } from './decode'
 
 /**
  * The attribute registry is the AI output type system.
@@ -278,7 +278,7 @@ export function validateProposal(
   registry: ReadonlyArray<SchemaAttribute>,
   raw: unknown,
 ): ProposalCheck {
-  const top = readFirst(plainRecord, raw)
+  const top = readFirst(slugKeyed, raw)
   if (!top.success)
     return {
       ok: false,

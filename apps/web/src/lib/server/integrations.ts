@@ -1,6 +1,6 @@
 import { createServerFn } from '@tanstack/react-start'
 import { Schema } from 'effect'
-import { plainRecord } from '../plain-record'
+import { plainRecord } from '@spaces/core/json'
 import { input } from './input'
 
 /**

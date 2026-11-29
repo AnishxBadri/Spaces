@@ -17,7 +17,7 @@ import type { JobDef } from '../run-job'
  *   completes and says why.
  */
 
-export const classifyDocumentData = Schema.Struct({
+const classifyDocumentData = Schema.Struct({
   documentId: uuid,
 })
 

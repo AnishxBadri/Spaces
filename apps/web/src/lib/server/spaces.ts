@@ -8,7 +8,7 @@ import {
   spacesIndexProgram,
 } from '#/lib/spaces/read'
 import { createSpaceRow, requireUser } from './shared'
-import { plainRecord } from '../plain-record'
+import { plainRecord } from '@spaces/core/json'
 import { input } from './input'
 
 const uuid = Schema.String.check(Schema.isUUID())

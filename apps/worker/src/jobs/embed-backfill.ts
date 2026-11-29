@@ -25,7 +25,7 @@ import type { JobDef, JobRetryPolicy } from '../run-job'
  * - no key, a wrong width, … → permanent, with `embedMessage`'s sentence
  */
 
-export const embedBackfillData = emptyObject
+const embedBackfillData = emptyObject
 
 export type EmbedBackfillData = typeof embedBackfillData.Type
 

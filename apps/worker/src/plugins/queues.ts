@@ -411,6 +411,8 @@ export const runKeyedSchedule = (
 // JobDefs, by trigger
 // ---------------------------------------------------------------------------
 
+// The data shapes below, the tick's and the webhook's are exported for their
+// characterisation table; the JobDefs that decode them are built per plugin.
 export const actionData = Schema.Struct({ entityId: uuid })
 /** What the host sends a payload action: its own caller's prepared input. */
 export const payloadActionData = Schema.Struct({ payload: jsonObject })
@@ -452,6 +454,7 @@ export const eventData = Schema.Struct({
     }),
   ]),
 })
+/** Exported for its characterisation table. */
 export const webhookData = Schema.Struct({
   payload: jsonValue,
   receivedAt: nonEmpty,
@@ -548,6 +551,7 @@ export const runFileJob = (
 // A watch run, and the tick that sends them
 // ---------------------------------------------------------------------------
 
+/** Exported for its characterisation table. */
 export const tickData = emptyObject
 
 /** What a watch job hands back, decoded once for the column. */

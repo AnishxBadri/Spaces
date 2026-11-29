@@ -20,7 +20,7 @@ import type { JobDef } from '../run-job'
  *   transaction makes a retry safe
  */
 
-export const embedSourceData = Schema.Union([
+const embedSourceData = Schema.Union([
   Schema.Struct({
     entityId: uuid,
     sourceKind: Schema.Literal('note'),

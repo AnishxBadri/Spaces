@@ -7,7 +7,13 @@ import {
   SchemaParser,
   SchemaTransformation,
 } from 'effect'
-import { emailString, uuidString } from '../attributes/registry'
+import {
+  emailString,
+  expectedWord,
+  typeWords,
+  uuidString,
+} from '../attributes/registry'
+import { plainRecord } from '../json'
 
 /**
  * The Effect schemas the AI layer reads a model's answer and a suggestion's
@@ -22,22 +28,6 @@ import { emailString, uuidString } from '../attributes/registry'
  * - A refusal is worded the same way everywhere ("Invalid input: expected
  *   string, received number"), because the review queue prints it.
  */
-
-/** The runtime type a refusal says it received: `NaN` apart from `number`, a class by its name. */
-function receivedOf(u: unknown): string {
-  if (typeof u === 'number') return Number.isNaN(u) ? 'NaN' : 'number'
-  if (typeof u === 'object') {
-    if (u === null) return 'null'
-    if (Array.isArray(u)) return 'array'
-    const ctor: unknown = Reflect.get(u, 'constructor')
-    if (Object.getPrototypeOf(u) !== Object.prototype && ctor)
-      return String(Reflect.get(Object(ctor), 'name'))
-  }
-  return typeof u
-}
-
-const typeWords = (expected: string, input: unknown): string =>
-  `Invalid input: expected ${expected}, received ${receivedOf(input)}`
 
 /**
  * The annotation that marks a refusal as leaving the value readable — a
@@ -445,60 +435,20 @@ export function tagged<
   )
 }
 
-/** `Object.prototype` or no prototype, never a class instance, and no enumerable symbol key. */
-function isPlainObject(u: unknown): u is { readonly [k: string]: unknown } {
-  if (!isObjectLike(u)) return false
-  if (
-    Object.getOwnPropertySymbols(u).some((k) =>
-      Object.prototype.propertyIsEnumerable.call(u, k),
-    )
-  )
-    return false
-  const ctor: unknown = Reflect.get(u, 'constructor')
-  if (typeof ctor !== 'function') return true
-  const prototype: unknown = Reflect.get(ctor, 'prototype')
-  return (
-    typeof prototype === 'object' &&
-    prototype !== null &&
-    Object.prototype.hasOwnProperty.call(prototype, 'isPrototypeOf')
-  )
-}
-
 /**
  * An answer keyed by slug: a plain object only, so a date, a map or a
  * class instance is refused rather than read as empty, and a `__proto__`
  * key is dropped rather than copied. Own enumerable keys only.
  */
-export const plainRecord: Schema.Decoder<{ [k: string]: unknown }> =
-  Schema.declare(isPlainObject, { expected: 'a plain object' }).pipe(
-    Schema.decode(
-      SchemaTransformation.transform({
-        decode: (o: { readonly [k: string]: unknown }) =>
-          Object.fromEntries(
-            Object.entries(o).filter(([k]) => k !== '__proto__'),
-          ),
-        encode: (o: { readonly [k: string]: unknown }) => o,
-      }),
-    ),
-    Schema.decodeTo(
-      Schema.Record(Schema.String, Schema.mutableKey(Schema.Unknown)),
-      SchemaTransformation.passthroughSupertype(),
-    ),
-  )
+export const slugKeyed: Schema.Decoder<{ [k: string]: unknown }> = plainRecord(
+  Schema.mutableKey(Schema.Unknown),
+)
 
 /** One refusal: where (`a.0.b`, empty for the whole) and in what words. */
 export type PayloadIssue = { path: string; message: string }
 
 export type PayloadRead<T> =
   { success: true; data: T } | { success: false; issues: Array<PayloadIssue> }
-
-const EXPECTED: Partial<Record<SchemaAST.AST['_tag'], string>> = {
-  String: 'string',
-  Number: 'number',
-  Boolean: 'boolean',
-  Arrays: 'array',
-  Objects: 'object',
-}
 
 const annotatedMessage = (
   annotations: { readonly [k: string]: unknown } | undefined,
@@ -543,7 +493,7 @@ function leaves(
         {
           path,
           message: typeWords(
-            EXPECTED[issue.ast._tag] ?? 'value',
+            expectedWord(issue.ast),
             SchemaIssue.hasInput(issue) ? issue.input : undefined,
           ),
         },

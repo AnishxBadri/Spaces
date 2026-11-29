@@ -1,5 +1,5 @@
 import { Effect, Schema } from 'effect'
-import { plainRecord } from '#/lib/plain-record'
+import { plainRecord } from '@spaces/core/json'
 import type { Json } from '@spaces/core/json'
 
 /**

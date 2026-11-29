@@ -18,7 +18,7 @@ import type { JobDef } from '../run-job'
  */
 export const EXPORT_WORKSPACE_EXPIRE_SECONDS = 2 * 60 * 60
 
-export const exportWorkspaceData = Schema.Struct({ requestedBy: nonEmpty })
+const exportWorkspaceData = Schema.Struct({ requestedBy: nonEmpty })
 
 export type ExportWorkspaceData = typeof exportWorkspaceData.Type
 

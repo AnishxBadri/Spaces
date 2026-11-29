@@ -39,7 +39,7 @@ const failed = (failure: SummarizeEmailFailure) => {
     : new JobPermanent({ reason })
 }
 
-export const summarizeEmailData = Schema.Struct({
+const summarizeEmailData = Schema.Struct({
   interactionId: uuid,
 })
 
@@ -70,7 +70,7 @@ export const summarizeEmail: JobDef<SummarizeEmailData> = {
   run: (data) => runSummarizeEmail(data),
 }
 
-export const summarizeEmailBackfillData = emptyObject
+const summarizeEmailBackfillData = emptyObject
 
 export type SummarizeEmailBackfillData = typeof summarizeEmailBackfillData.Type
 

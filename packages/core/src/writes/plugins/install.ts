@@ -112,7 +112,10 @@ const STAGING = '.staging'
 /** One key for every installer run, beside keyIntegration's per-plugin key. */
 const INSTALLER_LOCK = 'plugins:installer'
 
-/** A verified manifest as the row stores it: an object of JSON values. */
+/**
+ * A verified manifest as the row stores it: an object of JSON values.
+ * Exported for its characterisation table.
+ */
 export const storedManifest = jsonObject
 
 const readLock = async (root: string): Promise<Lock> => {

@@ -36,7 +36,7 @@ import type { JobDef } from '../run-job'
  * - extractor says unsupported/failed → JobPermanent, that status
  */
 
-export const extractDocumentData = Schema.Struct({
+const extractDocumentData = Schema.Struct({
   documentId: uuid,
 })
 

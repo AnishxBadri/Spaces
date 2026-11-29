@@ -1,5 +1,5 @@
 import { Option, Schema } from 'effect'
-import { plainRecord } from '../plain-record'
+import { plainRecord } from '@spaces/core/json'
 
 /**
  * The settings form a stored manifest becomes: its `settings` JSON Schema

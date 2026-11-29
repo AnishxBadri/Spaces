@@ -6,7 +6,7 @@ import { readExportSummary } from '@spaces/core/export/workspace'
 import { storage } from '@spaces/core/writes/storage'
 import { FIXTURE_ACTOR } from '../../vitest.seed'
 import { JobContext } from '../run-job'
-import { exportWorkspace, exportWorkspaceData } from './export-workspace'
+import { exportWorkspace } from './export-workspace'
 
 /**
  * The job around the export: its data is the admin who asked, and its one
@@ -16,7 +16,9 @@ import { exportWorkspace, exportWorkspaceData } from './export-workspace'
 
 describe('workspace.export', () => {
   it('refuses data with no requester', () => {
-    expect(Result.isSuccess(decodeJobData(exportWorkspaceData, {}))).toBe(false)
+    expect(Result.isSuccess(decodeJobData(exportWorkspace.schema, {}))).toBe(
+      false,
+    )
   })
 
   it('stores the zip and names it in its summary', async () => {

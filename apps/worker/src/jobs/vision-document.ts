@@ -48,7 +48,7 @@ import type { BlobUnreadable, StoreUnavailable } from './extract-document'
  *   every page before it.
  */
 
-export const visionDocumentData = Schema.Struct({
+const visionDocumentData = Schema.Struct({
   documentId: uuid,
   userId: nonEmpty,
 })

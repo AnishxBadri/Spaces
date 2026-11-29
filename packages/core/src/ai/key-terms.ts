@@ -1,5 +1,5 @@
 import type { DocumentKind } from '../documents'
-import { list, object, plainRecord, readFirst, text } from './decode'
+import { list, object, readFirst, slugKeyed, text } from './decode'
 import { JSON_SCHEMA_DRAFT } from './schema'
 import type { JsonSchema } from './schema'
 
@@ -199,7 +199,7 @@ export function readKeyTerms(
   kind: KeyTermKind,
   raw: unknown,
 ): { terms: Array<KeyTerm>; dropped: Array<string> } {
-  const top = readFirst(plainRecord, raw)
+  const top = readFirst(slugKeyed, raw)
   if (!top.success) return { terms: [], dropped: [] }
   const defs = KEY_TERMS[kind]
   const terms: Array<KeyTerm> = []

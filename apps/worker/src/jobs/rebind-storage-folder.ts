@@ -33,7 +33,7 @@ import type { JobDef, JobFailure } from '../run-job'
  *   uploads still waiting to write through get their export again.
  */
 
-export const rebindStorageFolderData = Schema.Struct({
+const rebindStorageFolderData = Schema.Struct({
   bindingId: uuid,
   connectionId: uuid,
   actorUserId: nonEmpty,

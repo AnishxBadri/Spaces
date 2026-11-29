@@ -33,11 +33,7 @@ import { JobContext } from '../run-job'
 import type { JobFailure } from '../run-job'
 import { ExtractionStore, extractDocument } from '../jobs/extract-document'
 import { attachFromPickerProgram } from '#web/lib/documents/attach-link'
-import {
-  FETCH_REFUSALS,
-  fetchStorageFile,
-  fetchStorageFileData,
-} from '../jobs/fetch-storage-file'
+import { FETCH_REFUSALS, fetchStorageFile } from '../jobs/fetch-storage-file'
 import type { FetchStorageFileData } from '../jobs/fetch-storage-file'
 
 /**
@@ -342,7 +338,7 @@ describe('document.fetch-storage on the google-drive bundle', () => {
       const jobs = enqueued.filter((e) => e.name === QUEUES.fetchStorageFile)
       expect(jobs).toHaveLength(ids.length)
       for (const job of jobs) {
-        const data = Schema.decodeUnknownSync(fetchStorageFileData)(job.data)
+        const data = Schema.decodeUnknownSync(fetchStorageFile.schema)(job.data)
         expect(data.connectionId).toBe(connectionId)
         const exit = await run(data, layer)
         expect(Exit.isSuccess(exit)).toBe(true)

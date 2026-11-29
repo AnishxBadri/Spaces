@@ -3,7 +3,7 @@ import { Effect, Result } from 'effect'
 import { describe, expect, it } from 'vitest'
 import { decodeJobData } from '../job-data'
 import { JobPermanent } from '../run-job'
-import { runSummarize, summarize, summarizeData } from './summarize'
+import { runSummarize, summarize } from './summarize'
 
 /**
  * The wrapper's view. The program's own behaviour is apps/web's summarize
@@ -30,12 +30,12 @@ describe('entity.summarize', () => {
     expect(summarize.retry?.limit).toBe(0)
     expect(
       Result.isSuccess(
-        decodeJobData(summarizeData, { recordId: randomUUID() }),
+        decodeJobData(summarize.schema, { recordId: randomUUID() }),
       ),
     ).toBe(false)
     expect(
       Result.isSuccess(
-        decodeJobData(summarizeData, {
+        decodeJobData(summarize.schema, {
           recordId: randomUUID(),
           documentId: null,
           userId: 'u',

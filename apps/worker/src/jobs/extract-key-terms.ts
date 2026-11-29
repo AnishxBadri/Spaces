@@ -15,7 +15,7 @@ import type { JobDef } from '../run-job'
  * output (`JobOutcome.reason`), which `keyTermsStatus` reads for the toast.
  */
 
-export const extractKeyTermsData = Schema.Struct({
+const extractKeyTermsData = Schema.Struct({
   documentId: uuid,
   userId: nonEmpty,
 })

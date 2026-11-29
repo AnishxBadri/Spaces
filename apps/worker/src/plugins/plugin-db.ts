@@ -399,6 +399,7 @@ const toJobError = (error: SqlFailed): JobError =>
     ? new JobRetryable({ reason: `PluginDb: ${error.message}` })
     : new JobPermanent({ reason: `PluginDb: ${error.message}` })
 
+/** Exported for its characterisation table. */
 export const jsonRows = Schema.Array(jsonObject)
 
 /** pg's rows as JSON: a Date becomes its ISO string, as `JSON.stringify` writes it. */

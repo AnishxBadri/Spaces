@@ -22,7 +22,7 @@ import type { JobDef } from '../run-job'
  *   on the document id keeps one read per document at a time.
  */
 
-export const readDeckData = Schema.Struct({
+const readDeckData = Schema.Struct({
   documentId: uuid,
   userId: nonEmpty,
   /** Set by "Read deck and summarize": the record the summary lands on. */

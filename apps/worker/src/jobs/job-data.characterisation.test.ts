@@ -2,41 +2,38 @@ import { Result } from 'effect'
 import { describe, expect, it } from 'vitest'
 import { decodeJobData } from '../job-data'
 import type { JobSchema } from '../job-data'
-import { attributeColumnRunData } from './attribute-column-run'
-import { attributeRunData } from './attribute-run'
-import { bindStorageFolderData } from './bind-storage-folder'
-import { classifyDocumentData } from './classify-document'
-import { clipDocumentData } from './clip-document'
-import { dedupeSweepData } from './dedupe-sweep'
-import { embedBackfillData } from './embed-backfill'
-import { embedDocumentData } from './embed-document'
-import { embedSourceData } from './embed-source'
-import { exportDocumentData } from './export-document'
-import { exportWorkspaceData } from './export-workspace'
-import { extractDocumentData } from './extract-document'
-import { extractKeyTermsData } from './extract-key-terms'
-import { feedFetchData, feedImagesData, feedLogoData, feedPoll } from './feeds'
-import { fetchStorageFileData } from './fetch-storage-file'
-import { importCommitData } from './import-commit'
-import { ledgerEventData } from './ledger-event'
-import { pollMailboxData } from './poll-mailbox'
-import { pollStorageChangesData } from './poll-storage-changes'
-import { pruneIngressData } from './prune-ingress'
-import { readDeckData } from './read-deck'
-import { rebindStorageFolderData } from './rebind-storage-folder'
-import { recordedNoteTasksData } from './recorded-note-tasks'
-import { restampSensitivityData } from './restamp-sensitivity'
-import { restoreBytesData } from './restore-bytes'
-import { rollInteractionStatsData } from './roll-interaction-stats'
-import { suggestSpacesData } from './suggest-spaces'
-import { summarizeData } from './summarize'
-import {
-  summarizeEmailBackfillData,
-  summarizeEmailData,
-} from './summarize-email'
-import { sweepOrphanBlobsData } from './sweep-orphan-blobs'
-import { syncStorageBindingData } from './sync-storage-binding'
-import { visionDocumentData } from './vision-document'
+import { attributeColumnRun } from './attribute-column-run'
+import { attributeRun } from './attribute-run'
+import { bindStorageFolder } from './bind-storage-folder'
+import { classifyDocument } from './classify-document'
+import { clipDocument } from './clip-document'
+import { dedupeSweep } from './dedupe-sweep'
+import { embedBackfill } from './embed-backfill'
+import { embedDocument } from './embed-document'
+import { embedSource } from './embed-source'
+import { exportDocument } from './export-document'
+import { exportWorkspace } from './export-workspace'
+import { extractDocument } from './extract-document'
+import { extractKeyTerms } from './extract-key-terms'
+import { feedFetch, feedImages, feedLogo, feedPoll } from './feeds'
+import { fetchStorageFile } from './fetch-storage-file'
+import { importCommit } from './import-commit'
+import { proposeLedgerEvent } from './ledger-event'
+import { pollMailbox } from './poll-mailbox'
+import { pollStorageChanges } from './poll-storage-changes'
+import { pruneIngress } from './prune-ingress'
+import { readDeck } from './read-deck'
+import { rebindStorageFolder } from './rebind-storage-folder'
+import { recordedNoteTasks } from './recorded-note-tasks'
+import { restampSensitivity } from './restamp-sensitivity'
+import { fetchRemoteBytes } from './restore-bytes'
+import { rollInteractionStats } from './roll-interaction-stats'
+import { suggestSpaces } from './suggest-spaces'
+import { summarize } from './summarize'
+import { summarizeEmail, summarizeEmailBackfill } from './summarize-email'
+import { sweepOrphanBlobs } from './sweep-orphan-blobs'
+import { syncStorageBinding } from './sync-storage-binding'
+import { visionDocument } from './vision-document'
 
 /**
  * What every job payload schema accepts and refuses, and what it hands the
@@ -165,10 +162,10 @@ const BIG_INT = 2 ** 53 + 2
 const table: ReadonlyArray<
   readonly [name: string, schema: Decodes, rows: ReadonlyArray<Row>]
 > = [
-  ['uuid', embedDocumentData, uuidRows],
+  ['uuid', embedDocument.schema, uuidRows],
   [
     'attributeColumnRunData',
-    attributeColumnRunData,
+    attributeColumnRun.schema,
     [
       [
         'all three',
@@ -181,7 +178,7 @@ const table: ReadonlyArray<
   ],
   [
     'attributeRunData',
-    attributeRunData,
+    attributeRun.schema,
     [
       [
         'all three',
@@ -198,7 +195,7 @@ const table: ReadonlyArray<
   ],
   [
     'bindStorageFolderData',
-    bindStorageFolderData,
+    bindStorageFolder.schema,
     [
       [
         'by url',
@@ -454,11 +451,11 @@ const table: ReadonlyArray<
       ],
     ],
   ],
-  ['classifyDocumentData', classifyDocumentData, oneId('documentId')],
-  ['clipDocumentData', clipDocumentData, oneId('documentId')],
+  ['classifyDocumentData', classifyDocument.schema, oneId('documentId')],
+  ['clipDocumentData', clipDocument.schema, oneId('documentId')],
   [
     'dedupeSweepData',
-    dedupeSweepData,
+    dedupeSweep.schema,
     [
       ...scheduledRows,
       ['an object', { objectId: U }, { objectId: U }],
@@ -471,11 +468,11 @@ const table: ReadonlyArray<
       ['a null object', { objectId: null }, REFUSED],
     ],
   ],
-  ['embedBackfillData', embedBackfillData, emptyRows],
-  ['embedDocumentData', embedDocumentData, oneId('documentId')],
+  ['embedBackfillData', embedBackfill.schema, emptyRows],
+  ['embedDocumentData', embedDocument.schema, oneId('documentId')],
   [
     'embedSourceData',
-    embedSourceData,
+    embedSource.schema,
     [
       [
         'a note',
@@ -510,23 +507,27 @@ const table: ReadonlyArray<
       ],
     ],
   ],
-  ['exportDocumentData', exportDocumentData, oneId('documentId')],
+  ['exportDocumentData', exportDocument.schema, oneId('documentId')],
   [
     'exportWorkspaceData',
-    exportWorkspaceData,
+    exportWorkspace.schema,
     [
       ['a requester', { requestedBy: 'u' }, { requestedBy: 'u' }],
       ['an empty requester', { requestedBy: '' }, REFUSED],
       ['none', {}, REFUSED],
     ],
   ],
-  ['extractDocumentData', extractDocumentData, oneId('documentId')],
-  ['extractKeyTermsData', extractKeyTermsData, documentAndUser('documentId')],
+  ['extractDocumentData', extractDocument.schema, oneId('documentId')],
+  [
+    'extractKeyTermsData',
+    extractKeyTerms.schema,
+    documentAndUser('documentId'),
+  ],
   ['feed.poll', feedPoll.schema, scheduledRows],
-  ['feedFetchData', feedFetchData, oneId('feedId')],
+  ['feedFetchData', feedFetch.schema, oneId('feedId')],
   [
     'feedImagesData',
-    feedImagesData,
+    feedImages.schema,
     [
       ['none', { itemIds: [] }, { itemIds: [] }],
       ['two', { itemIds: [U, U2] }, { itemIds: [U, U2] }],
@@ -541,10 +542,10 @@ const table: ReadonlyArray<
       ['missing', {}, REFUSED],
     ],
   ],
-  ['feedLogoData', feedLogoData, oneId('feedId')],
+  ['feedLogoData', feedLogo.schema, oneId('feedId')],
   [
     'fetchStorageFileData',
-    fetchStorageFileData,
+    fetchStorageFile.schema,
     [
       [
         'all four',
@@ -595,7 +596,7 @@ const table: ReadonlyArray<
   ],
   [
     'importCommitData',
-    importCommitData,
+    importCommit.schema,
     [
       [
         'the batch',
@@ -612,7 +613,7 @@ const table: ReadonlyArray<
   ],
   [
     'ledgerEventData',
-    ledgerEventData,
+    proposeLedgerEvent.schema,
     [
       [
         'both',
@@ -624,7 +625,7 @@ const table: ReadonlyArray<
   ],
   [
     'pollMailboxData',
-    pollMailboxData,
+    pollMailbox.schema,
     [
       ...scheduledRows,
       [
@@ -636,10 +637,10 @@ const table: ReadonlyArray<
       ['a bad integration', { integrationId: 'x' }, REFUSED],
     ],
   ],
-  ['pollStorageChangesData', pollStorageChangesData, scheduledRows],
+  ['pollStorageChangesData', pollStorageChanges.schema, scheduledRows],
   [
     'pruneIngressData',
-    pruneIngressData,
+    pruneIngress.schema,
     [
       ...scheduledRows,
       ['zero days', { retentionDays: 0 }, { retentionDays: 0 }],
@@ -654,7 +655,7 @@ const table: ReadonlyArray<
   ],
   [
     'readDeckData',
-    readDeckData,
+    readDeck.schema,
     [
       ...documentAndUser('documentId'),
       [
@@ -681,7 +682,7 @@ const table: ReadonlyArray<
   ],
   [
     'rebindStorageFolderData',
-    rebindStorageFolderData,
+    rebindStorageFolder.schema,
     [
       [
         'all four',
@@ -697,7 +698,7 @@ const table: ReadonlyArray<
   ],
   [
     'recordedNoteTasksData',
-    recordedNoteTasksData,
+    recordedNoteTasks.schema,
     [
       [
         'all four',
@@ -713,7 +714,7 @@ const table: ReadonlyArray<
   ],
   [
     'restampSensitivityData',
-    restampSensitivityData,
+    restampSensitivity.schema,
     [
       ['an entity', { entityId: U }, { entityId: U }],
       ['all', { all: true }, { all: true }],
@@ -725,12 +726,12 @@ const table: ReadonlyArray<
       ['null', null, REFUSED],
     ],
   ],
-  ['restoreBytesData', restoreBytesData, oneId('documentId')],
-  ['rollInteractionStatsData', rollInteractionStatsData, scheduledRows],
-  ['suggestSpacesData', suggestSpacesData, documentAndUser('entityId')],
+  ['restoreBytesData', fetchRemoteBytes.schema, oneId('documentId')],
+  ['rollInteractionStatsData', rollInteractionStats.schema, scheduledRows],
+  ['suggestSpacesData', suggestSpaces.schema, documentAndUser('entityId')],
   [
     'summarizeData',
-    summarizeData,
+    summarize.schema,
     [
       [
         'a document',
@@ -746,11 +747,11 @@ const table: ReadonlyArray<
       ['an empty user', { recordId: U, documentId: null, userId: '' }, REFUSED],
     ],
   ],
-  ['summarizeEmailData', summarizeEmailData, oneId('interactionId')],
-  ['summarizeEmailBackfillData', summarizeEmailBackfillData, emptyRows],
+  ['summarizeEmailData', summarizeEmail.schema, oneId('interactionId')],
+  ['summarizeEmailBackfillData', summarizeEmailBackfill.schema, emptyRows],
   [
     'sweepOrphanBlobsData',
-    sweepOrphanBlobsData,
+    sweepOrphanBlobs.schema,
     [
       ...scheduledRows,
       ['no grace', { graceMs: 0 }, { graceMs: 0 }],
@@ -760,8 +761,8 @@ const table: ReadonlyArray<
       ['past the safe integers', { graceMs: BIG_INT }, REFUSED],
     ],
   ],
-  ['syncStorageBindingData', syncStorageBindingData, oneId('bindingId')],
-  ['visionDocumentData', visionDocumentData, documentAndUser('documentId')],
+  ['syncStorageBindingData', syncStorageBinding.schema, oneId('bindingId')],
+  ['visionDocumentData', visionDocument.schema, documentAndUser('documentId')],
 ]
 
 describe.each(table)('%s', (_name, schema, rows) => {

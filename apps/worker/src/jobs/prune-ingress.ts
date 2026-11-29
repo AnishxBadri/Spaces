@@ -10,7 +10,7 @@ import type { JobDef } from '../run-job'
  * `INGRESS_RETENTION_DAYS`. Nullish data, because pg-boss stores `null` for
  * a schedule registered with no payload; `retentionDays` is for a test.
  */
-export const pruneIngressData = scheduled(
+const pruneIngressData = scheduled(
   Schema.Struct({ retentionDays: Schema.optional(nonNegativeInt) }),
   {},
 )

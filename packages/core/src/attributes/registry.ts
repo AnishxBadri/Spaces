@@ -225,7 +225,7 @@ function receivedOf(u: unknown): string {
 }
 
 /** `Invalid input: expected string, received number`. */
-const typeWords = (expected: string, input: unknown): string =>
+export const typeWords = (expected: string, input: unknown): string =>
   `Invalid input: expected ${expected}, received ${receivedOf(input)}`
 
 const EXPECTED: Partial<Record<SchemaAST.AST['_tag'], string>> = {
@@ -237,10 +237,14 @@ const EXPECTED: Partial<Record<SchemaAST.AST['_tag'], string>> = {
   Never: 'never',
 }
 
+/** The word a wrong-type refusal names the wanted type by: `value` for any type without one. */
+export const expectedWord = (ast: SchemaAST.AST): string =>
+  EXPECTED[ast._tag] ?? 'value'
+
 const words = SchemaIssue.makeFormatterStandardSchemaV1({
   leafHook: (issue) =>
     issue._tag === 'InvalidType' && SchemaIssue.hasInput(issue)
-      ? typeWords(EXPECTED[issue.ast._tag] ?? 'value', issue.input)
+      ? typeWords(expectedWord(issue.ast), issue.input)
       : SchemaIssue.defaultLeafHook(issue),
 })
 

@@ -10,7 +10,7 @@ import type { JobDef } from '../run-job'
  * meeting has started get their stats rebuilt, so it reads as last contact.
  * Nullish data: pg-boss stores `null` for a schedule with no payload.
  */
-export const rollInteractionStatsData = scheduled(emptyObject, {})
+const rollInteractionStatsData = scheduled(emptyObject, {})
 
 export const rollInteractionStats: JobDef<
   typeof rollInteractionStatsData.Type

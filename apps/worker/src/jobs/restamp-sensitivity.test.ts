@@ -8,7 +8,6 @@ import { chunk, entity } from '@spaces/db/schema'
 import { QUEUES } from '@spaces/core/queue/names'
 import {
   restampSensitivity,
-  restampSensitivityData,
   runRestampSensitivity,
 } from './restamp-sensitivity'
 
@@ -59,7 +58,7 @@ describe('sensitivity.restamp', () => {
     })
     expect(
       Result.isSuccess(
-        decodeJobData(restampSensitivityData, { entityId: 'x' }),
+        decodeJobData(restampSensitivity.schema, { entityId: 'x' }),
       ),
     ).toBe(false)
   })

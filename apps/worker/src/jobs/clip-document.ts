@@ -31,7 +31,7 @@ import type { JobDef } from '../run-job'
  *   exists. Content addressing still dedupes the blob: one blob, two rows.
  */
 
-export const clipDocumentData = Schema.Struct({
+const clipDocumentData = Schema.Struct({
   documentId: uuid,
 })
 

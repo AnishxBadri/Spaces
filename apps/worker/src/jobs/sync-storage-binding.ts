@@ -34,7 +34,7 @@ import type { JobDef } from '../run-job'
  *   company; a re-sync proposes nothing twice.
  */
 
-export const syncStorageBindingData = Schema.Struct({
+const syncStorageBindingData = Schema.Struct({
   bindingId: uuid,
 })
 

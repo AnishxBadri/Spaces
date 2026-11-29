@@ -19,7 +19,7 @@ import type { JobDef, JobRetryPolicy } from '../run-job'
  *   tight loop the backoff prevents. The next scheduled tick is the retry.
  */
 
-export const pollMailboxData = scheduled(
+const pollMailboxData = scheduled(
   Schema.Struct({
     mailboxId: Schema.optional(uuid),
     integrationId: Schema.optional(uuid),

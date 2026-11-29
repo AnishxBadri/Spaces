@@ -15,7 +15,7 @@ import type { JobDef } from '../run-job'
  * (`JobOutcome.reason`), which `summarizeStatus` reads back for the toast.
  */
 
-export const summarizeData = Schema.Struct({
+const summarizeData = Schema.Struct({
   recordId: uuid,
   documentId: Schema.NullOr(uuid),
   userId: nonEmpty,

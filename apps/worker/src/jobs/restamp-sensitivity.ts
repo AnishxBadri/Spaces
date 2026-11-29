@@ -22,7 +22,7 @@ import type { JobDef } from '../run-job'
  *     idempotent update per entity, so a retry is safe
  */
 
-export const restampSensitivityData = Schema.Union([
+const restampSensitivityData = Schema.Union([
   Schema.Struct({ entityId: uuid }),
   Schema.Struct({ all: Schema.Literal(true) }),
 ])
