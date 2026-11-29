@@ -148,7 +148,7 @@ const fileHeld = Effect.fn('fetchStorageFile.fileHeld')(function* (
     target: { kind: 'record', entityId: data.attachTo },
   }).pipe(
     Effect.catchTags({
-      DocumentQueryFailed: () =>
+      DocumentsQueryFailed: () =>
         Effect.fail(new JobRetryable({ reason: 'document store unavailable' })),
       DocumentNotFound: (e) =>
         Effect.fail(new JobPermanent({ reason: documentRefileMessage(e) })),

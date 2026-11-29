@@ -7,7 +7,9 @@ import { invite, user } from '@spaces/db/schema/auth'
 import { workspace } from '@spaces/db/schema/workspace'
 import { requireAdmin, requireUser } from './shared'
 import { input } from './input'
-import { serverQuery } from './query'
+import { serverQueryIn } from './query'
+
+const serverQuery = serverQueryIn('members')
 
 const role = Schema.Literals(['admin', 'member'])
 
@@ -42,14 +44,16 @@ export const getWorkspace = createServerFn().handler(async () => {
 const saveWorkspaceProgram = Effect.fn('saveWorkspaceProgram')(function* (
   name: string,
 ) {
-  yield* serverQuery(() =>
-    db
-      .insert(workspace)
-      .values({ id: 1, name })
-      .onConflictDoUpdate({
-        target: workspace.id,
-        set: { name, updatedAt: new Date() },
-      }),
+  yield* serverQuery(
+    () =>
+      db
+        .insert(workspace)
+        .values({ id: 1, name })
+        .onConflictDoUpdate({
+          target: workspace.id,
+          set: { name, updatedAt: new Date() },
+        }),
+    'saveWorkspace',
   )
   return { ok: true }
 })
@@ -97,17 +101,19 @@ const setMemberRoleProgram = Effect.fn('setMemberRoleProgram')(function* (
   if (to === 'member') {
     // Banned admins don't count — they cannot log in, so a workspace
     // whose only other "admin" is banned is functionally admin-less.
-    const [{ value: otherAdmins }] = yield* serverQuery(() =>
-      db
-        .select({ value: count() })
-        .from(user)
-        .where(
-          and(
-            eq(user.role, 'admin'),
-            eq(user.banned, false),
-            ne(user.id, userId),
+    const [{ value: otherAdmins }] = yield* serverQuery(
+      () =>
+        db
+          .select({ value: count() })
+          .from(user)
+          .where(
+            and(
+              eq(user.role, 'admin'),
+              eq(user.banned, false),
+              ne(user.id, userId),
+            ),
           ),
-        ),
+      'saveMember',
     )
     if (otherAdmins === 0) {
       return yield* new LastAdmin({
@@ -115,11 +121,13 @@ const setMemberRoleProgram = Effect.fn('setMemberRoleProgram')(function* (
       })
     }
   }
-  yield* serverQuery(() =>
-    db
-      .update(user)
-      .set({ role: to, updatedAt: new Date() })
-      .where(eq(user.id, userId)),
+  yield* serverQuery(
+    () =>
+      db
+        .update(user)
+        .set({ role: to, updatedAt: new Date() })
+        .where(eq(user.id, userId)),
+    'saveMember',
   )
   return { ok: true }
 })
@@ -170,15 +178,17 @@ const createInviteProgram = Effect.fn('createInviteProgram')(function* (
   data: { email?: string | undefined; role: 'admin' | 'member' },
 ) {
   const raw = randomBytes(24).toString('base64url')
-  yield* serverQuery(() =>
-    db.insert(invite).values({
-      id: randomUUID(),
-      tokenHash: createHash('sha256').update(raw).digest('hex'),
-      email: data.email?.toLowerCase() ?? null,
-      role: data.role,
-      invitedBy,
-      expiresAt: new Date(Date.now() + INVITE_TTL_MS),
-    }),
+  yield* serverQuery(
+    () =>
+      db.insert(invite).values({
+        id: randomUUID(),
+        tokenHash: createHash('sha256').update(raw).digest('hex'),
+        email: data.email?.toLowerCase() ?? null,
+        role: data.role,
+        invitedBy,
+        expiresAt: new Date(Date.now() + INVITE_TTL_MS),
+      }),
+    'saveMember',
   )
   return { url: inviteUrl(raw) }
 })
@@ -229,7 +239,10 @@ export const listInvites = createServerFn().handler(async () => {
 const revokeInviteProgram = Effect.fn('revokeInviteProgram')(function* (
   id: string,
 ) {
-  yield* serverQuery(() => db.delete(invite).where(eq(invite.id, id)))
+  yield* serverQuery(
+    () => db.delete(invite).where(eq(invite.id, id)),
+    'saveMember',
+  )
   return { ok: true }
 })
 

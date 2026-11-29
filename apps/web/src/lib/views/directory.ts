@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import {
   and,
   asc,
@@ -53,7 +54,9 @@ import type { Condition } from '@spaces/core/views/filter'
 export class DirectoryQueryFailed extends Schema.TaggedError<DirectoryQueryFailed>()(
   'DirectoryQueryFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.views
+}
 
 const query = <T>(run: () => Promise<T>) =>
   Effect.tryPromise({

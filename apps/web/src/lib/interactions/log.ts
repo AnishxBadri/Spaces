@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { eq } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { entity, interaction, interactionEntity, link } from '@spaces/db/schema'
@@ -36,13 +37,17 @@ import { NoteCreateFailed, createNoteProgram } from '#/lib/notes/create'
 export class InteractionLogFailed extends Schema.TaggedError<InteractionLogFailed>()(
   'InteractionLogFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.saveInteraction
+}
 
 /** The attendee list named a record that is not there. */
 export class AttendeeNotFound extends Schema.TaggedError<AttendeeNotFound>()(
   'AttendeeNotFound',
   { id: Schema.String },
-) {}
+) {
+  override message = 'One of the attendees no longer exists'
+}
 
 export type InteractionLogFailure =
   InteractionLogFailed | AttendeeNotFound | NoteCreateFailed
@@ -65,9 +70,8 @@ export type LogInteractionInput = {
 export type LoggedInteraction = { id: string; noteId: string | null }
 
 /**
- * The sentence the client is shown. `Effect.runPromise` rejects with the
- * typed failure itself and a `Schema.TaggedError` carries no `message`, so
- * without this the dialog would get an empty string.
+ * The sentence the client is shown, in the dialog's words rather than the
+ * failure's area line.
  */
 export function interactionLogMessage(failure: unknown): string {
   if (failure instanceof AttendeeNotFound)

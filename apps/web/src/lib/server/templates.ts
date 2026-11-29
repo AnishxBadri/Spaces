@@ -10,8 +10,10 @@ import { draftAttachmentsSchema } from '@spaces/core/json'
 import { createSpaceRowProgram, requireUser } from './shared'
 import type { Json, ParentSpaceNotFound } from './shared'
 import { input } from './input'
-import { serverQuery } from './query'
+import { serverQueryIn } from './query'
 import type { ServerQueryFailed } from './query'
+
+const serverQuery = serverQueryIn('templates')
 
 /**
  * Templates — standardized capture, never automation. All creation is
@@ -99,18 +101,20 @@ const updateTemplateProgram = Effect.fn('updateTemplateProgram')(
     readonly archived?: boolean | undefined
     readonly suggestOn?: ReadonlyArray<string> | undefined
   }) {
-    yield* serverQuery(() =>
-      db
-        .update(template)
-        .set({
-          ...(data.name ? { name: data.name } : {}),
-          ...(data.archived !== undefined ? { archived: data.archived } : {}),
-          ...(data.suggestOn !== undefined
-            ? { suggestOn: [...data.suggestOn] }
-            : {}),
-          updatedAt: new Date(),
-        })
-        .where(eq(template.id, data.id)),
+    yield* serverQuery(
+      () =>
+        db
+          .update(template)
+          .set({
+            ...(data.name ? { name: data.name } : {}),
+            ...(data.archived !== undefined ? { archived: data.archived } : {}),
+            ...(data.suggestOn !== undefined
+              ? { suggestOn: [...data.suggestOn] }
+              : {}),
+            updatedAt: new Date(),
+          })
+          .where(eq(template.id, data.id)),
+      'saveTemplate',
     )
     return { ok: true }
   },
@@ -179,11 +183,15 @@ const NON_TEMPLATABLE_TYPES = new Set(['record_reference', 'actor_reference'])
 
 const saveRecordAsTemplateProgram = Effect.fn('saveRecordAsTemplateProgram')(
   function* (actorId: string, data: { recordId: string; name: string }) {
-    const row = (yield* serverQuery(() =>
-      db
-        .select({ kind: entity.kind, values: entity.values })
-        .from(entity)
-        .where(and(eq(entity.id, data.recordId), isNull(entity.mergedIntoId))),
+    const row = (yield* serverQuery(
+      () =>
+        db
+          .select({ kind: entity.kind, values: entity.values })
+          .from(entity)
+          .where(
+            and(eq(entity.id, data.recordId), isNull(entity.mergedIntoId)),
+          ),
+      'saveTemplate',
     )).at(0)
     if (!row || !['company', 'person', 'deal'].includes(row.kind)) {
       return yield* new TemplateSourceNotFound({ message: 'Record not found' })
@@ -212,18 +220,20 @@ const saveRecordAsTemplateProgram = Effect.fn('saveRecordAsTemplateProgram')(
         ([slug, v]) => templatable.has(slug) && v !== null,
       ),
     )
-    const [t] = yield* serverQuery(() =>
-      db
-        .insert(template)
-        .values({
-          kind: 'record',
-          objectKind: row.kind,
-          name: data.name,
-          body: { values },
-          suggestOn: [row.kind],
-          createdBy: actorId,
-        })
-        .returning({ id: template.id }),
+    const [t] = yield* serverQuery(
+      () =>
+        db
+          .insert(template)
+          .values({
+            kind: 'record',
+            objectKind: row.kind,
+            name: data.name,
+            body: { values },
+            suggestOn: [row.kind],
+            createdBy: actorId,
+          })
+          .returning({ id: template.id }),
+      'saveTemplate',
     )
     return { id: t.id }
   },
@@ -306,24 +316,28 @@ function toSpaceManifest(body: Json): SpaceManifest {
 
 const saveSpaceAsTemplateProgram = Effect.fn('saveSpaceAsTemplateProgram')(
   function* (actorId: string, data: { spaceId: string; name: string }) {
-    const spaces = yield* serverQuery(() =>
-      db
-        .select({
-          id: space.entityId,
-          parentId: space.parentId,
-          name: entity.canonicalName,
-        })
-        .from(space)
-        .innerJoin(entity, eq(entity.id, space.entityId)),
+    const spaces = yield* serverQuery(
+      () =>
+        db
+          .select({
+            id: space.entityId,
+            parentId: space.parentId,
+            name: entity.canonicalName,
+          })
+          .from(space)
+          .innerJoin(entity, eq(entity.id, space.entityId)),
+      'saveTemplate',
     )
-    const terms = yield* serverQuery(() =>
-      db
-        .select({
-          spaceId: term.spaceId,
-          name: term.name,
-          definition: term.definitionMd,
-        })
-        .from(term),
+    const terms = yield* serverQuery(
+      () =>
+        db
+          .select({
+            spaceId: term.spaceId,
+            name: term.name,
+            definition: term.definitionMd,
+          })
+          .from(term),
+      'saveTemplate',
     )
     const byParent = new Map<string | null, Array<(typeof spaces)[number]>>()
     for (const s of spaces) {
@@ -346,16 +360,18 @@ const saveSpaceAsTemplateProgram = Effect.fn('saveSpaceAsTemplateProgram')(
     if (!root)
       return yield* new TemplateSourceNotFound({ message: 'Space not found' })
     const body = capture(data.spaceId)
-    const [t] = yield* serverQuery(() =>
-      db
-        .insert(template)
-        .values({
-          kind: 'space',
-          name: data.name,
-          body: body,
-          createdBy: actorId,
-        })
-        .returning({ id: template.id }),
+    const [t] = yield* serverQuery(
+      () =>
+        db
+          .insert(template)
+          .values({
+            kind: 'space',
+            name: data.name,
+            body: body,
+            createdBy: actorId,
+          })
+          .returning({ id: template.id }),
+      'saveTemplate',
     )
     return { id: t.id }
   },
@@ -381,40 +397,52 @@ const stampSpaceManifestProgram = Effect.fn('stampSpaceManifestProgram')(
     m: SpaceManifest,
     parentId: string | undefined,
   ): Effect.fn.Return<string, ServerQueryFailed | ParentSpaceNotFound> {
-    const existing = yield* serverQuery(() =>
-      db
-        .select({ id: space.entityId })
-        .from(space)
-        .innerJoin(entity, eq(entity.id, space.entityId))
-        .where(
-          and(
-            parentId ? eq(space.parentId, parentId) : isNull(space.parentId),
-            eq(entity.canonicalName, name),
+    const existing = yield* serverQuery(
+      () =>
+        db
+          .select({ id: space.entityId })
+          .from(space)
+          .innerJoin(entity, eq(entity.id, space.entityId))
+          .where(
+            and(
+              parentId ? eq(space.parentId, parentId) : isNull(space.parentId),
+              eq(entity.canonicalName, name),
+            ),
           ),
-        ),
+      'saveSpace',
     )
     const id =
       existing.at(0)?.id ??
       (yield* createSpaceRowProgram(name, parentId ?? null, actorId))
-    const existingTerms = yield* serverQuery(() =>
-      db.select({ name: term.name }).from(term).where(eq(term.spaceId, id)),
+    const existingTerms = yield* serverQuery(
+      () =>
+        db.select({ name: term.name }).from(term).where(eq(term.spaceId, id)),
+      'saveSpace',
     )
     const have = new Set(existingTerms.map((x) => x.name.toLowerCase()))
     for (const tm of m.terms) {
       if (have.has(tm.name.toLowerCase())) continue
-      const [ent] = yield* serverQuery(() =>
-        db
-          .insert(entity)
-          .values({ kind: 'term', canonicalName: tm.name, createdBy: actorId })
-          .returning({ id: entity.id }),
+      const [ent] = yield* serverQuery(
+        () =>
+          db
+            .insert(entity)
+            .values({
+              kind: 'term',
+              canonicalName: tm.name,
+              createdBy: actorId,
+            })
+            .returning({ id: entity.id }),
+        'saveSpace',
       )
-      yield* serverQuery(() =>
-        db.insert(term).values({
-          entityId: ent.id,
-          name: tm.name,
-          definitionMd: tm.definition,
-          spaceId: id,
-        }),
+      yield* serverQuery(
+        () =>
+          db.insert(term).values({
+            entityId: ent.id,
+            name: tm.name,
+            definitionMd: tm.definition,
+            spaceId: id,
+          }),
+        'saveSpace',
       )
     }
     for (const child of m.children) {
@@ -433,13 +461,15 @@ const applySpaceTemplateProgram = Effect.fn('applySpaceTemplateProgram')(
       readonly parentId?: string | undefined
     },
   ) {
-    const t = (yield* serverQuery(() =>
-      db
-        .select()
-        .from(template)
-        .where(
-          and(eq(template.id, data.templateId), eq(template.kind, 'space')),
-        ),
+    const t = (yield* serverQuery(
+      () =>
+        db
+          .select()
+          .from(template)
+          .where(
+            and(eq(template.id, data.templateId), eq(template.kind, 'space')),
+          ),
+      'saveSpace',
     )).at(0)
     if (!t)
       return yield* new TemplateSourceNotFound({
@@ -452,12 +482,14 @@ const applySpaceTemplateProgram = Effect.fn('applySpaceTemplateProgram')(
       manifest,
       data.parentId,
     )
-    yield* serverQuery(() =>
-      db.insert(activity).values({
-        actorId,
-        verb: 'space.created',
-        subjectEntityId: rootId,
-      }),
+    yield* serverQuery(
+      () =>
+        db.insert(activity).values({
+          actorId,
+          verb: 'space.created',
+          subjectEntityId: rootId,
+        }),
+      'saveSpace',
     )
     return { id: rootId }
   },

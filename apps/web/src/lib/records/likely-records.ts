@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import {
   and,
   asc,
@@ -27,7 +28,9 @@ export const LIKELY_RECORDS = 8
 class LikelyRecordsFailed extends Schema.TaggedError<LikelyRecordsFailed>()(
   'LikelyRecordsFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.records
+}
 
 const query = <T>(run: () => Promise<T>) =>
   Effect.tryPromise({

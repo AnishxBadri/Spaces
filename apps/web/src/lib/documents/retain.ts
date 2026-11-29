@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, eq } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { document, storageBinding } from '@spaces/db/schema'
@@ -21,7 +22,9 @@ import { blobIsReferenced } from './blob-refs'
 export class RetainDropFailed extends Schema.TaggedError<RetainDropFailed>()(
   'RetainDropFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.saveFile
+}
 
 export type RetainDrop =
   /** Bytes deleted, row `remote`. */

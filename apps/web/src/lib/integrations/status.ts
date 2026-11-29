@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import {
   and,
   asc,
@@ -30,7 +31,9 @@ import { CAP_REFUSAL_PREFIX } from '@spaces/core/plugins/credit'
 export class PluginStatusFailed extends Schema.TaggedError<PluginStatusFailed>()(
   'PluginStatusFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.integrations
+}
 
 /** One plugin that needs looking at: its id, its state, and why. */
 export type StoppedPlugin =

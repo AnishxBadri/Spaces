@@ -913,7 +913,7 @@ describe('Headlines', () => {
       Boolean(document.querySelector('[data-list-state="error"]')),
     )
     expect(text(document.querySelector('[data-list-state="error"]'))).toBe(
-      "Couldn't load headlines. The database did not answer.Retry",
+      "Couldn't load headlines.Retry",
     )
     fns.listHeadlines.mockResolvedValue(pageOf(STORIES))
     await click(button('Retry'))

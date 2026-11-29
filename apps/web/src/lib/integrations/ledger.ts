@@ -1,4 +1,5 @@
 import { Clock, Effect, Option, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import {
   and,
   asc,
@@ -70,7 +71,9 @@ import type { FormValues, SettingsForm } from './settings-form'
 export class IntegrationReadFailed extends Schema.TaggedError<IntegrationReadFailed>()(
   'IntegrationReadFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.integrations
+}
 
 export class IntegrationNotFound extends Schema.TaggedError<IntegrationNotFound>()(
   'IntegrationNotFound',

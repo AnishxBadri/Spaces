@@ -1,5 +1,6 @@
 import { excerpt } from '@spaces/core/context/excerpt'
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, count, desc, eq, isNull, sql } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { document, entity, integration } from '@spaces/db/schema'
@@ -24,7 +25,9 @@ import { inSyncedFolderSql, keptVersionsSql } from './deletable-sql'
 export class DocumentShelfFailed extends Schema.TaggedError<DocumentShelfFailed>()(
   'DocumentShelfFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.files
+}
 
 /**
  * A record this document is filed against. `kind` and `objectSlug` are both

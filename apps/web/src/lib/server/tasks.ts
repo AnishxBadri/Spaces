@@ -5,8 +5,10 @@ import { db } from '@spaces/db'
 import { task } from '@spaces/db/schema/tasks'
 import { requireUser } from './shared'
 import { input } from './input'
-import { serverQuery } from './query'
+import { serverQueryIn } from './query'
 import { taskListFields, taskReadOf } from '#/lib/tasks/filter'
+
+const serverQuery = serverQueryIn('tasks')
 
 export type { ActionItem } from '#/lib/tasks/action-items'
 
@@ -135,11 +137,13 @@ const setTaskDoneProgram = Effect.fn('setTaskDoneProgram')(function* (
   id: string,
   done: boolean,
 ) {
-  yield* serverQuery(() =>
-    db
-      .update(task)
-      .set({ doneAt: done ? new Date() : null })
-      .where(eq(task.id, id)),
+  yield* serverQuery(
+    () =>
+      db
+        .update(task)
+        .set({ doneAt: done ? new Date() : null })
+        .where(eq(task.id, id)),
+    'saveTask',
   )
   return { ok: true }
 })
@@ -201,7 +205,7 @@ export const listLikelyTaskRecords = createServerFn().handler(async () => {
 const deleteTaskProgram = Effect.fn('deleteTaskProgram')(function* (
   id: string,
 ) {
-  yield* serverQuery(() => db.delete(task).where(eq(task.id, id)))
+  yield* serverQuery(() => db.delete(task).where(eq(task.id, id)), 'saveTask')
   return { ok: true }
 })
 

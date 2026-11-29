@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, eq, isNull } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { document, entity } from '@spaces/db/schema'
@@ -21,7 +22,9 @@ import {
 export class FollowFailed extends Schema.TaggedError<FollowFailed>()(
   'FollowFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.saveFile
+}
 
 export type FollowOutcome =
   | { readonly _tag: 'followed'; readonly bindingId: string }

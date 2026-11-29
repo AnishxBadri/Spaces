@@ -1,4 +1,5 @@
 import { Effect, Option, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, eq } from 'drizzle-orm'
 import type { LanguageModel } from 'ai'
 import { db } from '@spaces/db'
@@ -59,7 +60,9 @@ const isOption = (k: string): k is ClassifiableKind =>
 export class ClassifyQueryFailed extends Schema.TaggedError<ClassifyQueryFailed>()(
   'ClassifyQueryFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.ai
+}
 
 export type ClassifyFailure =
   | ClassifyQueryFailed

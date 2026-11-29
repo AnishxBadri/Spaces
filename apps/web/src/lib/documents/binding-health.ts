@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { folderNameOf } from '@spaces/core/documents/bindings'
 import { isProviderId } from '@spaces/core/providers/registry'
 import { QUEUES } from '@spaces/core/queue/names'
@@ -26,7 +27,9 @@ import type { QueuedJob } from '#/lib/queue'
 export class BindingHealthFailed extends Schema.TaggedError<BindingHealthFailed>()(
   'BindingHealthFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.files
+}
 
 const query = <T>(run: () => Promise<T>) =>
   Effect.tryPromise({

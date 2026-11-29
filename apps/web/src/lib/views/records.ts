@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, eq, ilike, inArray, sql } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { entity, entitySpace, link } from '@spaces/db/schema'
@@ -33,7 +34,9 @@ import type { Condition } from '@spaces/core/views/filter'
 export class RecordQueryFailed extends Schema.TaggedError<RecordQueryFailed>()(
   'RecordQueryFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.records
+}
 
 const query = <T>(run: () => Promise<T>) =>
   Effect.tryPromise({

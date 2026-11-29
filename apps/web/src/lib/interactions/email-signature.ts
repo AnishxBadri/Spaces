@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { eq } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { user } from '@spaces/db/schema/auth'
@@ -12,7 +13,9 @@ import { user } from '@spaces/db/schema/auth'
 export class SignatureFailed extends Schema.TaggedError<SignatureFailed>()(
   'SignatureFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.settings
+}
 
 const query = <T>(run: () => Promise<T>) =>
   Effect.tryPromise({

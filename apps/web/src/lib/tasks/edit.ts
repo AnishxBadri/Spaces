@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, eq, inArray } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { task, taskEntity } from '@spaces/db/schema/tasks'
@@ -13,7 +14,9 @@ import { user } from '@spaces/db/schema/auth'
 export class TaskEditFailed extends Schema.TaggedError<TaskEditFailed>()(
   'TaskEditFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.saveTask
+}
 
 /** The id names no task, or the assignee no member. */
 export class TaskEditRefused extends Schema.TaggedError<TaskEditRefused>()(

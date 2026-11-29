@@ -1,4 +1,5 @@
 import { Effect, Option, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, asc, eq, isNull, sql } from 'drizzle-orm'
 import type { LanguageModel } from 'ai'
 import { db } from '@spaces/db'
@@ -70,7 +71,9 @@ export const LEDGER_EVENT_PURPOSE = 'ledger-event/v1'
 export class LedgerEventQueryFailed extends Schema.TaggedError<LedgerEventQueryFailed>()(
   'LedgerEventQueryFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.portfolio
+}
 
 export type LedgerEventFailure =
   | LedgerEventQueryFailed

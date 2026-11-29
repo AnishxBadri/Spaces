@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { eq } from 'drizzle-orm'
 import type { EmbeddingModel } from 'ai'
 import { db } from '@spaces/db'
@@ -44,13 +45,17 @@ export type EmbedSourceResult = {
 export class EmbedSourceReadFailed extends Schema.TaggedError<EmbedSourceReadFailed>()(
   'EmbedSourceReadFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.ai
+}
 
 /** The job named an attribute that is not on `EMBEDDABLE_ATTRIBUTES`. */
 export class NotEmbeddable extends Schema.TaggedError<NotEmbeddable>()(
   'NotEmbeddable',
   { kind: Schema.String, slug: Schema.String },
-) {}
+) {
+  override message = 'That attribute is not embedded'
+}
 
 /** The chunks were written without vectors; this is why there are none. */
 export class EmbedSourceFailed extends Schema.TaggedError<EmbedSourceFailed>()(
@@ -62,7 +67,9 @@ export class EmbedSourceFailed extends Schema.TaggedError<EmbedSourceFailed>()(
     /** `embedMessage`'s sentence for it. */
     reason: Schema.String,
   },
-) {}
+) {
+  override message: string = this.reason
+}
 
 export type EmbedSourceFailure =
   | EmbedSourceReadFailed

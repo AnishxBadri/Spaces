@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { eq } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { entity } from '@spaces/db/schema'
@@ -62,7 +63,9 @@ export type LinkFolderOutcome =
 export class LinkFolderFailed extends Schema.TaggedError<LinkFolderFailed>()(
   'LinkFolderFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.saveFile
+}
 
 const query = <T>(run: () => Promise<T>) =>
   Effect.tryPromise({

@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { eq } from 'drizzle-orm'
 import type { PDFDocument } from 'pdf-lib'
 import { db } from '@spaces/db'
@@ -169,7 +170,9 @@ export class VisionRefused extends Schema.TaggedError<VisionRefused>()(
 export class VisionQueryFailed extends Schema.TaggedError<VisionQueryFailed>()(
   'VisionQueryFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.ai
+}
 
 /** The PDF could not be cut into page ranges, or the model read no text. */
 export class VisionReadFailed extends Schema.TaggedError<VisionReadFailed>()(

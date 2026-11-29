@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import {
@@ -31,7 +32,9 @@ import { watchLabel } from './watch-status'
 export class WatchingFailed extends Schema.TaggedError<WatchingFailed>()(
   'WatchingFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.spaces
+}
 
 /** A refusal the Add watch window shows as it is. */
 export class WatchRefused extends Schema.TaggedError<WatchRefused>()(

@@ -8,7 +8,9 @@ import { baseCurrency, loadFxRates, loadPortfolio } from '../portfolio/detail'
 import { ccy, isoDate, markInput, money, roundInput } from '../portfolio/inputs'
 import { requireAdmin, requireUser } from './shared'
 import { input } from './input'
-import { serverQuery } from './query'
+import { serverQueryIn } from './query'
+
+const serverQuery = serverQueryIn('portfolio')
 
 /**
  * The financial engine's server layer. Events are append-only; every
@@ -168,19 +170,21 @@ const setFxRateProgram = Effect.fn('setFxRateProgram')(function* (
   data: { currency: string; date: string; rateToBase: number },
   actorId: string,
 ) {
-  yield* serverQuery(() =>
-    db
-      .insert(fxRate)
-      .values({
-        currency: data.currency,
-        date: data.date,
-        rateToBase: data.rateToBase.toString(),
-        createdBy: actorId,
-      })
-      .onConflictDoUpdate({
-        target: [fxRate.currency, fxRate.date],
-        set: { rateToBase: data.rateToBase.toString() },
-      }),
+  yield* serverQuery(
+    () =>
+      db
+        .insert(fxRate)
+        .values({
+          currency: data.currency,
+          date: data.date,
+          rateToBase: data.rateToBase.toString(),
+          createdBy: actorId,
+        })
+        .onConflictDoUpdate({
+          target: [fxRate.currency, fxRate.date],
+          set: { rateToBase: data.rateToBase.toString() },
+        }),
+    'savePortfolio',
   )
   return { ok: true }
 })
@@ -217,20 +221,23 @@ export const listFxRates = createServerFn().handler(async () => {
 const setBaseCurrencyProgram = Effect.fn('setBaseCurrencyProgram')(function* (
   currency: string,
 ) {
-  const ws = (yield* serverQuery(() =>
-    db.select({ settings: workspace.settings }).from(workspace),
+  const ws = (yield* serverQuery(
+    () => db.select({ settings: workspace.settings }).from(workspace),
+    'saveSettings',
   )).at(0)
-  yield* serverQuery(() =>
-    db
-      .update(workspace)
-      .set({
-        settings: {
-          ...(ws?.settings ?? {}),
-          base_currency: currency,
-        },
-        updatedAt: new Date(),
-      })
-      .where(eq(workspace.id, 1)),
+  yield* serverQuery(
+    () =>
+      db
+        .update(workspace)
+        .set({
+          settings: {
+            ...(ws?.settings ?? {}),
+            base_currency: currency,
+          },
+          updatedAt: new Date(),
+        })
+        .where(eq(workspace.id, 1)),
+    'saveSettings',
   )
   return { ok: true }
 })

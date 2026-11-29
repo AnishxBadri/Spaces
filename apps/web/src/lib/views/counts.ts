@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, eq, inArray, or, sql } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { entity, objectDef, view } from '@spaces/db/schema'
@@ -25,7 +26,9 @@ import type { ListScope } from './scope'
 export class ViewCountFailed extends Schema.TaggedError<ViewCountFailed>()(
   'ViewCountFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.views
+}
 
 const query = <T>(run: () => Promise<T>) =>
   Effect.tryPromise({

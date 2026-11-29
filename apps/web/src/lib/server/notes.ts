@@ -19,7 +19,9 @@ import { notePreview } from '#/lib/notes/excerpt'
 import { jsonValue } from '@spaces/core/json'
 import { uuidString } from '@spaces/core/attributes/registry'
 import { input } from './input'
-import { serverQuery } from './query'
+import { serverQueryIn } from './query'
+
+const serverQuery = serverQueryIn('notes')
 
 const uuid = Schema.String.check(Schema.isUUID())
 
@@ -322,11 +324,13 @@ export const deleteNote = createServerFn({ method: 'POST' })
 
 const setNoteVisibilityProgram = Effect.fn('setNoteVisibilityProgram')(
   function* (userId: string, id: string, visibility: 'shared' | 'private') {
-    const row = (yield* serverQuery(() =>
-      db
-        .select({ authorId: note.authorId, visibility: note.visibility })
-        .from(note)
-        .where(eq(note.entityId, id)),
+    const row = (yield* serverQuery(
+      () =>
+        db
+          .select({ authorId: note.authorId, visibility: note.visibility })
+          .from(note)
+          .where(eq(note.entityId, id)),
+      'saveNote',
     )).at(0)
     // Same collapse as getNote: an unreadable private note answers exactly
     // like a nonexistent one — a distinct error would confirm it exists.
@@ -337,11 +341,13 @@ const setNoteVisibilityProgram = Effect.fn('setNoteVisibilityProgram')(
         message: 'Only the author can change a note’s visibility.',
       })
     }
-    yield* serverQuery(() =>
-      db
-        .update(note)
-        .set({ visibility, updatedAt: new Date() })
-        .where(eq(note.entityId, id)),
+    yield* serverQuery(
+      () =>
+        db
+          .update(note)
+          .set({ visibility, updatedAt: new Date() })
+          .where(eq(note.entityId, id)),
+      'saveNote',
     )
     return { ok: true }
   },
@@ -373,9 +379,8 @@ export const setNoteVisibility = createServerFn({ method: 'POST' })
  * same filing ("a memo is a note with the flag up"). Deliberately *not* author-only, unlike visibility: a shared note's
  * genre is the team's reading of it, so whoever may read it may change it.
  *
- * The typed failure is turned into a sentence here for the same reason the
- * delete path does it — `Effect.runPromise` rejects with a
- * `Schema.TaggedError`, which carries no `message`.
+ * The typed failure is turned into the kind module's sentence here, as the
+ * delete path does.
  */
 export const setNoteKind = createServerFn({ method: 'POST' })
   .validator(input(Schema.Struct({ id: uuid, kind: noteKindInput })))

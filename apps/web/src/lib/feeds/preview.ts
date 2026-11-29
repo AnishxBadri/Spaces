@@ -1,4 +1,5 @@
 import { Effect } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { eq } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { feed } from '@spaces/db/schema'
@@ -66,7 +67,7 @@ export const previewFeedProgram = Effect.fn('feeds.preview')(function* (
     catch: (cause) =>
       new FeedStoreFailed({
         cause,
-        message: cause instanceof Error ? cause.message : String(cause),
+        message: FAILURE_LINES.headlines,
       }),
   })
   const already = taken.at(0)

@@ -1,5 +1,6 @@
 import { excerpt } from '@spaces/core/context/excerpt'
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, asc, desc, eq, isNull, notExists, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { db } from '@spaces/db'
@@ -31,7 +32,9 @@ import { inSyncedFolderSql, keptVersionsSql } from './deletable-sql'
 export class SpaceSourcesFailed extends Schema.TaggedError<SpaceSourcesFailed>()(
   'SpaceSourcesFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.files
+}
 
 export type SpaceSource = {
   id: string

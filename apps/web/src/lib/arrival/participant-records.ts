@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { eq } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { mailbox } from '@spaces/db/schema'
@@ -40,7 +41,9 @@ import type { ParticipantDecision } from './participants'
 export class ParticipantRecordsFailed extends Schema.TaggedError<ParticipantRecordsFailed>()(
   'ParticipantRecordsFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.people
+}
 
 export type WorkspaceIdentity = {
   ownDomains: Array<string>

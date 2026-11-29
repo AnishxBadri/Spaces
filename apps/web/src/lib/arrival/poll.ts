@@ -37,13 +37,17 @@ import { MailSchedule } from './schedule'
 export class MailboxPollFailed extends Schema.TaggedError<MailboxPollFailed>()(
   'MailboxPollFailed',
   { reason: Schema.String, cause: Schema.Defect() },
-) {}
+) {
+  override message: string = this.reason
+}
 
 /** The login or the connection failed; the row already says so. */
 export class MailboxUnavailable extends Schema.TaggedError<MailboxUnavailable>()(
   'MailboxUnavailable',
   { reason: Schema.String },
-) {}
+) {
+  override message: string = this.reason
+}
 
 export type PollOutcome = {
   summary: string

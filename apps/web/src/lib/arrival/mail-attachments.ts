@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { Context, Effect, Layer, Option, Redacted, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { eq, sql } from 'drizzle-orm'
 import { simpleParser } from 'mailparser'
 import { db } from '@spaces/db'
@@ -31,7 +32,9 @@ export class AttachmentUnavailable extends Schema.TaggedError<AttachmentUnavaila
     /** A transient failure: the provider or the network, worth another try. */
     retryable: Schema.Boolean,
   },
-) {}
+) {
+  override message: string = this.reason
+}
 
 export type FetchedAttachment = {
   readonly content: Buffer
@@ -146,7 +149,9 @@ export const attachmentIn = Effect.fn('attachmentIn')(function* (
 export class MailAttachmentReadFailed extends Schema.TaggedError<MailAttachmentReadFailed>()(
   'MailAttachmentReadFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.files
+}
 
 /** An attachment row whose file is in the mailbox, and where to fetch it. */
 export type MailAttachmentTarget = {

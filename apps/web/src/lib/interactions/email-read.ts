@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { simpleParser } from 'mailparser'
@@ -47,14 +48,18 @@ import type { EmailPrivacy } from './email-privacy'
 export class EmailReadFailed extends Schema.TaggedError<EmailReadFailed>()(
   'EmailReadFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.emails
+}
 
 export class EmailNotFound extends Schema.TaggedError<EmailNotFound>()(
   'EmailNotFound',
   { id: Schema.String },
-) {}
+) {
+  override message = 'That email is no longer there'
+}
 
-/** The sentence a client is shown; a `Schema.TaggedError` carries none. */
+/** The sentence a client is shown. */
 export function emailMessage(failure: unknown): string {
   if (failure instanceof EmailNotFound) return 'That email is no longer there'
   return 'Could not read the email'

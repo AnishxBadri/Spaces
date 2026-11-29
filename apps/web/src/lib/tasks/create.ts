@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { db } from '@spaces/db'
 import { task, taskEntity } from '@spaces/db/schema/tasks'
 import type { Tx } from '@spaces/core/writes/attributes/values'
@@ -22,7 +23,9 @@ export type NewTask = {
 export class TaskInsertFailed extends Schema.TaggedError<TaskInsertFailed>()(
   'TaskInsertFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.saveTask
+}
 
 /** The insert came back without the row it wrote. */
 export class TaskRowMissing extends Schema.TaggedError<TaskRowMissing>()(

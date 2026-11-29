@@ -9,7 +9,7 @@ import { RecordGone, RecordHeadPending, RecordLoadFailed } from './record-parts'
 /**
  * A record route's not-found and couldn't-load screens: the head says the
  * state in place of the name, one card says why, and its button is the way
- * out. The couldn't-load screen logs the error and never prints it.
+ * out. The couldn't-load screen logs the error and prints only its line.
  */
 
 await vi.hoisted(async () => {
@@ -101,15 +101,25 @@ describe('RecordGone', () => {
 })
 
 describe('RecordLoadFailed', () => {
-  it('says the fixed sentence, logs the error and never prints it', () => {
+  it('says the database did not answer only when it was unreachable', () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const error = new Error('connect ECONNREFUSED 127.0.0.1:5432')
+    const error = Object.assign(
+      new Error('connect ECONNREFUSED 127.0.0.1:5432'),
+      { code: 'ECONNREFUSED' },
+    )
     const el = mount(<RecordLoadFailed kind="Note" error={error} />)
     expect(el.querySelector('[data-stamp="live"]')?.textContent).toBe('Note')
     expect(el.querySelector('h1')?.textContent).toBe("Couldn't load")
     expect(words(el)).toContain('The database did not answer.')
     expect(words(el)).not.toContain('ECONNREFUSED')
     expect(log).toHaveBeenCalledWith(error)
+  })
+
+  it('says the kind’s line for any other failure, never its text', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const el = mount(<RecordLoadFailed kind="Note" error={new Error('boom')} />)
+    expect(words(el)).toContain("Couldn't load the note.")
+    expect(words(el)).not.toContain('boom')
   })
 
   it('Retry re-runs the route through the router', () => {

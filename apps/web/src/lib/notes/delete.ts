@@ -1,4 +1,6 @@
 import { Effect, Schema } from 'effect'
+import { notesQueryFailed } from './query'
+import type { NotesQueryFailed } from './query'
 import { asc, eq } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { entity, entitySpace, link, note, objectDef } from '@spaces/db/schema'
@@ -25,19 +27,15 @@ import type { NoteKind } from './ordering'
 export class NoteNotFound extends Schema.TaggedError<NoteNotFound>()(
   'NoteNotFound',
   { id: Schema.String },
-) {}
-
-export class NoteQueryFailed extends Schema.TaggedError<NoteQueryFailed>()(
-  'NoteQueryFailed',
-  { cause: Schema.Defect() },
-) {}
+) {
+  override message = 'Note not found'
+}
 
 export type NoteDeleteFailure =
-  NoteNotFound | NoteQueryFailed | Blocked | DeleteQueryFailed
+  NoteNotFound | NotesQueryFailed | Blocked | DeleteQueryFailed
 
 /**
- * The sentence the client is shown; a `Schema.TaggedError` carries no
- * `message`. A `Blocked` answers in the registry's words, which is why
+ * The sentence the client is shown. A `Blocked` answers in the registry's words, which is why
  * `DeleteStrategy.reason` is written as a sentence about the data.
  */
 export function noteDeleteMessage(failure: unknown): string {
@@ -92,7 +90,7 @@ export type NoteDeleteImpact = {
 const readNote = Effect.fn('readNote')(function* (
   userId: string,
   id: string,
-): Effect.fn.Return<{ title: string }, NoteNotFound | NoteQueryFailed> {
+): Effect.fn.Return<{ title: string }, NoteNotFound | NotesQueryFailed> {
   const rows = yield* Effect.tryPromise({
     try: () =>
       db
@@ -103,7 +101,7 @@ const readNote = Effect.fn('readNote')(function* (
         })
         .from(note)
         .where(eq(note.entityId, id)),
-    catch: (cause) => new NoteQueryFailed({ cause }),
+    catch: (cause) => notesQueryFailed(cause),
   })
   const row = rows.at(0)
   // "Not found" on purpose, the same collapse `getNote` makes: a distinct
@@ -134,7 +132,7 @@ export const noteDeleteImpactProgram = Effect.fn('noteDeleteImpactProgram')(
           .innerJoin(entity, eq(entity.id, entitySpace.spaceId))
           .where(eq(entitySpace.entityId, id))
           .orderBy(asc(entity.canonicalName)),
-      catch: (cause) => new NoteQueryFailed({ cause }),
+      catch: (cause) => notesQueryFailed(cause),
     })
 
     const outgoing = yield* Effect.tryPromise({
@@ -154,7 +152,7 @@ export const noteDeleteImpactProgram = Effect.fn('noteDeleteImpactProgram')(
           .leftJoin(note, eq(note.entityId, entity.id))
           .where(eq(link.fromEntityId, id))
           .orderBy(asc(entity.canonicalName)),
-      catch: (cause) => new NoteQueryFailed({ cause }),
+      catch: (cause) => notesQueryFailed(cause),
     })
 
     const incoming = yield* Effect.tryPromise({
@@ -174,7 +172,7 @@ export const noteDeleteImpactProgram = Effect.fn('noteDeleteImpactProgram')(
           .leftJoin(note, eq(note.entityId, entity.id))
           .where(eq(link.toEntityId, id))
           .orderBy(asc(entity.canonicalName)),
-      catch: (cause) => new NoteQueryFailed({ cause }),
+      catch: (cause) => notesQueryFailed(cause),
     })
 
     const refusal = yield* deleteRefusalProgram(id)

@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
 import type { LanguageModel } from 'ai'
 import { db } from '@spaces/db'
@@ -62,7 +63,9 @@ export class PrepRefused extends Schema.TaggedError<PrepRefused>()(
 export class PrepQueryFailed extends Schema.TaggedError<PrepQueryFailed>()(
   'PrepQueryFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.meetings
+}
 
 const query = <T>(run: () => Promise<T>) =>
   Effect.tryPromise({

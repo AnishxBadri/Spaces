@@ -13,7 +13,9 @@ import {
   FilesFiltersSchema,
 } from '#/lib/documents/files-filter'
 import { input } from './input'
-import { serverQuery } from './query'
+import { serverQueryIn } from './query'
+
+const serverQuery = serverQueryIn('files')
 
 /**
  * Upload is two calls around a direct-to-storage PUT, because a 200MB deck
@@ -408,8 +410,8 @@ export const deleteDocument = createServerFn({ method: 'POST' })
  * `requireUser()` plus `effectFn(program)`; the programs live outside the
  * server-fn modules so a test can drive them without a request.
  *
- * Typed refusals are turned into sentences here: a `Schema.TaggedError`
- * carries no `message`, so "merged away" would otherwise reach the UI empty.
+ * Typed refusals are turned into the filing modules' sentences here, so
+ * "merged away" reaches the UI in their words.
  */
 
 /**

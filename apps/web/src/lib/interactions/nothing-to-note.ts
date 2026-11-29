@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { eq } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { interaction } from '@spaces/db/schema'
@@ -17,15 +18,19 @@ import type { MeetingMeta } from '@spaces/db/schema/interactions'
 export class NothingToNoteFailed extends Schema.TaggedError<NothingToNoteFailed>()(
   'NothingToNoteFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.saveMeeting
+}
 
 /** The row is gone, or it is not a meeting that can hold the mark. */
 export class NothingToNoteRefused extends Schema.TaggedError<NothingToNoteRefused>()(
   'NothingToNoteRefused',
   { id: Schema.String },
-) {}
+) {
+  override message = 'That meeting cannot be marked'
+}
 
-/** The sentence a client is shown; a `Schema.TaggedError` carries none. */
+/** The sentence a client is shown. */
 export function nothingToNoteMessage(failure: unknown): string {
   if (failure instanceof NothingToNoteRefused)
     return 'That meeting cannot be marked'

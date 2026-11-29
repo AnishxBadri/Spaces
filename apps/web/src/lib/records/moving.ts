@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, desc, eq, gte, isNull, sql } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { activity, entity, entitySpace, signal } from '@spaces/db/schema'
@@ -9,7 +10,9 @@ import { jsonRecord, jsonString } from '@spaces/core/json'
 export class MovingFailed extends Schema.TaggedError<MovingFailed>()(
   'MovingFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.records
+}
 
 const query = <T>(run: () => Promise<T>) =>
   Effect.tryPromise({

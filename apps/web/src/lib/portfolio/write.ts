@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { eq } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { activity } from '@spaces/db/schema/activity'
@@ -39,12 +40,16 @@ export type DistributionKind = (typeof distributionKind.enumValues)[number]
 export class HoldingNotFound extends Schema.TaggedError<HoldingNotFound>()(
   'HoldingNotFound',
   { holdingId: Schema.String },
-) {}
+) {
+  override message = 'Holding not found'
+}
 
 export class PortfolioWriteFailed extends Schema.TaggedError<PortfolioWriteFailed>()(
   'PortfolioWriteFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.savePortfolio
+}
 
 export type PortfolioWriteFailure = HoldingNotFound | PortfolioWriteFailed
 

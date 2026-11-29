@@ -58,7 +58,9 @@ export type EmbedResult = {
 export class EmbeddingNotPinned extends Schema.TaggedError<EmbeddingNotPinned>()(
   'EmbeddingNotPinned',
   {},
-) {}
+) {
+  override message: string = embedMessage(this)
+}
 
 /** The provider answered with a vector that is not the pin's width. */
 export class DimensionMismatch extends Schema.TaggedError<DimensionMismatch>()(
@@ -69,13 +71,17 @@ export class DimensionMismatch extends Schema.TaggedError<DimensionMismatch>()(
     expected: Schema.Number,
     received: Schema.Number,
   },
-) {}
+) {
+  override message: string = embedMessage(this)
+}
 
 /** The provider answered with a different number of vectors than texts sent. */
 export class EmbeddingCountMismatch extends Schema.TaggedError<EmbeddingCountMismatch>()(
   'EmbeddingCountMismatch',
   { provider: Schema.String, expected: Schema.Number, received: Schema.Number },
-) {}
+) {
+  override message: string = embedMessage(this)
+}
 
 export type EmbedFailure =
   | EmbeddingNotPinned

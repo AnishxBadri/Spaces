@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { QUEUES } from '@spaces/core/queue/names'
 import {
   DocumentBirthRejected,
@@ -36,12 +37,16 @@ export type ClipUrlInput = {
 export class ClipUrlRejected extends Schema.TaggedError<ClipUrlRejected>()(
   'ClipUrlRejected',
   { reason: Schema.String },
-) {}
+) {
+  override message: string = this.reason
+}
 
 export class ClipUrlFailed extends Schema.TaggedError<ClipUrlFailed>()(
   'ClipUrlFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.saveFile
+}
 
 export type ClipUrlFailure =
   ClipUrlRejected | ClipUrlFailed | DocumentBirthFailure

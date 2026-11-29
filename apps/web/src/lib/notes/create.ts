@@ -1,5 +1,6 @@
 import type { NoteKind } from './ordering'
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { db } from '@spaces/db'
 import { entity, entitySpace, link, note } from '@spaces/db/schema'
 import { raiseSensitivity } from '@spaces/core/writes/ai/stamp-sensitivity'
@@ -18,7 +19,9 @@ import type { NoteBody } from '@spaces/db/schema/kinds'
 export class NoteCreateFailed extends Schema.TaggedError<NoteCreateFailed>()(
   'NoteCreateFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.saveNote
+}
 
 /** The record or space the note is started from. Normalized at the handler. */
 export type NoteAbout = {
@@ -45,7 +48,7 @@ export type CreateNoteInput = {
   starter?: boolean
 }
 
-/** The sentence the client is shown; a `Schema.TaggedError` carries none. */
+/** The sentence the client is shown. */
 export function noteCreateMessage(failure: unknown): string {
   if (failure instanceof NoteCreateFailed) return 'Could not create note'
   return failure instanceof Error ? failure.message : 'Could not create note'

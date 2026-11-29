@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, eq, inArray } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { entitySpace, space } from '@spaces/db/schema'
@@ -15,7 +16,9 @@ import { tagByHand, untagByHand } from './tag'
 export class MoveHereFailed extends Schema.TaggedError<MoveHereFailed>()(
   'MoveHereFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.saveSpace
+}
 
 /** A refusal the selection bar shows as it is. */
 export class MoveHereRefused extends Schema.TaggedError<MoveHereRefused>()(

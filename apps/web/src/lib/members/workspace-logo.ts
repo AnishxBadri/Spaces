@@ -1,5 +1,6 @@
 import { Readable } from 'node:stream'
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { eq, sql } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { pendingBlob } from '@spaces/db/schema'
@@ -27,7 +28,9 @@ export class LogoRefused extends Schema.TaggedError<LogoRefused>()(
 export class LogoWriteFailed extends Schema.TaggedError<LogoWriteFailed>()(
   'LogoWriteFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.saveWorkspace
+}
 
 /** The digest the settings name, or null. */
 export const logoShaOf = (settings: WorkspaceSettings): string | null =>

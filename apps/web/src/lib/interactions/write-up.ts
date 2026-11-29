@@ -20,7 +20,9 @@ import { AttendeeNotFound, InteractionLogFailed, writeUpNote } from './log'
 export class InteractionNotFound extends Schema.TaggedError<InteractionNotFound>()(
   'InteractionNotFound',
   { id: Schema.String },
-) {}
+) {
+  override message = 'That interaction is no longer there'
+}
 
 export type WriteUpFailure =
   | InteractionNotFound
@@ -28,7 +30,7 @@ export type WriteUpFailure =
   | AttendeeNotFound
   | NoteCreateFailed
 
-/** The sentence the client is shown; a `Schema.TaggedError` carries none. */
+/** The sentence the client is shown. */
 export function writeUpMessage(failure: unknown): string {
   if (failure instanceof InteractionNotFound)
     return 'That interaction is no longer there'

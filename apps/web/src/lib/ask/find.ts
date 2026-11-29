@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import {
@@ -130,7 +131,9 @@ export class FindRefused extends Schema.TaggedError<FindRefused>()(
 
 export class FindFailed extends Schema.TaggedError<FindFailed>()('FindFailed', {
   cause: Schema.Defect(),
-}) {}
+}) {
+  override message = FAILURE_LINES.ask
+}
 
 /** The sentence a failure is shown as. */
 export function findMessage(failure: unknown): string {

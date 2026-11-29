@@ -1,4 +1,5 @@
 import { Clock, Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, eq, sql } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { workspace } from '@spaces/db/schema'
@@ -46,7 +47,9 @@ import type {
 export class EmbeddingPinReadFailed extends Schema.TaggedError<EmbeddingPinReadFailed>()(
   'EmbeddingPinReadFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.aiSettings
+}
 
 export class EmbeddingPinWriteFailed extends Schema.TaggedError<EmbeddingPinWriteFailed>()(
   'EmbeddingPinWriteFailed',

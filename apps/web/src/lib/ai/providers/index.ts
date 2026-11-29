@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import type { LanguageModel } from 'ai'
 import { resolveCredential } from '@spaces/core/writes/vault'
 import type { ResolvedCredential } from '@spaces/core/writes/vault'
@@ -23,12 +24,16 @@ export type { LlmProvider } from './ids'
 export class NoCredential extends Schema.TaggedError<NoCredential>()(
   'NoCredential',
   { provider: Schema.String },
-) {}
+) {
+  override message = `No ${this.provider} key is saved`
+}
 
 export class CredentialReadFailed extends Schema.TaggedError<CredentialReadFailed>()(
   'CredentialReadFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.aiSettings
+}
 
 export type ResolveModelFailure = NoCredential | CredentialReadFailed
 

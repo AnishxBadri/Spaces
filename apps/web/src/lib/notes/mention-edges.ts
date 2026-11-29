@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { entity, link, note, objectDef } from '@spaces/db/schema'
@@ -23,7 +24,7 @@ const read = <T>(run: () => Promise<T>) =>
     catch: (cause) =>
       new NoteMentionsReadFailed({
         cause,
-        message: cause instanceof Error ? cause.message : String(cause),
+        message: FAILURE_LINES.notes,
       }),
   })
 

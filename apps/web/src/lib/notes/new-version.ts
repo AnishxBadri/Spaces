@@ -8,7 +8,9 @@ import { raiseSensitivity } from '@spaces/core/writes/ai/stamp-sensitivity'
 import { noteSource } from '@spaces/core/writes/ai/chunk-sources'
 import { insertSupersedes } from '@spaces/core/writes/links/supersedes'
 import { enqueueSourceEmbed } from '#/lib/ai/enqueue-embed'
-import { NoteNotFound, NoteQueryFailed } from '#/lib/notes/delete'
+import { NoteNotFound } from '#/lib/notes/delete'
+import { notesQueryFailed } from '#/lib/notes/query'
+import type { NotesQueryFailed } from '#/lib/notes/query'
 
 /**
  * "Save as new version" on a note: a new note that supersedes the old.
@@ -18,7 +20,7 @@ import { NoteNotFound, NoteQueryFailed } from '#/lib/notes/delete'
  * - The edge goes through `insertSupersedes`, the one `supersedes` writer.
  */
 
-/** The sentence the client is shown; a `Schema.TaggedError` carries none. */
+/** The sentence the client is shown. */
 export function noteVersionMessage(failure: unknown): string {
   if (failure instanceof NoteNotFound) return 'Note not found'
   return 'Could not save a new version'
@@ -27,7 +29,7 @@ export function noteVersionMessage(failure: unknown): string {
 const query = <T>(run: () => Promise<T>) =>
   Effect.tryPromise({
     try: run,
-    catch: (cause) => new NoteQueryFailed({ cause }),
+    catch: (cause) => notesQueryFailed(cause),
   })
 
 export const saveNoteAsNewVersionProgram = Effect.fn(
@@ -35,7 +37,7 @@ export const saveNoteAsNewVersionProgram = Effect.fn(
 )(function* (
   userId: string,
   oldId: string,
-): Effect.fn.Return<{ id: string }, NoteNotFound | NoteQueryFailed> {
+): Effect.fn.Return<{ id: string }, NoteNotFound | NotesQueryFailed> {
   const old = (yield* query(() =>
     db
       .select({

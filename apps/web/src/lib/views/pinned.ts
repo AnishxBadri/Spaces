@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, eq, inArray } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { objectDef, view } from '@spaces/db/schema'
@@ -25,7 +26,9 @@ export type PinnedView = {
 export class PinnedViewsReadFailed extends Schema.TaggedError<PinnedViewsReadFailed>()(
   'PinnedViewsReadFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.views
+}
 
 export const pinnedViewsProgram = Effect.fn('pinnedViews')(function* (
   user: { id: string },

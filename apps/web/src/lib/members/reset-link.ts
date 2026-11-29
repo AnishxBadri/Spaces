@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, eq } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { account, user, verification } from '@spaces/db/schema/auth'
@@ -31,7 +32,9 @@ export class ResetLinkRefused extends Schema.TaggedError<ResetLinkRefused>()(
 export class ResetLinkQueryFailed extends Schema.TaggedError<ResetLinkQueryFailed>()(
   'ResetLinkQueryFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.members
+}
 
 const query = <T>(run: () => Promise<T>) =>
   Effect.tryPromise({

@@ -1,5 +1,6 @@
 import { Readable } from 'node:stream'
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, eq, isNull } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { document, pendingBlob } from '@spaces/db/schema'
@@ -38,7 +39,9 @@ export class KeepCopyRefused extends Schema.TaggedError<KeepCopyRefused>()(
 export class KeepCopyFailed extends Schema.TaggedError<KeepCopyFailed>()(
   'KeepCopyFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.saveFile
+}
 
 /** The sentence a client is shown. */
 export function keepCopyMessage(failure: unknown): string {

@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, eq, inArray } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { entity, entityAlias, term } from '@spaces/db/schema'
@@ -28,7 +29,9 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
 export class TermWriteFailed extends Schema.TaggedError<TermWriteFailed>()(
   'TermWriteFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.saveTerm
+}
 
 export type TermInput = {
   name: string

@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import {
   and,
   asc,
@@ -26,7 +27,9 @@ import type { FeedSource } from './sources'
 export class ElsewhereFailed extends Schema.TaggedError<ElsewhereFailed>()(
   'ElsewhereFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.headlines
+}
 
 const query = <T>(run: () => Promise<T>) =>
   Effect.tryPromise({

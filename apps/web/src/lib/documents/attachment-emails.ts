@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, asc, eq, inArray } from 'drizzle-orm'
 import { canRead } from '@spaces/core/read-policy'
 import { noteWidenedSql } from '@spaces/core/writes/read/can-read-sql'
@@ -25,7 +26,9 @@ export type AttachmentEmails = Map<string, AttachmentEmail>
 export class AttachmentEmailsFailed extends Schema.TaggedError<AttachmentEmailsFailed>()(
   'AttachmentEmailsFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.emails
+}
 
 /**
  * The email each attached document is named by on the Files tab: the

@@ -23,6 +23,7 @@ import {
 import type { StampProps } from '#/components/ui/stamp'
 import type { ShownReadout } from '#/lib/records/overview'
 import { cn } from '#/lib/utils'
+import { failureLine } from '#/lib/failures'
 
 /**
  * Record page anatomy. Header: the 48px bar an index page has, on one line —
@@ -304,8 +305,8 @@ export function RecordGone({
 /**
  * A route's error screen: the kind's stamp, `Couldn't load`, and one card
  * with Retry, which re-runs the route's loaders. The error goes to the
- * console and never to the page, which says only the fixed sentence: a raw
- * message is a stack's vocabulary, not the reader's.
+ * console; the page says only `failureLine`'s sentence, the kind's or the
+ * failure's area's, since a raw message is a stack's vocabulary.
  */
 export function RecordLoadFailed({
   kind,
@@ -326,7 +327,7 @@ export function RecordLoadFailed({
         <Card label="Couldn't load">
           <div role="alert" data-record-load-failed className={STATE_ROW}>
             <span aria-hidden className="size-2 shrink-0 bg-destructive" />
-            <span className="min-w-0 flex-1">The database did not answer.</span>
+            <span className="min-w-0 flex-1">{failureLine(error, kind)}</span>
             <Button
               size="sm"
               variant="outline"

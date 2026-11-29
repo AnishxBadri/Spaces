@@ -18,7 +18,9 @@ import { recordSpaces } from '#/lib/spaces/filed-in'
 import type { Condition } from '@spaces/core/views/filter'
 import type { ListPageOptions } from '#/lib/views/paging'
 import { input } from './input'
-import { serverQuery } from './query'
+import { serverQueryIn } from './query'
+
+const serverQuery = serverQueryIn('people')
 
 const uuid = Schema.String.check(Schema.isUUID())
 
@@ -102,19 +104,23 @@ const createPersonProgram = Effect.fn('createPersonProgram')(function* (
     })
   }
   if (result.action === 'created') {
-    yield* serverQuery(() =>
-      db.insert(activity).values({
-        actorId,
-        verb: 'person.created',
-        subjectEntityId: result.entityId,
-      }),
+    yield* serverQuery(
+      () =>
+        db.insert(activity).values({
+          actorId,
+          verb: 'person.created',
+          subjectEntityId: result.entityId,
+        }),
+      'savePerson',
     )
   }
-  const [row] = yield* serverQuery(() =>
-    db
-      .select({ name: entity.canonicalName })
-      .from(entity)
-      .where(eq(entity.id, result.entityId)),
+  const [row] = yield* serverQuery(
+    () =>
+      db
+        .select({ name: entity.canonicalName })
+        .from(entity)
+        .where(eq(entity.id, result.entityId)),
+    'savePerson',
   )
   return { ...result, name: row.name }
 })

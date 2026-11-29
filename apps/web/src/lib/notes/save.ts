@@ -8,7 +8,9 @@ import {
   termMentionsIn,
 } from '#/lib/glossary/link-terms'
 import type { MentionDiff } from '#/lib/glossary/link-terms'
-import { NoteNotFound, NoteQueryFailed } from '#/lib/notes/delete'
+import { NoteNotFound } from '#/lib/notes/delete'
+import { notesQueryFailed } from '#/lib/notes/query'
+import type { NotesQueryFailed } from '#/lib/notes/query'
 import { canRead } from '@spaces/core/read-policy'
 import { noteSource } from '@spaces/core/writes/ai/chunk-sources'
 import { enqueueSourceEmbed } from '#/lib/ai/enqueue-embed'
@@ -42,7 +44,7 @@ export type SaveNoteResult = {
   mentions: MentionDiff | null
 }
 
-/** The sentence the client is shown; a `Schema.TaggedError` carries none. */
+/** The sentence the client is shown. */
 export function noteSaveMessage(failure: unknown): string {
   if (failure instanceof NoteNotFound) return 'Note not found'
   return 'Could not save this note'
@@ -51,13 +53,13 @@ export function noteSaveMessage(failure: unknown): string {
 const query = <T>(run: () => Promise<T>) =>
   Effect.tryPromise({
     try: run,
-    catch: (cause) => new NoteQueryFailed({ cause }),
+    catch: (cause) => notesQueryFailed(cause),
   })
 
 export const saveNoteProgram = Effect.fn('saveNoteProgram')(function* (
   userId: string,
   input: SaveNoteInput,
-): Effect.fn.Return<SaveNoteResult, NoteNotFound | NoteQueryFailed> {
+): Effect.fn.Return<SaveNoteResult, NoteNotFound | NotesQueryFailed> {
   // Shared notes are team-editable; private ones are the author's alone.
   const existing = (yield* query(() =>
     db

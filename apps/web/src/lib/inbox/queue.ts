@@ -1,4 +1,6 @@
-import { Effect, Schema } from 'effect'
+import { Effect } from 'effect'
+import { inboxReadFailed } from './query'
+import type { InboxReadFailed } from './query'
 import {
   and,
   count,
@@ -60,15 +62,10 @@ import type { InboxSide } from './context'
  * here and a renderer in the inbox route — never a page.
  */
 
-export class InboxQueryFailed extends Schema.TaggedError<InboxQueryFailed>()(
-  'InboxQueryFailed',
-  { cause: Schema.Defect() },
-) {}
-
 const query = <T>(run: () => Promise<T>) =>
   Effect.tryPromise({
     try: run,
-    catch: (cause) => new InboxQueryFailed({ cause }),
+    catch: (cause) => inboxReadFailed(cause),
   })
 
 /**
@@ -350,7 +347,7 @@ const spaceIs = (spaceId: string) =>
 
 const listDuplicateLane = Effect.fn('listDuplicateLane')(function* (
   scope: InboxScope,
-): Effect.fn.Return<Array<DuplicateCandidateRow>, InboxQueryFailed> {
+): Effect.fn.Return<Array<DuplicateCandidateRow>, InboxReadFailed> {
   // A pair has no source and no space: a Today row never names one.
   if (filtered(scope)) return []
   const open = eq(duplicateCandidate.status, 'open')
@@ -428,7 +425,7 @@ const listSuggestionLane = Effect.fn('listSuggestionLane')(function* (
   scope: InboxScope,
 ): Effect.fn.Return<
   Array<SuggestionRow | ColumnRunRow | DiscoveryRow | AskCardsRow>,
-  InboxQueryFailed
+  InboxReadFailed
 > {
   const isOpen = eq(suggestion.status, 'open')
   const source = scope.source ?? null
@@ -529,7 +526,7 @@ const listSuggestionLane = Effect.fn('listSuggestionLane')(function* (
   // Every ref on the lane in one resolve — one query per ref kind, not per
   // ref — then handed back to each suggestion by position.
   const resolved = yield* resolveRefsProgram(open.flatMap((s) => s.refs)).pipe(
-    Effect.mapError((e) => new InboxQueryFailed({ cause: e })),
+    Effect.mapError((e) => inboxReadFailed(e)),
   )
   const citationsOf = new Map<string, Array<SuggestionCitation>>()
   let at = 0
@@ -872,7 +869,7 @@ const listSuggestionLane = Effect.fn('listSuggestionLane')(function* (
  */
 export const listInboxProgram = Effect.fn('listInboxProgram')(function* (
   scope: InboxScope = ALL,
-): Effect.fn.Return<Array<InboxRow>, InboxQueryFailed> {
+): Effect.fn.Return<Array<InboxRow>, InboxReadFailed> {
   const [pairs, suggestions] = yield* Effect.all([
     listDuplicateLane(scope),
     listSuggestionLane(scope),
@@ -891,7 +888,7 @@ export const listInboxProgram = Effect.fn('listInboxProgram')(function* (
 export const recordDuplicatesProgram = Effect.fn('recordDuplicatesProgram')(
   function* (
     entityId: string,
-  ): Effect.fn.Return<Array<RecordDuplicate>, InboxQueryFailed> {
+  ): Effect.fn.Return<Array<RecordDuplicate>, InboxReadFailed> {
     const pairs = yield* listDuplicateLane({ record: entityId })
     return pairs.map((pair) => duplicateOf(pair, entityId))
   },
@@ -908,7 +905,7 @@ export type InboxScopeRecord = { id: string; name: string }
 export const inboxScopeRecordProgram = Effect.fn('inboxScopeRecordProgram')(
   function* (
     id: string,
-  ): Effect.fn.Return<InboxScopeRecord | null, InboxQueryFailed> {
+  ): Effect.fn.Return<InboxScopeRecord | null, InboxReadFailed> {
     const row = yield* query(() =>
       db
         .select({ id: entity.id, name: entity.canonicalName })
@@ -928,7 +925,7 @@ export const inboxFilterLabelsProgram = Effect.fn('inboxFilterLabelsProgram')(
   function* (
     source: string | null,
     spaceId: string | null,
-  ): Effect.fn.Return<InboxFilterLabels, InboxQueryFailed> {
+  ): Effect.fn.Return<InboxFilterLabels, InboxReadFailed> {
     const sourceName =
       source === null
         ? null
@@ -999,7 +996,7 @@ export const listOpenSuggestionTitlesProgram = Effect.fn(
   entityId: string,
 ): Effect.fn.Return<
   { count: number; items: Array<WaitingSuggestion> },
-  InboxQueryFailed
+  InboxReadFailed
 > {
   const open = and(
     eq(suggestion.entityId, entityId),

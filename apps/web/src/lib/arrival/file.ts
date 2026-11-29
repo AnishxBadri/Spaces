@@ -1,5 +1,6 @@
 import { Readable } from 'node:stream'
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm'
 import { normalizeDomain, normalizeEmail } from '@spaces/sdk/identity'
 import { db } from '@spaces/db'
@@ -63,7 +64,9 @@ import type {
 export class ArrivalWriteFailed extends Schema.TaggedError<ArrivalWriteFailed>()(
   'ArrivalWriteFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.saveFile
+}
 
 export type FileContext = {
   /** The mailbox's integration — `source_ref` on every row written. */

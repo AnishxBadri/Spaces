@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import {
   and,
   asc,
@@ -43,20 +44,26 @@ import { PRODUCTS } from '#/lib/connections/products'
 export class EmailPrivacyFailed extends Schema.TaggedError<EmailPrivacyFailed>()(
   'EmailPrivacyFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.saveEmail
+}
 
 /** Not the owner's private email: the same answer whether it exists or not. */
 export class EmailNotWidenable extends Schema.TaggedError<EmailNotWidenable>()(
   'EmailNotWidenable',
   { id: Schema.String },
-) {}
+) {
+  override message = 'Only its owner can widen this email'
+}
 
 export class RecordNotFound extends Schema.TaggedError<RecordNotFound>()(
   'RecordNotFound',
   { id: Schema.String },
-) {}
+) {
+  override message = 'That record is no longer there'
+}
 
-/** The sentence a client is shown; a `Schema.TaggedError` carries none. */
+/** The sentence a client is shown. */
 export function emailPrivacyMessage(failure: unknown): string {
   if (failure instanceof EmailNotWidenable)
     return 'Only its owner can widen this email'

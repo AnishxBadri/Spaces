@@ -48,13 +48,17 @@ export type FetchResult = {
 export class MailAuthRefused extends Schema.TaggedError<MailAuthRefused>()(
   'MailAuthRefused',
   { reason: Schema.String },
-) {}
+) {
+  override message: string = this.reason
+}
 
 /** No session: DNS, a refused connection, TLS, a missing folder, a timeout. */
 export class MailUnreachable extends Schema.TaggedError<MailUnreachable>()(
   'MailUnreachable',
   { reason: Schema.String },
-) {}
+) {
+  override message: string = this.reason
+}
 
 export type MailFailure = MailAuthRefused | MailUnreachable
 

@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, asc, eq } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { objectDef, view } from '@spaces/db/schema'
@@ -24,7 +25,9 @@ export type JumpView = {
 export class JumpViewsReadFailed extends Schema.TaggedError<JumpViewsReadFailed>()(
   'JumpViewsReadFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.views
+}
 
 export const jumpViewsProgram = Effect.fn('jumpViews')(function* (user: {
   id: string

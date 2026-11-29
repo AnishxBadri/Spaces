@@ -1,5 +1,6 @@
 import { Readable } from 'node:stream'
 import { Effect } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import {
   and,
   asc,
@@ -51,7 +52,7 @@ const store = <T>(run: () => Promise<T>) =>
     catch: (cause) =>
       new FeedStoreFailed({
         cause,
-        message: cause instanceof Error ? cause.message : String(cause),
+        message: FAILURE_LINES.headlines,
       }),
   })
 

@@ -22,9 +22,11 @@ import {
   documentFilingEdgesProgram,
   documentProvenanceProgram,
 } from '#/lib/server/shared'
-import { serverQuery } from '#/lib/server/query'
+import { serverQueryIn } from '#/lib/server/query'
 import { attachmentEmailsProgram } from './attachment-emails'
 import { documentsQuery } from './query'
+
+const serverQuery = serverQueryIn('files')
 
 /**
  * The columns of one Files-tab row, as a record's list and a file's own

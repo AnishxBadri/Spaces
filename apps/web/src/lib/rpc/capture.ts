@@ -1,5 +1,6 @@
 import { Readable } from 'node:stream'
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { eq } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { entity, note, objectDef } from '@spaces/db/schema'
@@ -111,7 +112,9 @@ export class CaptureObjectUnknown extends Schema.TaggedError<CaptureObjectUnknow
 export class CaptureFailed extends Schema.TaggedError<CaptureFailed>()(
   'CaptureFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.saveRecord
+}
 
 export type CaptureFailure =
   | CaptureSchemaUnsupported

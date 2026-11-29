@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, desc, eq, isNull } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { user } from '@spaces/db/schema/auth'
@@ -44,7 +45,9 @@ const NAME_MAX = 80
 export class ApiTokenQueryFailed extends Schema.TaggedError<ApiTokenQueryFailed>()(
   'ApiTokenQueryFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.tokens
+}
 
 export class ApiTokenRejected extends Schema.TaggedError<ApiTokenRejected>()(
   'ApiTokenRejected',

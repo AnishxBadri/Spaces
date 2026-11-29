@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, desc, eq, exists, inArray, not, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import type { LanguageModel } from 'ai'
@@ -77,7 +78,9 @@ export class ColumnRunRefused extends Schema.TaggedError<ColumnRunRefused>()(
 export class ColumnRunQueryFailed extends Schema.TaggedError<ColumnRunQueryFailed>()(
   'ColumnRunQueryFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.ai
+}
 
 const query = <T>(run: () => Promise<T>) =>
   Effect.tryPromise({

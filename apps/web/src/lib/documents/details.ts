@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import {
   and,
   asc,
@@ -40,7 +41,9 @@ import {
 export class DocumentDetailsFailed extends Schema.TaggedError<DocumentDetailsFailed>()(
   'DocumentDetailsFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.files
+}
 
 export type DocumentDetails = {
   /** Chunks cut from its text — what leaves the server with it. */

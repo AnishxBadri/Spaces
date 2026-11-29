@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, eq, isNull } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { entity, interaction, interactionEntity } from '@spaces/db/schema'
@@ -15,14 +16,21 @@ import { recomputeInteractionStats } from '@spaces/core/writes/interactions/stat
 export class InteractionEdgeNotFound extends Schema.TaggedError<InteractionEdgeNotFound>()(
   'InteractionEdgeNotFound',
   { what: Schema.Literals(['interaction', 'record']) },
-) {}
+) {
+  override message: string =
+    this.what === 'interaction'
+      ? 'That interaction is no longer there'
+      : 'That record is no longer there'
+}
 
 export class InteractionEdgeFailed extends Schema.TaggedError<InteractionEdgeFailed>()(
   'InteractionEdgeFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.saveInteraction
+}
 
-/** The sentence the client is shown; a `Schema.TaggedError` carries none. */
+/** The sentence the client is shown. */
 export function interactionEdgeMessage(failure: unknown): string {
   if (failure instanceof InteractionEdgeNotFound)
     return failure.what === 'interaction'

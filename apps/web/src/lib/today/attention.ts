@@ -1,4 +1,5 @@
 import { Clock, Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { PROVIDERS, isProviderId } from '@spaces/core/providers/registry'
 import type { ProviderId } from '@spaces/core/providers/registry'
 import { listConnectionsFor } from '@spaces/core/writes/connections/list'
@@ -48,7 +49,9 @@ export type {
 export class ConnectionsReadFailed extends Schema.TaggedError<ConnectionsReadFailed>()(
   'ConnectionsReadFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.connections
+}
 
 /** One of the user's connections the provider stopped honouring. */
 export type BrokenConnection = {

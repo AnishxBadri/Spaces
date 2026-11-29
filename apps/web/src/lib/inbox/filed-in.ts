@@ -2,7 +2,8 @@ import { Effect } from 'effect'
 import { sql } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { readFileRecordPayload } from '@spaces/core/ai/discovery'
-import { InboxQueryFailed } from './queue'
+import { inboxReadFailed } from './query'
+import type { InboxReadFailed } from './query'
 import type { InboxRow } from './queue'
 
 /** The records the queue's file-here cards would file. */
@@ -26,7 +27,7 @@ const fileHereRecords = (rows: ReadonlyArray<InboxRow>): string[] => [
  */
 export const filedInProgram = Effect.fn('filedInProgram')(function* (
   rows: ReadonlyArray<InboxRow>,
-): Effect.fn.Return<Record<string, string>, InboxQueryFailed> {
+): Effect.fn.Return<Record<string, string>, InboxReadFailed> {
   const entityIds = fileHereRecords(rows)
   if (entityIds.length === 0) return {}
   const found = yield* Effect.tryPromise({
@@ -51,7 +52,7 @@ export const filedInProgram = Effect.fn('filedInProgram')(function* (
         join entity e on e.id = a.entity_id
         group by f.entity_id
       `),
-    catch: (cause) => new InboxQueryFailed({ cause }),
+    catch: (cause) => inboxReadFailed(cause),
   })
   return Object.fromEntries(found.rows.map((r) => [r.id, r.path]))
 })

@@ -25,6 +25,7 @@ import {
   spacesLine,
 } from './feed-words'
 import { HeadlineReader } from './headline-reader'
+import { FAILURE_LINES } from '#/lib/failures'
 
 /**
  * The Headlines tab: stories on the left under day bands, the selected one
@@ -120,7 +121,7 @@ export function HeadlinesPane({
         <div role="alert" data-list-state="error" className={STATE_ROW}>
           <span aria-hidden className="size-1.5 shrink-0 bg-destructive" />
           <span className="min-w-0 flex-1 truncate">
-            Couldn&apos;t load headlines. The database did not answer.
+            {FAILURE_LINES.headlines}
           </span>
           <Button
             size="xs"

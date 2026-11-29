@@ -254,7 +254,7 @@ export async function testEmbeddingHandler(
 /**
  * Pins, or refuses: `PinLocked` and `PinRefused` carry the sentence the
  * section shows as their `message`, so the rejection reaches the admin
- * whole. A read failure is given one here, since its tag carries none.
+ * whole. A read failure is given the section's own sentence here.
  */
 export async function pinEmbeddingHandler(
   data: EmbeddingTarget,
@@ -279,7 +279,7 @@ export async function pinEmbeddingHandler(
 /**
  * Sets the slot, or refuses: `SlotRefused` carries the sentence the section
  * shows (a width that is not the pin's names both numbers). A read failure
- * is given one here, since its tag carries none.
+ * is given the section's own sentence here.
  */
 export async function setSensitiveSlotHandler(
   data: EmbeddingTarget,

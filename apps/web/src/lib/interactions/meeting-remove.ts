@@ -31,7 +31,10 @@ export type MeetingRemover = MeetingReader & { role: string }
 export class MeetingRemoveForbidden extends Schema.TaggedError<MeetingRemoveForbidden>()(
   'MeetingRemoveForbidden',
   { id: Schema.String },
-) {}
+) {
+  override message =
+    'Only the people in this meeting, or an admin, can remove it'
+}
 
 /** The sentence a client is shown for a refused or failed remove. */
 export function removeMessage(failure: unknown): string {

@@ -1,5 +1,6 @@
 import { createServerFn } from '@tanstack/react-start'
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { QUEUES } from '@spaces/core/queue/names'
 import { enqueue } from '../queue'
 import { effectFn } from './effect'
@@ -17,7 +18,9 @@ import { requireAdmin } from './shared'
 class EnqueueFailed extends Schema.TaggedError<EnqueueFailed>()(
   'EnqueueFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.inbox
+}
 
 const runDedupeSweepProgram = Effect.fn('runDedupeSweep')(
   function* (): Effect.fn.Return<{ jobId: string | null }, EnqueueFailed> {

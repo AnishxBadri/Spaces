@@ -78,7 +78,9 @@ export class BackfillCapped extends Schema.TaggedError<BackfillCapped>()(
     resetsAt: Schema.NullOr(Schema.String),
     reason: Schema.String,
   },
-) {}
+) {
+  override message: string = this.reason
+}
 
 /** An embed call failed for a reason other than the cap. */
 export class BackfillEmbedFailed extends Schema.TaggedError<BackfillEmbedFailed>()(
@@ -90,7 +92,9 @@ export class BackfillEmbedFailed extends Schema.TaggedError<BackfillEmbedFailed>
     /** `embedMessage`'s sentence for it. */
     reason: Schema.String,
   },
-) {}
+) {
+  override message: string = this.reason
+}
 
 export type EmbedBackfillFailure =
   | BackfillReadFailed

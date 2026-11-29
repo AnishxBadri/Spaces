@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, eq } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { entity, entityAlias, objectDef } from '@spaces/db/schema'
@@ -44,7 +45,9 @@ export type IdentityMatch = {
 export class FindByIdentityFailed extends Schema.TaggedError<FindByIdentityFailed>()(
   'FindByIdentityFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.records
+}
 
 const query = <T>(run: () => Promise<T>) =>
   Effect.tryPromise({

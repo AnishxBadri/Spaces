@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import {
   and,
   asc,
@@ -60,7 +61,9 @@ const AHEAD_LIMIT = 25
 class TimelineQueryFailed extends Schema.TaggedError<TimelineQueryFailed>()(
   'TimelineQueryFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.timeline
+}
 
 const query = <T>(run: () => Promise<T>) =>
   Effect.tryPromise({

@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { attributeEvent, entity } from '@spaces/db/schema'
@@ -34,7 +35,9 @@ export type StageFunnel = {
 export class StageFunnelFailed extends Schema.TaggedError<StageFunnelFailed>()(
   'StageFunnelFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.deals
+}
 
 export const stageFunnelProgram = Effect.fn('stageFunnelProgram')(function* (
   now: number,

@@ -17,7 +17,9 @@ import {
 import type { SourceClass } from '@spaces/db/schema'
 import type { RelationHalf } from '@spaces/core/writes/read/relations'
 import type { Tx } from '@spaces/core/writes/attributes/values'
-import { ServerQueryFailed, serverQuery, serverQueryFailed } from './query'
+import { ServerQueryFailed, serverQueryFailed, serverQueryIn } from './query'
+
+const serverQuery = serverQueryIn('records')
 
 /** Closed JSON type — Start's serializer rejects `unknown`. */
 export type { Json } from '@spaces/core/json'
@@ -118,11 +120,13 @@ const insertSpaceRowProgram = Effect.fn('insertSpaceRowProgram')(function* (
 ) {
   let parentPath: string | null = null
   if (parentId) {
-    const parent = (yield* serverQuery(() =>
-      tx
-        .select({ path: space.path })
-        .from(space)
-        .where(eq(space.entityId, parentId)),
+    const parent = (yield* serverQuery(
+      () =>
+        tx
+          .select({ path: space.path })
+          .from(space)
+          .where(eq(space.entityId, parentId)),
+      'saveSpace',
     )).at(0)
     if (!parent)
       return yield* new ParentSpaceNotFound({
@@ -136,33 +140,39 @@ const insertSpaceRowProgram = Effect.fn('insertSpaceRowProgram')(function* (
     : isNull(space.parentId)
   let slug = base
   for (let i = 2; ; i++) {
-    const existing = yield* serverQuery(() =>
-      tx
-        .select({ id: space.entityId })
-        .from(space)
-        .where(and(siblingOf, eq(space.slug, slug))),
+    const existing = yield* serverQuery(
+      () =>
+        tx
+          .select({ id: space.entityId })
+          .from(space)
+          .where(and(siblingOf, eq(space.slug, slug))),
+      'saveSpace',
     )
     if (existing.length === 0) break
     slug = `${base}_${i}`
   }
-  const [ent] = yield* serverQuery(() =>
-    tx
-      .insert(entity)
-      .values({
-        kind: 'space',
-        canonicalName: name,
-        sourceClass: 'manual',
-        createdBy: userId,
-      })
-      .returning({ id: entity.id }),
+  const [ent] = yield* serverQuery(
+    () =>
+      tx
+        .insert(entity)
+        .values({
+          kind: 'space',
+          canonicalName: name,
+          sourceClass: 'manual',
+          createdBy: userId,
+        })
+        .returning({ id: entity.id }),
+    'saveSpace',
   )
-  yield* serverQuery(() =>
-    tx.insert(space).values({
-      entityId: ent.id,
-      parentId,
-      slug,
-      path: parentPath ? `${parentPath}.${slug}` : slug,
-    }),
+  yield* serverQuery(
+    () =>
+      tx.insert(space).values({
+        entityId: ent.id,
+        parentId,
+        slug,
+        path: parentPath ? `${parentPath}.${slug}` : slug,
+      }),
+    'saveSpace',
   )
   return ent.id
 })
@@ -191,7 +201,7 @@ export const createSpaceRowProgram = Effect.fn('createSpaceRowProgram')(
         cause instanceof ParentSpaceNotFound ||
         cause instanceof ServerQueryFailed
           ? cause
-          : serverQueryFailed(cause),
+          : serverQueryFailed(cause, 'saveSpace'),
     })
   },
 )
@@ -506,19 +516,23 @@ export type { DocumentFilingTarget } from '@spaces/core/documents/filing'
 export const deleteDocumentWithBlobGcProgram = Effect.fn(
   'deleteDocumentWithBlobGcProgram',
 )(function* (id: string) {
-  const row = (yield* serverQuery(() =>
-    db
-      .select({ blobSha: document.blobSha })
-      .from(document)
-      .where(eq(document.entityId, id)),
+  const row = (yield* serverQuery(
+    () =>
+      db
+        .select({ blobSha: document.blobSha })
+        .from(document)
+        .where(eq(document.entityId, id)),
+    'saveFile',
   )).at(0)
   if (!row) return { ok: true as const }
   // Its prior revisions go with it, so their bytes are candidates too.
-  const revisions = yield* serverQuery(() =>
-    db
-      .select({ blobSha: documentRevision.blobSha })
-      .from(documentRevision)
-      .where(eq(documentRevision.documentId, id)),
+  const revisions = yield* serverQuery(
+    () =>
+      db
+        .select({ blobSha: documentRevision.blobSha })
+        .from(documentRevision)
+        .where(eq(documentRevision.documentId, id)),
+    'saveFile',
   )
 
   // Imported here, not at the top: the server-fn modules that import this

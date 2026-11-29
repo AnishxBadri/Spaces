@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, asc, count, eq, isNull } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import {
@@ -21,7 +22,9 @@ import type { SetupState } from '#/lib/setup/whats-set-up'
 export class SetupReadFailed extends Schema.TaggedError<SetupReadFailed>()(
   'SetupReadFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.integrations
+}
 
 /** A stored manifest's roles; none for one that does not read. */
 const rolesOf = (stored: unknown): ReadonlyArray<string> => {

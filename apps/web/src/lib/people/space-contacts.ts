@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, asc, eq, isNull, notExists, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { db } from '@spaces/db'
@@ -30,7 +31,9 @@ import { PERSON_COMPANIES, personCompanyEdge } from './companies'
 export class SpaceContactsFailed extends Schema.TaggedError<SpaceContactsFailed>()(
   'SpaceContactsFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.people
+}
 
 export type SpaceContact = {
   id: string

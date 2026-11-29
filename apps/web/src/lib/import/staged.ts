@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, asc, eq } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { importBatch } from '@spaces/db/schema'
@@ -13,7 +14,9 @@ import { importBatch } from '@spaces/db/schema'
 export class StagedImportsReadFailed extends Schema.TaggedError<StagedImportsReadFailed>()(
   'StagedImportsReadFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.import
+}
 
 /** One staged batch as Today's row draws it. */
 export type StagedImport = {

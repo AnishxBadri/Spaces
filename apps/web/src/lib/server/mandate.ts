@@ -7,8 +7,10 @@ import { activity } from '@spaces/db/schema/activity'
 import { mandate } from '@spaces/db/schema/workspace'
 import { requireUser } from './shared'
 import { input } from './input'
-import { serverQuery } from './query'
+import { serverQueryIn } from './query'
 import type { ServerQueryFailed } from './query'
+
+const serverQuery = serverQueryIn('mandate')
 
 /**
  * The mandate — the fund's prescriptive strategy. One active row; the prose
@@ -56,29 +58,35 @@ export const getMandate = createServerFn().handler(async () => {
 const createMandateProgram = Effect.fn('createMandateProgram')(function* (
   actorId: string,
 ) {
-  return yield* serverQuery(() =>
-    db.transaction(async (tx) => {
-      const [ent] = await tx
-        .insert(entity)
-        .values({ kind: 'note', canonicalName: 'Mandate', createdBy: actorId })
-        .returning({ id: entity.id })
-      await tx.insert(note).values({
-        entityId: ent.id,
-        authorId: actorId,
-        kind: 'memo',
-        bodyMd: '',
-      })
-      const [row] = await tx
-        .insert(mandate)
-        .values({ noteEntityId: ent.id })
-        .returning({ id: mandate.id })
-      await tx.insert(activity).values({
-        actorId,
-        verb: 'mandate.created',
-        subjectEntityId: ent.id,
-      })
-      return { id: row.id, noteEntityId: ent.id }
-    }),
+  return yield* serverQuery(
+    () =>
+      db.transaction(async (tx) => {
+        const [ent] = await tx
+          .insert(entity)
+          .values({
+            kind: 'note',
+            canonicalName: 'Mandate',
+            createdBy: actorId,
+          })
+          .returning({ id: entity.id })
+        await tx.insert(note).values({
+          entityId: ent.id,
+          authorId: actorId,
+          kind: 'memo',
+          bodyMd: '',
+        })
+        const [row] = await tx
+          .insert(mandate)
+          .values({ noteEntityId: ent.id })
+          .returning({ id: mandate.id })
+        await tx.insert(activity).values({
+          actorId,
+          verb: 'mandate.created',
+          subjectEntityId: ent.id,
+        })
+        return { id: row.id, noteEntityId: ent.id }
+      }),
+    'saveMandate',
   )
 })
 
@@ -117,11 +125,13 @@ const updateMandateFactsProgram = Effect.fn('updateMandateFactsProgram')(
     { ok: boolean },
     NoActiveMandate | CheckSizeInverted | ServerQueryFailed
   > {
-    const row = (yield* serverQuery(() =>
-      db
-        .select({ id: mandate.id })
-        .from(mandate)
-        .where(eq(mandate.status, 'active')),
+    const row = (yield* serverQuery(
+      () =>
+        db
+          .select({ id: mandate.id })
+          .from(mandate)
+          .where(eq(mandate.status, 'active')),
+      'saveMandate',
     )).at(0)
     if (!row)
       return yield* new NoActiveMandate({ message: 'No active mandate' })
@@ -134,18 +144,20 @@ const updateMandateFactsProgram = Effect.fn('updateMandateFactsProgram')(
         message: 'Check size: minimum exceeds maximum',
       })
     }
-    yield* serverQuery(() =>
-      db
-        .update(mandate)
-        .set({
-          ...(data.stages !== undefined ? { stages: [...data.stages] } : {}),
-          ...(data.geos !== undefined ? { geos: [...data.geos] } : {}),
-          ...(data.checkMin !== undefined ? { checkMin: data.checkMin } : {}),
-          ...(data.checkMax !== undefined ? { checkMax: data.checkMax } : {}),
-          ...(data.currency !== undefined ? { currency: data.currency } : {}),
-          updatedAt: new Date(),
-        })
-        .where(eq(mandate.id, row.id)),
+    yield* serverQuery(
+      () =>
+        db
+          .update(mandate)
+          .set({
+            ...(data.stages !== undefined ? { stages: [...data.stages] } : {}),
+            ...(data.geos !== undefined ? { geos: [...data.geos] } : {}),
+            ...(data.checkMin !== undefined ? { checkMin: data.checkMin } : {}),
+            ...(data.checkMax !== undefined ? { checkMax: data.checkMax } : {}),
+            ...(data.currency !== undefined ? { currency: data.currency } : {}),
+            updatedAt: new Date(),
+          })
+          .where(eq(mandate.id, row.id)),
+      'saveMandate',
     )
     return { ok: true }
   },

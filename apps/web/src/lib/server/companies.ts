@@ -16,7 +16,9 @@ import type { Condition } from '@spaces/core/views/filter'
 import type { ListPageOptions } from '#/lib/views/paging'
 import { recordSpaces } from '#/lib/spaces/filed-in'
 import { input } from './input'
-import { serverQuery } from './query'
+import { serverQueryIn } from './query'
+
+const serverQuery = serverQueryIn('companies')
 
 const uuid = Schema.String.check(Schema.isUUID())
 
@@ -113,20 +115,24 @@ const createCompanyProgram = Effect.fn('createCompanyProgram')(function* (
   yield* Effect.promise(() => emitDomainEvent(emit))
 
   if (result.action === 'created') {
-    yield* serverQuery(() =>
-      db.insert(activity).values({
-        actorId,
-        verb: 'company.created',
-        subjectEntityId: result.entityId,
-      }),
+    yield* serverQuery(
+      () =>
+        db.insert(activity).values({
+          actorId,
+          verb: 'company.created',
+          subjectEntityId: result.entityId,
+        }),
+      'saveCompany',
     )
   }
 
-  const [row] = yield* serverQuery(() =>
-    db
-      .select({ name: entity.canonicalName })
-      .from(entity)
-      .where(eq(entity.id, result.entityId)),
+  const [row] = yield* serverQuery(
+    () =>
+      db
+        .select({ name: entity.canonicalName })
+        .from(entity)
+        .where(eq(entity.id, result.entityId)),
+    'saveCompany',
   )
   return { ...result, name: row.name }
 })
@@ -370,11 +376,13 @@ const updateRecordProgram = Effect.fn('updateRecordProgram')(function* (
     // The pipeline→portfolio seam: a deal reaching Invested births a
     // holding (idempotent — follow-ons land on the existing one).
     if (patch.stage === 'invested') {
-      const row = (yield* serverQuery(() =>
-        db
-          .select({ kind: entity.kind, values: entity.values })
-          .from(entity)
-          .where(eq(entity.id, data.id)),
+      const row = (yield* serverQuery(
+        () =>
+          db
+            .select({ kind: entity.kind, values: entity.values })
+            .from(entity)
+            .where(eq(entity.id, data.id)),
+        'saveRecord',
       )).at(0)
       const companyId = row ? jsonString(row.values.company) : null
       if (row?.kind === 'deal' && companyId !== null) {
@@ -464,8 +472,9 @@ const tagIntoSpaceProgram = Effect.fn('tagIntoSpaceProgram')(
   function* (filing: { entityId: string; spaceId: string; actorId: string }) {
     // The hand tag, shared with Move here; its insert is `insertSpaceTag`.
     const { tagByHand } = yield* Effect.promise(() => import('../spaces/tag'))
-    const { emit } = yield* serverQuery(() =>
-      db.transaction((tx) => tagByHand(tx, filing)),
+    const { emit } = yield* serverQuery(
+      () => db.transaction((tx) => tagByHand(tx, filing)),
+      'saveSpace',
     )
     yield* Effect.promise(() => emitDomainEvent(emit))
     return { ok: true }
@@ -484,7 +493,10 @@ const untagFromSpaceProgram = Effect.fn('untagFromSpaceProgram')(
     const { restampUntagged, untagByHand } = yield* Effect.promise(
       () => import('../spaces/tag'),
     )
-    yield* serverQuery(() => db.transaction((tx) => untagByHand(tx, filing)))
+    yield* serverQuery(
+      () => db.transaction((tx) => untagByHand(tx, filing)),
+      'saveSpace',
+    )
     yield* Effect.promise(() =>
       restampUntagged(filing.entityId, filing.spaceId),
     )

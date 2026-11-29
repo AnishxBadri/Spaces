@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import {
   and,
   asc,
@@ -101,19 +102,25 @@ import type { RecorderLink } from './recorder-links'
 export class MeetingReadFailed extends Schema.TaggedError<MeetingReadFailed>()(
   'MeetingReadFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.meetings
+}
 
 export class MeetingNotFound extends Schema.TaggedError<MeetingNotFound>()(
   'MeetingNotFound',
   { id: Schema.String },
-) {}
+) {
+  override message = 'That meeting is no longer there'
+}
 
 export class PinRecordNotFound extends Schema.TaggedError<PinRecordNotFound>()(
   'PinRecordNotFound',
   { id: Schema.String },
-) {}
+) {
+  override message = 'That record is no longer there'
+}
 
-/** The sentence a client is shown; a `Schema.TaggedError` carries none. */
+/** The sentence a client is shown. */
 export function meetingMessage(failure: unknown): string {
   if (failure instanceof MeetingNotFound)
     return 'That meeting is no longer there'

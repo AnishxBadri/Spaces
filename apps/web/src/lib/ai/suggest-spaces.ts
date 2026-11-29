@@ -1,4 +1,5 @@
 import { Effect, Option, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import type { LanguageModel } from 'ai'
 import { db } from '@spaces/db'
@@ -64,7 +65,9 @@ export class SuggestSpacesRefused extends Schema.TaggedError<SuggestSpacesRefuse
 export class SuggestSpacesQueryFailed extends Schema.TaggedError<SuggestSpacesQueryFailed>()(
   'SuggestSpacesQueryFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.spaces
+}
 
 export type SuggestSpacesFailure =
   | SuggestSpacesRefused

@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, eq, isNull, or, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { db } from '@spaces/db'
@@ -58,7 +59,9 @@ import type { ParticipantAddresses } from './participant-records'
 export class MeetingWriteFailed extends Schema.TaggedError<MeetingWriteFailed>()(
   'MeetingWriteFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.saveMeeting
+}
 
 type Meeting = Extract<MeetingInput, { _tag: 'meeting' }>
 

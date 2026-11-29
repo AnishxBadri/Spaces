@@ -1,4 +1,5 @@
 import { Effect, Option, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import type { LanguageModel } from 'ai'
 import { db } from '@spaces/db'
@@ -46,13 +47,17 @@ const MAX_ITEMS = 20
 export class RecordedNoteTasksQueryFailed extends Schema.TaggedError<RecordedNoteTasksQueryFailed>()(
   'RecordedNoteTasksQueryFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.tasks
+}
 
 /** A proposal was refused or not written; the job retries the whole note. */
 export class RecordedNoteTasksProposeFailed extends Schema.TaggedError<RecordedNoteTasksProposeFailed>()(
   'RecordedNoteTasksProposeFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.saveTask
+}
 
 /** What stops a run: everything but a refused or unrouted lane. */
 export type RecordedNoteTasksFailure =

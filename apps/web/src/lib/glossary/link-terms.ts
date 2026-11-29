@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { document, entity, link, term } from '@spaces/db/schema'
@@ -177,7 +178,9 @@ export async function linkTermMentionsInTx(
 export class TermLinkFailed extends Schema.TaggedError<TermLinkFailed>()(
   'TermLinkFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.saveTerm
+}
 
 /**
  * Re-run the glossary match over a document's stored `extracted_text`. The

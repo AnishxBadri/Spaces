@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { eq } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { accountConnection, integration } from '@spaces/db/schema'
@@ -29,7 +30,9 @@ import type { SyncedMailSettings } from './synced-settings'
 export class SyncedMailFailed extends Schema.TaggedError<SyncedMailFailed>()(
   'SyncedMailFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.saveMail
+}
 
 export type SyncedMailbox = {
   integrationId: string

@@ -1,4 +1,5 @@
 import { Effect, Redacted, Result, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { jsonString } from '@spaces/core/json'
 import { hasScopes } from '@spaces/core/writes/connections/scopes'
 import { storageSourceSettingsFor } from '@spaces/core/writes/connections/sources'
@@ -121,7 +122,9 @@ export class PickerScopeTooBroad extends Schema.TaggedError<PickerScopeTooBroad>
 export class PickerMintFailed extends Schema.TaggedError<PickerMintFailed>()(
   'PickerMintFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.files
+}
 
 /** The sentence a caller shows for a failed mint. */
 export function pickerMessage(failure: unknown): string {

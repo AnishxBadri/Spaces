@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { entity, link, person } from '@spaces/db/schema'
@@ -115,7 +116,9 @@ export const setPersonCompanyProgram = Effect.fn('setPersonCompanyProgram')(
 export class CompanyPeopleFailed extends Schema.TaggedError<CompanyPeopleFailed>()(
   'CompanyPeopleFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.people
+}
 
 /**
  * The company page's People rail: live people whose `companies` names this

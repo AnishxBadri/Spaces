@@ -18,9 +18,11 @@ import type { DraftDocument } from './email-drafts'
 export class EmailTemplateNotFound extends Schema.TaggedError<EmailTemplateNotFound>()(
   'EmailTemplateNotFound',
   { id: Schema.String },
-) {}
+) {
+  override message = 'That template is no longer there'
+}
 
-/** The sentence a client is shown; a `Schema.TaggedError` carries none. */
+/** The sentence a client is shown. */
 export function emailTemplateMessage(failure: unknown): string {
   if (failure instanceof EmailTemplateNotFound)
     return 'That template is no longer there'

@@ -1,4 +1,5 @@
 import { Effect, Option, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm'
 import type { LanguageModel } from 'ai'
 import { db } from '@spaces/db'
@@ -81,7 +82,9 @@ export class AttributeRunRefused extends Schema.TaggedError<AttributeRunRefused>
 export class AttributeRunQueryFailed extends Schema.TaggedError<AttributeRunQueryFailed>()(
   'AttributeRunQueryFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.ai
+}
 
 export type AttributeRunFailure =
   | AttributeRunRefused

@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { eq, inArray, or } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import {
@@ -24,7 +25,9 @@ export type RecorderLink = { provider: string; url: string }
 export class RecorderLinkReadFailed extends Schema.TaggedError<RecorderLinkReadFailed>()(
   'RecorderLinkReadFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.meetings
+}
 
 const query = <T>(run: () => Promise<T>) =>
   Effect.tryPromise({

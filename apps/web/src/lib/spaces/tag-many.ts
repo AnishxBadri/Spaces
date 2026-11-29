@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { db } from '@spaces/db'
 import type { DomainEvent } from '@spaces/sdk'
 import { isLiveSpace, tagByHand } from './tag'
@@ -14,7 +15,9 @@ import { isLiveSpace, tagByHand } from './tag'
 export class TagManyFailed extends Schema.TaggedError<TagManyFailed>()(
   'TagManyFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.saveSpace
+}
 
 /** A refusal the window shows as it is. */
 export class TagManyRefused extends Schema.TaggedError<TagManyRefused>()(

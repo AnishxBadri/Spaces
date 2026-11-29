@@ -5,12 +5,14 @@ import { db } from '@spaces/db'
 import { entity, space, term } from '@spaces/db/schema'
 import { requireUser } from './shared'
 import { input } from './input'
-import { serverQuery } from './query'
+import { serverQueryIn } from './query'
 import {
   createTermInput,
   termPatchOf,
   updateTermInput,
 } from '../glossary/term-input'
+
+const serverQuery = serverQueryIn('terms')
 
 /**
  * Terms are scoped to a space because "stage" means something different in

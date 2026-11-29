@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, eq, exists, inArray, or } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { user } from '@spaces/db/schema/auth'
@@ -24,7 +25,9 @@ import type { NoteVia } from './via-mark'
 export class NoteViaReadFailed extends Schema.TaggedError<NoteViaReadFailed>()(
   'NoteViaReadFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.notes
+}
 
 /** Each of `noteIds` that carries the mark, with its tool and author. */
 export const notesViaProgram = Effect.fn('notesVia')(function* (

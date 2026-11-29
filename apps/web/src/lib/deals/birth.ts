@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { db } from '@spaces/db'
 import { entity } from '@spaces/db/schema'
 import { activity } from '@spaces/db/schema/activity'
@@ -88,7 +89,9 @@ export type BirthDealResult = {
 export class DealBirthFailed extends Schema.TaggedError<DealBirthFailed>()(
   'DealBirthFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.saveDeal
+}
 
 const EVENT_SOURCE = { manual: 'direct', import: 'import' } as const
 

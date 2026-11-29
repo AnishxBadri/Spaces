@@ -15,7 +15,9 @@ import {
 import { requireAdmin, requireUser } from './shared'
 import { jsonValue } from '@spaces/core/json'
 import { input } from './input'
-import { serverQuery } from './query'
+import { serverQueryIn } from './query'
+
+const serverQuery = serverQueryIn('attributes')
 
 const uuid = Schema.String.check(Schema.isUUID())
 
@@ -34,21 +36,19 @@ const listRegistryProgram = Effect.fn('listRegistryProgram')(function* (
   )
   const objectId =
     key.objectId ?? (yield* objectIdForKind(key.kind ?? 'company'))
-  const rows = yield* serverQuery(
-    () =>
-      db
-        .select()
-        .from(attribute)
-        .where(
-          includeArchived
-            ? eq(attribute.objectId, objectId)
-            : and(
-                eq(attribute.objectId, objectId),
-                eq(attribute.archived, false),
-              ),
-        )
-        .orderBy(asc(attribute.sortOrder), asc(attribute.createdAt)),
-    'Registry read failed',
+  const rows = yield* serverQuery(() =>
+    db
+      .select()
+      .from(attribute)
+      .where(
+        includeArchived
+          ? eq(attribute.objectId, objectId)
+          : and(
+              eq(attribute.objectId, objectId),
+              eq(attribute.archived, false),
+            ),
+      )
+      .orderBy(asc(attribute.sortOrder), asc(attribute.createdAt)),
   )
   const listed = includeDerived ? rows : rows.filter((d) => !isDerived(d))
   // Each relationship half's pair, named with the object it sits on.
@@ -58,21 +58,19 @@ const listRegistryProgram = Effect.fn('listRegistryProgram')(function* (
   const pairs = new Map(
     pairIds.length === 0
       ? []
-      : (yield* serverQuery(
-          () =>
-            db
-              .select({
-                id: attribute.id,
-                slug: attribute.slug,
-                name: attribute.name,
-                objectPlural: objectDef.plural,
-                archived: attribute.archived,
-                options: attribute.options,
-              })
-              .from(attribute)
-              .innerJoin(objectDef, eq(objectDef.id, attribute.objectId))
-              .where(inArray(attribute.id, pairIds)),
-          'Registry read failed',
+      : (yield* serverQuery(() =>
+          db
+            .select({
+              id: attribute.id,
+              slug: attribute.slug,
+              name: attribute.name,
+              objectPlural: objectDef.plural,
+              archived: attribute.archived,
+              options: attribute.options,
+            })
+            .from(attribute)
+            .innerJoin(objectDef, eq(objectDef.id, attribute.objectId))
+            .where(inArray(attribute.id, pairIds)),
         )).map(({ options, ...p }) => [
           p.id,
           {
@@ -248,7 +246,7 @@ const reconcileIndexesProgram = Effect.fn('reconcileIndexesProgram')(
     const { reconcileAttributeIndexes } = yield* Effect.promise(
       () => import('@spaces/core/writes/attributes/reconcile'),
     )
-    yield* serverQuery(() => reconcileAttributeIndexes())
+    yield* serverQuery(() => reconcileAttributeIndexes(), 'saveAttribute')
   },
 )
 

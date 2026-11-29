@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { user } from '@spaces/db/schema/auth'
@@ -44,7 +45,9 @@ import { interactionHolders } from '#/lib/interactions/holders'
 export class NoteListFailed extends Schema.TaggedError<NoteListFailed>()(
   'NoteListFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.notes
+}
 
 export type RecordNote = {
   id: string

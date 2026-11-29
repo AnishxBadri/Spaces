@@ -11,7 +11,9 @@ import type { RowStats } from '#/lib/views/stat-fields'
 import { requireUser } from './shared'
 import { recordSpaces } from '#/lib/spaces/filed-in'
 import { input } from './input'
-import { serverQuery } from './query'
+import { serverQueryIn } from './query'
+
+const serverQuery = serverQueryIn('deals')
 
 const uuid = Schema.String.check(Schema.isUUID())
 

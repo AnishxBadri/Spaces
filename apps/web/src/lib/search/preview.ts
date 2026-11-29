@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, eq, sql } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { entity, objectDef } from '@spaces/db/schema'
@@ -48,7 +49,9 @@ export const PREVIEW_FIELDS = 6
 export class PreviewReadFailed extends Schema.TaggedError<PreviewReadFailed>()(
   'PreviewReadFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.search
+}
 
 const query = <T>(run: () => Promise<T>) =>
   Effect.tryPromise({

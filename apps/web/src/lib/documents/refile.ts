@@ -1,4 +1,6 @@
 import { Effect, Schema } from 'effect'
+import { documentsQueryFailed } from './query'
+import type { DocumentsQueryFailed } from './query'
 import { and, eq } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { document, entity, entitySpace, link } from '@spaces/db/schema'
@@ -32,7 +34,9 @@ import type { DocumentFilingTarget } from '#/lib/server/shared'
 export class DocumentNotFound extends Schema.TaggedError<DocumentNotFound>()(
   'DocumentNotFound',
   { id: Schema.String },
-) {}
+) {
+  override message = 'That document no longer exists'
+}
 
 /**
  * The target will not take this filing. Carries the sentence rather than a
@@ -42,17 +46,14 @@ export class DocumentNotFound extends Schema.TaggedError<DocumentNotFound>()(
 export class DocumentTargetRejected extends Schema.TaggedError<DocumentTargetRejected>()(
   'DocumentTargetRejected',
   { reason: Schema.String },
-) {}
-
-export class DocumentQueryFailed extends Schema.TaggedError<DocumentQueryFailed>()(
-  'DocumentQueryFailed',
-  { cause: Schema.Defect() },
-) {}
+) {
+  override message: string = this.reason
+}
 
 export type DocumentRefileFailure =
-  DocumentNotFound | DocumentTargetRejected | DocumentQueryFailed
+  DocumentNotFound | DocumentTargetRejected | DocumentsQueryFailed
 
-/** The sentence the client is shown; a `Schema.TaggedError` carries none. */
+/** The sentence the client is shown. */
 export function documentRefileMessage(failure: unknown): string {
   if (failure instanceof DocumentTargetRejected) return failure.reason
   if (failure instanceof DocumentNotFound)
@@ -63,7 +64,7 @@ export function documentRefileMessage(failure: unknown): string {
 const query = <T>(run: () => Promise<T>) =>
   Effect.tryPromise({
     try: run,
-    catch: (cause) => new DocumentQueryFailed({ cause }),
+    catch: (cause) => documentsQueryFailed(cause),
   })
 
 /**
@@ -73,7 +74,7 @@ const query = <T>(run: () => Promise<T>) =>
  */
 const readDocument = Effect.fn('refile.readDocument')(function* (
   documentId: string,
-): Effect.fn.Return<void, DocumentNotFound | DocumentQueryFailed> {
+): Effect.fn.Return<void, DocumentNotFound | DocumentsQueryFailed> {
   const rows = yield* query(() =>
     db
       .select({ id: document.entityId })
@@ -92,7 +93,7 @@ const readDocument = Effect.fn('refile.readDocument')(function* (
  */
 const readTarget = Effect.fn('refile.readTarget')(function* (
   target: DocumentFilingTarget,
-): Effect.fn.Return<void, DocumentTargetRejected | DocumentQueryFailed> {
+): Effect.fn.Return<void, DocumentTargetRejected | DocumentsQueryFailed> {
   const rows = yield* query(() =>
     db
       .select({
@@ -316,7 +317,7 @@ export const setDocumentKindProgram = Effect.fn('setDocumentKindProgram')(
     input: { documentId: string; kind: DocumentKind },
   ): Effect.fn.Return<
     { kind: DocumentKind; changed: boolean },
-    DocumentNotFound | DocumentQueryFailed
+    DocumentNotFound | DocumentsQueryFailed
   > {
     const { documentId, kind } = input
     const rows = yield* query(() =>
@@ -370,7 +371,7 @@ export const reExtractDocumentProgram = Effect.fn('reExtractDocumentProgram')(
     documentId: string,
   ): Effect.fn.Return<
     { queued: boolean },
-    DocumentNotFound | DocumentQueryFailed
+    DocumentNotFound | DocumentsQueryFailed
   > {
     yield* readDocument(documentId)
 

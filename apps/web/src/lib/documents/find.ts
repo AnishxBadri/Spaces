@@ -4,10 +4,12 @@ import { db } from '@spaces/db'
 import { document } from '@spaces/db/schema'
 import { detectFormat } from '@spaces/core/documents/extract'
 import { canReadDocumentSql } from '@spaces/core/writes/read/can-read-sql'
-import { serverQuery } from '#/lib/server/query'
+import { serverQueryIn } from '#/lib/server/query'
 import type { ServerQueryFailed } from '#/lib/server/query'
 import { findHits } from './find-text'
 import type { FindHits } from './find-text'
+
+const serverQuery = serverQueryIn('files')
 
 /**
  * The viewer's find: a query over one file's stored text, the hits grouped

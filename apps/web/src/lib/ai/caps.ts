@@ -1,4 +1,5 @@
 import { Clock, Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { eq, gte, sql } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { aiUsage, workspace } from '@spaces/db/schema'
@@ -34,12 +35,16 @@ export class CapExceeded extends Schema.TaggedError<CapExceeded>()(
     /** The next UTC midnight, ISO; null for the per-run cap, which never resets. */
     resetsAt: Schema.NullOr(Schema.String),
   },
-) {}
+) {
+  override message: string = capMessage(this)
+}
 
 export class CapReadFailed extends Schema.TaggedError<CapReadFailed>()(
   'CapReadFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.aiUsage
+}
 
 export class CapWriteFailed extends Schema.TaggedError<CapWriteFailed>()(
   'CapWriteFailed',

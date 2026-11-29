@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, desc, eq, or, sql } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { entity, jobRun, workerHeartbeat } from '@spaces/db/schema'
@@ -17,7 +18,9 @@ import type { JobStatusEvent } from '@spaces/core/queue/job-status'
 export class JobStatusFailed extends Schema.TaggedError<JobStatusFailed>()(
   'JobStatusFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.integrations
+}
 
 /** One queue's latest attempt on the record, as the stream's `init` carries it. */
 export type JobStatusRow = JobStatusEvent & {

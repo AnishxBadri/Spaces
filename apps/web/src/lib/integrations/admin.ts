@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, eq, isNull, notLike, sql } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { integration } from '@spaces/db/schema'
@@ -58,7 +59,9 @@ export class IntegrationRefused extends Schema.TaggedError<IntegrationRefused>()
 export class IntegrationWriteFailed extends Schema.TaggedError<IntegrationWriteFailed>()(
   'IntegrationWriteFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.saveIntegration
+}
 
 type Failure = IntegrationRefused | IntegrationWriteFailed
 

@@ -1,4 +1,5 @@
 import { Effect, Option, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, asc, eq, gt, isNotNull, sql } from 'drizzle-orm'
 import type { LanguageModel } from 'ai'
 import { db } from '@spaces/db'
@@ -43,7 +44,9 @@ const BUDGET_CHARS = 8_000
 export class SummarizeEmailQueryFailed extends Schema.TaggedError<SummarizeEmailQueryFailed>()(
   'SummarizeEmailQueryFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.emails
+}
 
 /** What stops a run: everything but a refused or unrouted lane. */
 export type SummarizeEmailFailure =

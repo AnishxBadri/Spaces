@@ -34,9 +34,10 @@ const underPrefix = (path: string) =>
  * webhook ingress verifies an HMAC over the exact raw body; a connect leg is
  * a browser redirect to and from the provider, with a cookie; the workspace
  * logo is image bytes an `<img>` loads; the held decisions arrive in one
- * `sendBeacon` as the page goes.
+ * `sendBeacon` as the page goes; any other `/api` path answers a 404.
  */
 const RAW = [
+  '/api/$',
   '/api/auth/$',
   '/api/blob/$key',
   '/api/connections/$provider/callback',

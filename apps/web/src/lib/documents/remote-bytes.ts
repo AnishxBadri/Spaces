@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, eq } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { document } from '@spaces/db/schema'
@@ -36,7 +37,9 @@ export type DocumentBytes =
 export class DocumentBytesFailed extends Schema.TaggedError<DocumentBytesFailed>()(
   'DocumentBytesFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.files
+}
 
 const io = <T>(run: () => Promise<T>) =>
   Effect.tryPromise({

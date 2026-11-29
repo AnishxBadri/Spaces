@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, asc, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { canRead } from '@spaces/core/read-policy'
@@ -42,7 +43,9 @@ import { sentBy, viewerSelf } from '#/lib/timeline/record'
 export class EmailThreadsFailed extends Schema.TaggedError<EmailThreadsFailed>()(
   'EmailThreadsFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.emails
+}
 
 /** A record a thread is filed on, other than a person. */
 export type ThreadRecord = { id: string; name: string; kind: string }

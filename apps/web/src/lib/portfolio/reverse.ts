@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import {
@@ -70,7 +71,9 @@ export class LedgerBatchEmpty extends Schema.TaggedError<LedgerBatchEmpty>()(
 export class LedgerQueryFailed extends Schema.TaggedError<LedgerQueryFailed>()(
   'LedgerQueryFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.savePortfolio
+}
 
 export type LedgerVoidFailure =
   | LedgerEventNotFound

@@ -3,7 +3,9 @@ import { eq } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { note } from '@spaces/db/schema'
 import { activity } from '@spaces/db/schema/activity'
-import { NoteNotFound, NoteQueryFailed } from '#/lib/notes/delete'
+import { NoteNotFound } from '#/lib/notes/delete'
+import { notesQueryFailed } from '#/lib/notes/query'
+import type { NotesQueryFailed } from '#/lib/notes/query'
 import { canRead } from '#/lib/server/shared'
 
 /**
@@ -20,7 +22,7 @@ export const NOTE_KINDS = ['note', 'memo'] as const
 
 export type NoteKind = (typeof NOTE_KINDS)[number]
 
-export type SetNoteKindFailure = NoteNotFound | NoteQueryFailed
+export type SetNoteKindFailure = NoteNotFound | NotesQueryFailed
 
 /**
  * The sentence the client is shown — `Effect.runPromise` rejects with the
@@ -51,7 +53,7 @@ export const setNoteKindProgram = Effect.fn('setNoteKindProgram')(function* (
         })
         .from(note)
         .where(eq(note.entityId, id)),
-    catch: (cause) => new NoteQueryFailed({ cause }),
+    catch: (cause) => notesQueryFailed(cause),
   })
   const row = rows.at(0)
   if (!row || !canRead({ id: userId }, row))
@@ -75,7 +77,7 @@ export const setNoteKindProgram = Effect.fn('setNoteKindProgram')(function* (
           meta: { from, to: kind },
         })
       }),
-    catch: (cause) => new NoteQueryFailed({ cause }),
+    catch: (cause) => notesQueryFailed(cause),
   })
   return { kind, changed: true }
 })

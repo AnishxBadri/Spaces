@@ -1,4 +1,5 @@
 import { Clock, Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import {
   and,
   asc,
@@ -52,7 +53,9 @@ class SpaceNotFound extends Schema.TaggedError<SpaceNotFound>()(
 class SpaceQueryFailed extends Schema.TaggedError<SpaceQueryFailed>()(
   'SpaceQueryFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.spaces
+}
 
 const query = <T>(run: () => Promise<T>) =>
   Effect.tryPromise({

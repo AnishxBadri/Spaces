@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, asc, eq } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { entity, integration } from '@spaces/db/schema'
@@ -42,7 +43,9 @@ export class PluginActionRefused extends Schema.TaggedError<PluginActionRefused>
 export class PluginActionFailed extends Schema.TaggedError<PluginActionFailed>()(
   'PluginActionFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.saveIntegration
+}
 
 const query = <T>(run: () => Promise<T>) =>
   Effect.tryPromise({

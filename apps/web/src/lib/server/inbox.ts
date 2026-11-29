@@ -6,8 +6,10 @@ import { duplicateCandidate } from '@spaces/db/schema'
 import { mergeEntities } from '@spaces/core/writes/entities/merge'
 import { requireUser } from './shared'
 import { input } from './input'
-import { serverQuery } from './query'
+import { serverQueryIn } from './query'
 import type { ServerQueryFailed } from './query'
+
+const serverQuery = serverQueryIn('inbox')
 
 /**
  * The review inbox: one queue over typed rows (`duplicate_candidate` pairs
@@ -132,11 +134,13 @@ const mergeDuplicateProgram = Effect.fn('mergeDuplicateProgram')(function* (
   winnerId: string,
   mergedBy: string,
 ): Effect.fn.Return<{ ok: boolean }, PairRefused | ServerQueryFailed> {
-  const cand = (yield* serverQuery(() =>
-    db
-      .select()
-      .from(duplicateCandidate)
-      .where(eq(duplicateCandidate.id, candidateId)),
+  const cand = (yield* serverQuery(
+    () =>
+      db
+        .select()
+        .from(duplicateCandidate)
+        .where(eq(duplicateCandidate.id, candidateId)),
+    'saveRecord',
   )).at(0)
   if (!cand || cand.status !== 'open')
     return yield* new PairRefused({ message: 'Candidate not open' })

@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import {
@@ -18,7 +19,9 @@ import { isDiscoveryKind } from '@spaces/core/writes/suggestions/propose'
 export class ReviewGroupsFailed extends Schema.TaggedError<ReviewGroupsFailed>()(
   'ReviewGroupsFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.inbox
+}
 
 const query = <T>(run: () => Promise<T>) =>
   Effect.tryPromise({

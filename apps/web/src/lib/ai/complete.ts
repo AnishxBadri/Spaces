@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { Output, generateText, jsonSchema } from 'ai'
 import type { LanguageModel, LanguageModelUsage } from 'ai'
 import { db } from '@spaces/db'
@@ -107,7 +108,9 @@ export class SensitiveRouteRefused extends Schema.TaggedError<SensitiveRouteRefu
       ]),
     ),
   },
-) {}
+) {
+  override message: string = completeMessage(this)
+}
 
 /** Where a refusal's sensitivity came from, as the tail of its sentence. */
 const viaClause = (via: SensitivityVia | undefined): string => {
@@ -133,12 +136,16 @@ const viaClause = (via: SensitivityVia | undefined): string => {
 export class ProviderCallFailed extends Schema.TaggedError<ProviderCallFailed>()(
   'ProviderCallFailed',
   { provider: Schema.String, cause: Schema.Defect() },
-) {}
+) {
+  override message: string = completeMessage(this)
+}
 
 export class UsageWriteFailed extends Schema.TaggedError<UsageWriteFailed>()(
   'UsageWriteFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.ai
+}
 
 export type CompleteFailure =
   | LaneNotRouted

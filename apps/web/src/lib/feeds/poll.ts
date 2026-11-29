@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { asc, eq, inArray, lt } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { feed, feedItem, pendingBlob } from '@spaces/db/schema'
@@ -28,7 +29,7 @@ const store = <T>(run: () => Promise<T>) =>
     catch: (cause) =>
       new FeedStoreFailed({
         cause,
-        message: cause instanceof Error ? cause.message : String(cause),
+        message: FAILURE_LINES.headlines,
       }),
   })
 
@@ -155,7 +156,8 @@ export const reclaimFeedBlobsProgram = Effect.fn('feeds.reclaimBlobs')(
       if (sha === null) continue
       const gone = yield* reclaimBlobIfOrphanedProgram(sha).pipe(
         Effect.mapError(
-          (cause) => new FeedStoreFailed({ cause, message: cause.message }),
+          (cause) =>
+            new FeedStoreFailed({ cause, message: FAILURE_LINES.headlines }),
         ),
       )
       if (gone) reclaimed += 1

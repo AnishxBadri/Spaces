@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, desc, eq, isNull, or } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { entity, entitySpace, note } from '@spaces/db/schema'
@@ -17,7 +18,9 @@ import type { NoteKind } from './ordering'
 export class FiledNotesFailed extends Schema.TaggedError<FiledNotesFailed>()(
   'FiledNotesFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.notes
+}
 
 export type FiledNote = {
   id: string

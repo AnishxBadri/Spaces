@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import type { LanguageModel } from 'ai'
 import { db } from '@spaces/db'
@@ -62,7 +63,9 @@ export class KeyTermsRefused extends Schema.TaggedError<KeyTermsRefused>()(
 export class KeyTermsQueryFailed extends Schema.TaggedError<KeyTermsQueryFailed>()(
   'KeyTermsQueryFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.terms
+}
 
 export type KeyTermsFailure =
   | KeyTermsRefused

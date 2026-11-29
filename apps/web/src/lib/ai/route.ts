@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, asc, eq, isNull, or, sql } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { aiRoute, credential, workspace } from '@spaces/db/schema'
@@ -37,12 +38,16 @@ const isLlmProvider = (value: string): value is LlmProvider =>
 export class LaneNotRouted extends Schema.TaggedError<LaneNotRouted>()(
   'LaneNotRouted',
   { lane: Schema.String, sensitivity: Schema.String },
-) {}
+) {
+  override message = `No model is routed for the ${this.lane} lane`
+}
 
 export class RouteReadFailed extends Schema.TaggedError<RouteReadFailed>()(
   'RouteReadFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.aiSettings
+}
 
 const read = <T>(f: () => Promise<T>) =>
   Effect.tryPromise({

@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { eq } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { pendingBlob } from '@spaces/db/schema'
@@ -35,13 +36,17 @@ export type WorkspaceExport =
 export class WorkspaceExportReadFailed extends Schema.TaggedError<WorkspaceExportReadFailed>()(
   'WorkspaceExportReadFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.export
+}
 
 /** Download pressed with no zip to hand: none finished, or its day is over. */
 export class WorkspaceExportGone extends Schema.TaggedError<WorkspaceExportGone>()(
   'WorkspaceExportGone',
   {},
-) {}
+) {
+  override message = 'This export has expired; export again'
+}
 
 /** The sentence a caller shows; a tagged error carries no `message`. */
 export function workspaceExportMessage(failure: unknown): string {

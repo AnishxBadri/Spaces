@@ -3,7 +3,9 @@ import { and, eq } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { entity, link, note } from '@spaces/db/schema'
 import { activity } from '@spaces/db/schema/activity'
-import { NoteNotFound, NoteQueryFailed } from '#/lib/notes/delete'
+import { NoteNotFound } from '#/lib/notes/delete'
+import { notesQueryFailed } from '#/lib/notes/query'
+import type { NotesQueryFailed } from '#/lib/notes/query'
 import { canRead } from '#/lib/server/shared'
 
 /**
@@ -35,10 +37,12 @@ export function isFilingTargetKind(kind: string): boolean {
 export class FilingTargetRejected extends Schema.TaggedError<FilingTargetRejected>()(
   'FilingTargetRejected',
   { reason: Schema.String },
-) {}
+) {
+  override message: string = this.reason
+}
 
 export type NoteFilingFailure =
-  NoteNotFound | NoteQueryFailed | FilingTargetRejected
+  NoteNotFound | NotesQueryFailed | FilingTargetRejected
 
 /**
  * Why a kind is refused, in the words that say what to do instead. The
@@ -50,7 +54,7 @@ const KIND_REFUSAL: Record<string, string> = {
   document: 'A document is filed under a record, not under a note.',
 }
 
-/** The sentence the client is shown; a `Schema.TaggedError` carries none. */
+/** The sentence the client is shown. */
 export function noteFilingMessage(failure: unknown): string {
   if (failure instanceof FilingTargetRejected) return failure.reason
   if (failure instanceof NoteNotFound) return 'Note not found'
@@ -60,7 +64,7 @@ export function noteFilingMessage(failure: unknown): string {
 const query = <T>(run: () => Promise<T>) =>
   Effect.tryPromise({
     try: run,
-    catch: (cause) => new NoteQueryFailed({ cause }),
+    catch: (cause) => notesQueryFailed(cause),
   })
 
 /**
@@ -71,7 +75,7 @@ const query = <T>(run: () => Promise<T>) =>
 const readNote = Effect.fn('filing.readNote')(function* (
   userId: string,
   id: string,
-): Effect.fn.Return<void, NoteNotFound | NoteQueryFailed> {
+): Effect.fn.Return<void, NoteNotFound | NotesQueryFailed> {
   const rows = yield* query(() =>
     db
       .select({ authorId: note.authorId, visibility: note.visibility })
@@ -92,7 +96,7 @@ const readNote = Effect.fn('filing.readNote')(function* (
 const readTarget = Effect.fn('filing.readTarget')(function* (
   noteId: string,
   targetId: string,
-): Effect.fn.Return<void, NoteQueryFailed | FilingTargetRejected> {
+): Effect.fn.Return<void, NotesQueryFailed | FilingTargetRejected> {
   if (targetId === noteId)
     return yield* new FilingTargetRejected({
       reason: 'A note cannot be filed under itself.',

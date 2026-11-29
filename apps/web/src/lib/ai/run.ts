@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, eq, sql } from 'drizzle-orm'
 import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 import { db } from '@spaces/db'
@@ -21,7 +22,9 @@ import type { AiLane } from './lanes'
 export class RunWriteFailed extends Schema.TaggedError<RunWriteFailed>()(
   'RunWriteFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.ai
+}
 
 export type OpenRun = {
   /** What the Usage page lists the run as: "Read deck", "Summarize". */

@@ -1,4 +1,5 @@
 import { Clock, Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import {
   and,
   asc,
@@ -48,7 +49,9 @@ export const LONE_CALLS_LISTED = 50
 export class UsageQueryFailed extends Schema.TaggedError<UsageQueryFailed>()(
   'UsageQueryFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.aiUsage
+}
 
 const query = <T>(run: () => Promise<T>) =>
   Effect.tryPromise({

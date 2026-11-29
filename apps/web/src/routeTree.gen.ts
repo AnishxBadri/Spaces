@@ -36,6 +36,7 @@ import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppSpacesRouteImport } from './routes/_app/spaces'
 import { Route as AppTasksRouteImport } from './routes/_app/tasks'
 import { Route as AppTodayRouteImport } from './routes/_app/today'
+import { Route as ApiSplatRouteImport } from './routes/api/$'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as ApiHeldDecisionsRouteImport } from './routes/api/held-decisions'
 import { Route as ApiMcpRouteImport } from './routes/api/mcp'
@@ -221,6 +222,11 @@ const AppTodayRoute = AppTodayRouteImport.update({
   id: '/today',
   path: '/today',
   getParentRoute: () => AppRoute,
+} as any)
+const ApiSplatRoute = ApiSplatRouteImport.update({
+  id: '/api/$',
+  path: '/api/$',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const ApiHealthRoute = ApiHealthRouteImport.update({
   id: '/api/health',
@@ -516,6 +522,7 @@ export interface FileRoutesByFullPath {
   '/spaces': typeof AppSpacesRoute
   '/tasks': typeof AppTasksRoute
   '/today': typeof AppTodayRoute
+  '/api/$': typeof ApiSplatRoute
   '/api/health': typeof ApiHealthRoute
   '/api/held-decisions': typeof ApiHeldDecisionsRoute
   '/api/mcp': typeof ApiMcpRoute
@@ -594,6 +601,7 @@ export interface FileRoutesByTo {
   '/spaces': typeof AppSpacesRoute
   '/tasks': typeof AppTasksRoute
   '/today': typeof AppTodayRoute
+  '/api/$': typeof ApiSplatRoute
   '/api/health': typeof ApiHealthRoute
   '/api/held-decisions': typeof ApiHeldDecisionsRoute
   '/api/mcp': typeof ApiMcpRoute
@@ -675,6 +683,7 @@ export interface FileRoutesById {
   '/_app/spaces': typeof AppSpacesRoute
   '/_app/tasks': typeof AppTasksRoute
   '/_app/today': typeof AppTodayRoute
+  '/api/$': typeof ApiSplatRoute
   '/api/health': typeof ApiHealthRoute
   '/api/held-decisions': typeof ApiHeldDecisionsRoute
   '/api/mcp': typeof ApiMcpRoute
@@ -756,6 +765,7 @@ export interface FileRouteTypes {
     | '/spaces'
     | '/tasks'
     | '/today'
+    | '/api/$'
     | '/api/health'
     | '/api/held-decisions'
     | '/api/mcp'
@@ -834,6 +844,7 @@ export interface FileRouteTypes {
     | '/spaces'
     | '/tasks'
     | '/today'
+    | '/api/$'
     | '/api/health'
     | '/api/held-decisions'
     | '/api/mcp'
@@ -914,6 +925,7 @@ export interface FileRouteTypes {
     | '/_app/spaces'
     | '/_app/tasks'
     | '/_app/today'
+    | '/api/$'
     | '/api/health'
     | '/api/held-decisions'
     | '/api/mcp'
@@ -974,6 +986,7 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   ResetRoute: typeof ResetRoute
   SetupRoute: typeof SetupRoute
+  ApiSplatRoute: typeof ApiSplatRoute
   ApiHealthRoute: typeof ApiHealthRoute
   ApiHeldDecisionsRoute: typeof ApiHeldDecisionsRoute
   ApiMcpRoute: typeof ApiMcpRoute
@@ -1177,6 +1190,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/today'
       preLoaderRoute: typeof AppTodayRouteImport
       parentRoute: typeof AppRoute
+    }
+    '/api/$': {
+      id: '/api/$'
+      path: '/api/$'
+      fullPath: '/api/$'
+      preLoaderRoute: typeof ApiSplatRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/api/health': {
       id: '/api/health'
@@ -1687,6 +1707,7 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   ResetRoute: ResetRoute,
   SetupRoute: SetupRoute,
+  ApiSplatRoute: ApiSplatRoute,
   ApiHealthRoute: ApiHealthRoute,
   ApiHeldDecisionsRoute: ApiHeldDecisionsRoute,
   ApiMcpRoute: ApiMcpRoute,
@@ -1704,10 +1725,11 @@ export const routeTree = rootRouteImport
   ._addFileTypes<FileRouteTypes>()
 
 import type { getRouter } from './router.tsx'
-import type { createStart } from '@tanstack/react-start'
+import type { startInstance } from './start.ts'
 declare module '@tanstack/react-start' {
   interface Register {
     ssr: true
     router: Awaited<ReturnType<typeof getRouter>>
+    config: Awaited<ReturnType<typeof startInstance.getOptions>>
   }
 }

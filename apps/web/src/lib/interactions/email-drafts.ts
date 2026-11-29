@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import {
   and,
   asc,
@@ -58,14 +59,18 @@ import { signatureProgram } from './email-signature'
 export class DraftFailed extends Schema.TaggedError<DraftFailed>()(
   'DraftFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.saveDraft
+}
 
 export class DraftNotFound extends Schema.TaggedError<DraftNotFound>()(
   'DraftNotFound',
   { id: Schema.String },
-) {}
+) {
+  override message = 'That draft is no longer there'
+}
 
-/** The sentence a client is shown; a `Schema.TaggedError` carries none. */
+/** The sentence a client is shown. */
 export function draftMessage(failure: unknown): string {
   if (failure instanceof DraftNotFound) return 'That draft is no longer there'
   return 'Could not save the draft'

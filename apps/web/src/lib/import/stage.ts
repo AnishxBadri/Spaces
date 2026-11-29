@@ -1,5 +1,6 @@
 import { Readable } from 'node:stream'
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, asc, count, desc, eq, isNotNull, like, ne, or } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import {
@@ -44,18 +45,24 @@ const INSERT_CHUNK = 1000
 export class ImportRefused extends Schema.TaggedError<ImportRefused>()(
   'ImportRefused',
   { reason: Schema.String },
-) {}
+) {
+  override message: string = this.reason
+}
 
 export class ImportNotFound extends Schema.TaggedError<ImportNotFound>()(
   'ImportNotFound',
   {},
-) {}
+) {
+  override message = 'This import no longer exists'
+}
 
 /** The read, the store or a query broke. */
 export class ImportFailed extends Schema.TaggedError<ImportFailed>()(
   'ImportFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.saveImport
+}
 
 export type ImportFailure = ImportRefused | ImportNotFound | ImportFailed
 

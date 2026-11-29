@@ -26,6 +26,7 @@ import type {
 } from '#/lib/meetings/list'
 import type { SetupAudience } from '#/lib/server-fns'
 import { cn } from '#/lib/utils'
+import { FAILURE_LINES } from '#/lib/failures'
 
 /** One row standing in for the list: nothing there, or what is missing. */
 const STATE_ROW =
@@ -104,7 +105,7 @@ export function MeetingsLedger({
         ) : state.kind === 'failed' ? (
           <ListErrorRow
             plural="Meetings"
-            line="The database did not answer."
+            line={FAILURE_LINES.meetings}
             onRetry={state.onRetry}
           />
         ) : state.rows.length === 0 && state.later.length === 0 ? (

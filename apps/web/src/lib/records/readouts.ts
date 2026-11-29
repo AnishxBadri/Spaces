@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, asc, desc, eq, gte, inArray, sql } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { entity, interactionStat, signal } from '@spaces/db/schema'
@@ -83,7 +84,9 @@ export type RecordReadouts = {
 export class RecordReadoutsFailed extends Schema.TaggedError<RecordReadoutsFailed>()(
   'RecordReadoutsFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.records
+}
 
 const MOVING_DAYS = 30
 const DAY_MS = 86_400_000

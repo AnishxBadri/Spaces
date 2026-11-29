@@ -1,10 +1,11 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 
 /**
  * A failed read in an inbox module. One class for the directory's
  * database reads, so a reader learns one name.
- * - `message` is the cause's own, so a caller that prints a rejected call's
- *   message reads what it read before the call was a program.
+ * - `message` is the area's line, the one the reader sees; the driver's text
+ *   stays on `cause`, for the server log.
  */
 export class InboxReadFailed extends Schema.TaggedError<InboxReadFailed>()(
   'InboxReadFailed',
@@ -12,10 +13,10 @@ export class InboxReadFailed extends Schema.TaggedError<InboxReadFailed>()(
 ) {}
 
 /** The failure for a thrown cause. */
-const inboxReadFailed = (cause: unknown) =>
+export const inboxReadFailed = (cause: unknown) =>
   new InboxReadFailed({
     cause,
-    message: cause instanceof Error ? cause.message : String(cause),
+    message: FAILURE_LINES.inbox,
   })
 
 /** A database call inside an inbox program. */

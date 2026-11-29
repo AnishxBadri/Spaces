@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { eq } from 'drizzle-orm'
 import type { EmbeddingModel } from 'ai'
 import { db } from '@spaces/db'
@@ -44,7 +45,9 @@ export type EmbedDocumentResult = {
 export class EmbedDocumentReadFailed extends Schema.TaggedError<EmbedDocumentReadFailed>()(
   'EmbedDocumentReadFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.ai
+}
 
 /** The chunks were written without vectors; this is why there are none. */
 export class EmbedDocumentFailed extends Schema.TaggedError<EmbedDocumentFailed>()(
@@ -56,7 +59,9 @@ export class EmbedDocumentFailed extends Schema.TaggedError<EmbedDocumentFailed>
     /** `embedMessage`'s sentence for it. */
     reason: Schema.String,
   },
-) {}
+) {
+  override message: string = this.reason
+}
 
 export type EmbedDocumentFailure =
   | EmbedDocumentReadFailed

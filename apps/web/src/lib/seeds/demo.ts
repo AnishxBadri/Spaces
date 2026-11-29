@@ -1,4 +1,5 @@
 import { Effect, Option, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { count, eq, inArray, sql } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import {
@@ -326,7 +327,9 @@ async function recordDemo(ids: Array<string>) {
 export class DemoQueryFailed extends Schema.TaggedError<DemoQueryFailed>()(
   'DemoQueryFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.saveWorkspace
+}
 
 const query = <T>(run: () => Promise<T>) =>
   Effect.tryPromise({

@@ -5,7 +5,9 @@ import { auth } from '../auth'
 import { db } from '@spaces/db'
 import { user } from '@spaces/db/schema/auth'
 import { requireAdmin, requireUser } from './shared'
-import { serverQuery } from './query'
+import { serverQueryIn } from './query'
+
+const serverQuery = serverQueryIn('settings')
 
 /** A workspace logo refused before it is stored, with the reason General shows. */
 class LogoRefused extends Schema.TaggedError<LogoRefused>()('LogoRefused', {

@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { askThread, askTurn, entity, space } from '@spaces/db/schema'
@@ -60,7 +61,9 @@ export type SaveWatchResult =
 export class SaveWatchFailed extends Schema.TaggedError<SaveWatchFailed>()(
   'SaveWatchFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.saveWatch
+}
 
 /** The sentence a failed save is shown as. */
 export function saveWatchMessage(failure: unknown): string {

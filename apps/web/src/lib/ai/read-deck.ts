@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
 import type { LanguageModel } from 'ai'
 import { db } from '@spaces/db'
@@ -120,7 +121,9 @@ export class ReadDeckRefused extends Schema.TaggedError<ReadDeckRefused>()(
 export class ReadDeckQueryFailed extends Schema.TaggedError<ReadDeckQueryFailed>()(
   'ReadDeckQueryFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.ai
+}
 
 export type ReadDeckFailure =
   | ReadDeckRefused

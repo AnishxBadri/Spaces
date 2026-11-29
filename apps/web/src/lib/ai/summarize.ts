@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, asc, eq, inArray } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import type { LanguageModel } from 'ai'
@@ -65,7 +66,9 @@ export class SummarizeRefused extends Schema.TaggedError<SummarizeRefused>()(
 export class SummarizeQueryFailed extends Schema.TaggedError<SummarizeQueryFailed>()(
   'SummarizeQueryFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.ai
+}
 
 export type SummarizeFailure =
   | SummarizeRefused

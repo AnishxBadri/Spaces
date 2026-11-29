@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { and, eq } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { attribute, entity, objectDef } from '@spaces/db/schema'
@@ -40,7 +41,9 @@ export class RelationTableRefused extends Schema.TaggedError<RelationTableRefuse
 export class RelationTableFailed extends Schema.TaggedError<RelationTableFailed>()(
   'RelationTableFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.records
+}
 
 const query = <T>(run: () => Promise<T>) =>
   Effect.tryPromise({

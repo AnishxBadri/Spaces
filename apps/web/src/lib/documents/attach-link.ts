@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { eq } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { entity } from '@spaces/db/schema'
@@ -40,14 +41,18 @@ export type AttachFromLinkOutcome =
 export class LinkNotAttachable extends Schema.TaggedError<LinkNotAttachable>()(
   'LinkNotAttachable',
   { reason: Schema.String },
-) {}
+) {
+  override message: string = this.reason
+}
 
 export class AttachLinkFailed extends Schema.TaggedError<AttachLinkFailed>()(
   'AttachLinkFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.saveFile
+}
 
-/** The sentence a caller shows; a `Schema.TaggedError` carries none. */
+/** The sentence a caller shows. */
 export function attachLinkMessage(failure: unknown): string {
   if (failure instanceof LinkNotAttachable) return failure.reason
   return 'Could not attach this link'

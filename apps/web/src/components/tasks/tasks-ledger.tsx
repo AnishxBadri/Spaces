@@ -31,6 +31,7 @@ import {
   TallTaskRow,
 } from './task-rows'
 import type { RowTask } from './task-rows'
+import { FAILURE_LINES } from '#/lib/failures'
 
 /**
  * The Tasks folder's body: the applied chips, then what holds still over
@@ -125,7 +126,7 @@ export function TasksLedger({
         ) : state.kind === 'failed' ? (
           <ListErrorRow
             plural="Tasks"
-            line="The database did not answer."
+            line={FAILURE_LINES.tasks}
             onRetry={state.onRetry}
           />
         ) : state.rows.length === 0 ? (

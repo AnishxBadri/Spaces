@@ -1,5 +1,6 @@
 import { createServerFn } from '@tanstack/react-start'
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { asc, eq, sql } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { attribute, entity, link, objectDef } from '@spaces/db/schema'
@@ -32,7 +33,9 @@ class ObjectNotFound extends Schema.TaggedError<ObjectNotFound>()(
 class ObjectQueryFailed extends Schema.TaggedError<ObjectQueryFailed>()(
   'ObjectQueryFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.records
+}
 
 const query = <T>(run: () => Promise<T>) =>
   Effect.tryPromise({

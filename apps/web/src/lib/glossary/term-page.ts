@@ -1,5 +1,6 @@
 import { excerpt } from '@spaces/core/context/excerpt'
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import { sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { db } from '@spaces/db'
@@ -37,7 +38,9 @@ import type { SearchParent } from '#/lib/search/query'
 export class TermPageFailed extends Schema.TaggedError<TermPageFailed>()(
   'TermPageFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.terms
+}
 
 /** How many mentions the page draws; the total is always reported. */
 export const MENTIONS_CAP = 50

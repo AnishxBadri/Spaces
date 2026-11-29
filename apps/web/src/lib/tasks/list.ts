@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { FAILURE_LINES } from '#/lib/failures'
 import {
   and,
   asc,
@@ -41,7 +42,9 @@ import type { TaskWriteUp } from './write-up'
 export class TaskQueryFailed extends Schema.TaggedError<TaskQueryFailed>()(
   'TaskQueryFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILURE_LINES.tasks
+}
 
 const query = <T>(run: () => Promise<T>) =>
   Effect.tryPromise({
