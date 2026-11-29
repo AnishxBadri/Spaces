@@ -1,5 +1,6 @@
 import { Effect, Schema } from 'effect'
 import { and, asc, eq, inArray } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
 import type { LanguageModel } from 'ai'
 import { db } from '@spaces/db'
 import { chunk, document, entity, note } from '@spaces/db/schema'
@@ -7,6 +8,7 @@ import type { NotePayload } from '@spaces/core/ai/note'
 import { QUEUES } from '@spaces/core/queue/names'
 import { assembleProgram } from '@spaces/core/writes/context/assemble'
 import { resolveRefsProgram } from '@spaces/core/writes/context/names'
+import { canReadNoteSql } from '@spaces/core/writes/read/search'
 import { SimilarLaneLive } from './similar'
 import { parseRef, ref } from '@spaces/core/context/ref'
 import type { ContextItem } from '@spaces/core/context/types'
@@ -177,14 +179,21 @@ export const documentItems = Effect.fn('summarize.documentItems')(function* (
 const where = (page: number | null, idx: number): string =>
   page === null ? `part ${String(idx + 1)}` : `p.${String(page)}`
 
+/** The cited entity, aliased `e` because `canReadNoteSql` reads `e`. */
+const readEntity = alias(entity, 'e')
+
 /**
  * The words each ref becomes in the body. A document chunk is its filename
  * and page ("DD pack.pdf, p.4") — the page, not the ref's chunk index,
  * because a person checks a citation against the PDF. Everything else is
  * `resolveRefsProgram`'s label; a missing target gets none, and is dropped.
  * The key-terms table's citation column reads the same words.
+ * - A ref whose named entity `reader` may not read (`canReadNoteSql`: a
+ *   private note, memo, email body or document) gets no label either, so a
+ *   cited id never turns into its title. Every other kind is workspace-wide.
  */
 export const citationLabels = Effect.fn('summarize.citationLabels')(function* (
+  reader: { id: string },
   refs: ReadonlyArray<string>,
 ): Effect.fn.Return<Map<string, string>, SummarizeQueryFailed> {
   const labels = new Map<string, string>()
@@ -236,6 +245,27 @@ export const citationLabels = Effect.fn('summarize.citationLabels')(function* (
     Effect.mapError((cause) => new SummarizeQueryFailed({ cause })),
   )
   for (const r of resolved) if (!r.missing) labels.set(r.ref, r.label)
+
+  // The entity each label names: the document, or where the resolver landed
+  // the ref (a merged loser's survivor, a mandate's note).
+  const named = new Map<string, string>()
+  for (const r of refs) {
+    const p = parseRef(r)
+    if (p?.kind === 'doc') named.set(r, p.entityId)
+  }
+  for (const r of resolved)
+    if (r.entityId !== null) named.set(r.ref, r.entityId)
+  const ids = [...new Set(named.values())]
+  if (ids.length === 0) return labels
+  const readable = new Set(
+    (yield* query(() =>
+      db
+        .select({ id: readEntity.id })
+        .from(readEntity)
+        .where(and(inArray(readEntity.id, ids), canReadNoteSql(reader.id))),
+    )).map((r) => r.id),
+  )
+  for (const [r, id] of named) if (!readable.has(id)) labels.delete(r)
   return labels
 })
 
@@ -433,7 +463,9 @@ const summarizeInRun = Effect.fn('summarize.inRun')(function* (
     })
   }
 
-  const labels = yield* citationLabels([...new Set(items.map((i) => i.ref))])
+  const labels = yield* citationLabels({ id: input.userId }, [
+    ...new Set(items.map((i) => i.ref)),
+  ])
   const { markdown, cited } = inlineCitations(text, labels)
   const payload: NotePayload = {
     title: `Summary: ${source.name}`.slice(0, 300),

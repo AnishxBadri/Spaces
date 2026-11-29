@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { db } from '@spaces/db'
 import {
   aiUsage,
+  askTurn,
   company,
   entity,
   entitySpace,
@@ -15,10 +16,16 @@ import {
   note,
   space,
 } from '@spaces/db/schema'
+import { user } from '@spaces/db/schema/auth'
 import { FIXTURE_ACTOR } from '../../../vitest.seed'
 import { setAiRouteProgram } from '#/lib/ai/route'
 import type { PrepEvent } from '#/lib/meetings/day'
-import { prepEvents, prepStream, savePrepNoteProgram } from './meeting-prep'
+import {
+  briefThreadProgram,
+  prepEvents,
+  prepStream,
+  savePrepNoteProgram,
+} from './meeting-prep'
 
 vi.mock('#/lib/queue', () => import('#/test/queue-stub'))
 
@@ -331,5 +338,43 @@ describe('Prep', () => {
       refs: [],
       markdown: 'A quiet brief.',
     })
+  })
+
+  it('gives a cited note the reader may not read no label in the brief’s Ask thread', async () => {
+    const partner = {
+      id: 'member-partner',
+      name: 'Priya',
+      email: 'priya@spaces.test',
+      emailVerified: true,
+    }
+    await db.insert(user).values(partner)
+    const acme = await aCompany('Acme')
+    const shared = await aSharedNoteOn(acme, 'Acme raised.')
+    const [hidden] = await db
+      .insert(entity)
+      .values({ kind: 'note', canonicalName: 'Partner only' })
+      .returning({ id: entity.id })
+    await db.insert(note).values({
+      entityId: hidden.id,
+      authorId: partner.id,
+      title: 'Partner only',
+      bodyMd: 'Not for the team.',
+      visibility: 'private',
+    })
+    const meeting = await aMeeting('Acme intro', [acme])
+    const body = `Acme raised [note:${shared}]. A guess [note:${hidden.id}].`
+
+    const { threadId } = await run(
+      briefThreadProgram(FIXTURE_ACTOR.id, meeting, body, null),
+    )
+
+    const [answer] = await db
+      .select({ refs: askTurn.refs, bodyMd: askTurn.bodyMd })
+      .from(askTurn)
+      .where(and(eq(askTurn.threadId, threadId), eq(askTurn.role, 'assistant')))
+    expect(answer.refs.map((r) => [r.ref, r.label])).toEqual([
+      [`note:${shared}`, 'Call notes'],
+    ])
+    expect(answer.bodyMd).toBe(body)
   })
 })

@@ -277,6 +277,7 @@ const INSTRUCTIONS = (
 
 /** The cited refs the turn may stand behind, with their labels frozen. */
 const freezeRefsProgram = Effect.fn('ask.freezeRefs')(function* (
+  reader: { id: string },
   text: string,
   touched: ReadonlySet<string>,
   seen: ReadonlySet<string>,
@@ -321,6 +322,7 @@ const freezeRefsProgram = Effect.fn('ask.freezeRefs')(function* (
         )
   const byId = new Map(rows.map((r) => [r.id, r]))
   const labels = yield* citationLabels(
+    reader,
     cited.filter((r) => !r.startsWith('record:')),
   ).pipe(Effect.orElseSucceed(() => new Map<string, string>()))
   const out: Array<AskRef> = []
@@ -658,6 +660,7 @@ export async function* askEvents(asked: AskInput): AsyncGenerator<AskEvent> {
               // card's own record is not its proof.
               const evidence = await Effect.runPromise(
                 freezeRefsProgram(
+                  { id: input.userId },
                   `[${answer.card.refs.join(', ')}]`,
                   touched,
                   seen,
@@ -889,7 +892,7 @@ export async function* askEvents(asked: AskInput): AsyncGenerator<AskEvent> {
       if (input.abortSignal?.aborted) break
       const answerText = text.trim()
       const refs = await Effect.runPromise(
-        freezeRefsProgram(answerText, touched, seen).pipe(
+        freezeRefsProgram({ id: input.userId }, answerText, touched, seen).pipe(
           Effect.orElseSucceed((): Array<AskRef> => []),
         ),
       )
@@ -954,9 +957,12 @@ export async function* askEvents(asked: AskInput): AsyncGenerator<AskEvent> {
         c.state === 'running' ? { ...c, state: 'failed' } : c,
       ),
       refs: await Effect.runPromise(
-        freezeRefsProgram(text.trim(), touched, seen).pipe(
-          Effect.orElseSucceed((): Array<AskRef> => []),
-        ),
+        freezeRefsProgram(
+          { id: input.userId },
+          text.trim(),
+          touched,
+          seen,
+        ).pipe(Effect.orElseSucceed((): Array<AskRef> => [])),
       ),
     }
     const row = await Effect.runPromise(

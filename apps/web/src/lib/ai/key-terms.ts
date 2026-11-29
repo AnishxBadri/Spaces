@@ -272,7 +272,7 @@ const keyTermsInRun = Effect.fn('keyTerms.inRun')(function* (
   const cited = terms
     .map((t) => ({ ...t, refs: t.refs.filter((r) => known.has(r)) }))
     .filter((t) => t.refs.length > 0)
-  const labels = yield* citationLabels([
+  const labels = yield* citationLabels({ id: input.userId }, [
     ...new Set(cited.flatMap((t) => t.refs)),
   ]).pipe(Effect.mapError((cause) => new KeyTermsQueryFailed({ cause })))
   const rows: Array<KeyTermRow & { refs: Array<string> }> = []

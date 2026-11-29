@@ -279,10 +279,11 @@ export const preparePrepProgram = Effect.fn('preparePrep')(function* (
 
 /**
  * The sources a brief cites, labelled and linked as Ask's are. `given` keeps
- * only what the model was handed; a ref with no label is dropped. The
- * meeting's own ref reads as its title.
+ * only what the model was handed; a ref with no label (gone, or not
+ * `reader`'s to read) is dropped. The meeting's own ref reads as its title.
  */
 export const briefRefsProgram = Effect.fn('briefRefs')(function* (
+  reader: { id: string },
   body: string,
   given: ReadonlySet<string> | null,
   self: { ref: string; title: string },
@@ -291,7 +292,7 @@ export const briefRefsProgram = Effect.fn('briefRefs')(function* (
     (r) => parseRef(r) !== null && (given === null || given.has(r)),
   )
   if (cited.length === 0) return []
-  const labels = yield* citationLabels(cited).pipe(
+  const labels = yield* citationLabels(reader, cited).pipe(
     Effect.orElseSucceed(() => new Map<string, string>()),
   )
   labels.set(self.ref, self.title)
@@ -391,9 +392,12 @@ export async function* prepEvents(input: PrepInput): AsyncGenerator<PrepEvent> {
   }
   const body = text.trim()
   const refs = await Effect.runPromise(
-    briefRefsProgram(body, new Set(items.map((i) => i.ref)), self).pipe(
-      Effect.orElseSucceed((): Array<AskRef> => []),
-    ),
+    briefRefsProgram(
+      { id: input.userId },
+      body,
+      new Set(items.map((i) => i.ref)),
+      self,
+    ).pipe(Effect.orElseSucceed((): Array<AskRef> => [])),
   )
   yield {
     type: 'done',
@@ -507,7 +511,7 @@ export const briefThreadProgram = Effect.fn('briefThread')(function* (
   PrepRefused | PrepQueryFailed
 > {
   const meeting = yield* meetingProgram(interactionId)
-  const refs = yield* briefRefsProgram(body, null, {
+  const refs = yield* briefRefsProgram({ id: userId }, body, null, {
     ref: ref.interaction(meeting.id),
     title: meeting.title,
   })
