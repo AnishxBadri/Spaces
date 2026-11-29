@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { useCallback } from 'react'
+import { useMemo } from 'react'
 import type { ReactElement, ReactNode } from 'react'
 import { toast } from 'sonner'
 import { isDerived } from '@spaces/core/attributes/relationship'
@@ -9,7 +9,7 @@ import { PickPopover } from '#/components/record/details-add'
 import { RailGroup, RailGroupRow } from '#/components/record/record-parts'
 import { recordPath } from '#/lib/record-path'
 import { pairSectionDefs } from '#/lib/records/rail-defs'
-import { searchEntities } from '#/lib/server-fns'
+import { pickSearch } from '#/lib/records/pick-search'
 
 /** A record on the far side of a relationship, as the resolver names it. */
 export type RelationRow = {
@@ -153,11 +153,14 @@ type PairDef = {
  *   write on its owner.
  */
 export function RelationSections({
+  recordId,
   defs,
   halves,
   skip = [],
   onAdd,
 }: {
+  /** The record the groups hang from, which their pickers never offer. */
+  recordId: string
   defs: ReadonlyArray<PairDef>
   halves: ReadonlyArray<RelationHalfRow>
   skip?: ReadonlyArray<string>
@@ -169,6 +172,7 @@ export function RelationSections({
       {shown.map((def) => (
         <PairSection
           key={def.slug}
+          recordId={recordId}
           def={def}
           rows={relationRows(halves, def.slug, isDerived(def))}
           onAdd={onAdd}
@@ -179,10 +183,12 @@ export function RelationSections({
 }
 
 function PairSection({
+  recordId,
   def,
   rows,
   onAdd,
 }: {
+  recordId: string
   def: PairDef
   rows: ReadonlyArray<RelationRow>
   onAdd: (slug: string, value: string | Array<string> | null) => Promise<void>
@@ -190,20 +196,18 @@ function PairSection({
   const multi = def.options.multi === true
   const targetObjectId = def.options.targetObjectId
   const targetKind = def.options.targetKind
-  const search = useCallback(
-    async (q: string) => {
-      const on = new Set(rows.map((r) => r.id))
-      const hits = await searchEntities({
-        data:
-          targetObjectId !== undefined
-            ? { q, objectId: targetObjectId }
-            : targetKind !== undefined
-              ? { q, kinds: [targetKind] }
-              : { q },
-      })
-      return hits.filter((h) => !on.has(h.id))
-    },
-    [rows, targetKind, targetObjectId],
+  const search = useMemo(
+    () =>
+      pickSearch(
+        recordId,
+        targetObjectId !== undefined
+          ? { objectId: targetObjectId }
+          : targetKind !== undefined
+            ? { kind: targetKind }
+            : null,
+        rows.map((r) => r.id),
+      ),
+    [recordId, rows, targetKind, targetObjectId],
   )
   return (
     <RelationSection
@@ -215,6 +219,7 @@ function PairSection({
               <PickPopover
                 trigger={trigger}
                 placeholder={`Add to ${def.name.toLowerCase()}…`}
+                eager
                 search={search}
                 onPick={(hit) =>
                   onAdd(

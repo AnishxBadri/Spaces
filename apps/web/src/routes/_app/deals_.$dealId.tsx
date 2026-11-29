@@ -1,4 +1,5 @@
 import { splitReadouts } from '#/lib/records/overview'
+import { pickSearch } from '#/lib/records/pick-search'
 import {
   createFileRoute,
   Link,
@@ -83,7 +84,6 @@ import {
   listRecordNotes,
   listRegistry,
   listSpaces,
-  searchEntities,
   updateRecord,
 } from '#/lib/server-fns'
 
@@ -208,16 +208,18 @@ function DealRecordPage() {
   const values = withDerived(deal.values, deal.relations)
   const rail = recordRailDefs('deal', registry)
   const longText = useLongTextPick(() => changeTab('overview'))
-  const searchPeople = useCallback(
-    async (q: string) => {
-      const rows = await searchEntities({ data: { q, kinds: ['person'] } })
-      return rows.filter((r) => !peopleIds.includes(r.id))
-    },
-    [peopleIds],
+  const searchPeople = useMemo(
+    () => pickSearch(deal.id, { kind: 'person' }, peopleIds),
+    [deal.id, peopleIds],
   )
-  const searchCompanies = useCallback(
-    (q: string) => searchEntities({ data: { q, kinds: ['company'] } }),
-    [],
+  const searchCompanies = useMemo(
+    () =>
+      pickSearch(
+        deal.id,
+        { kind: 'company' },
+        company.map((c) => c.id),
+      ),
+    [deal.id, company],
   )
 
   async function save(patch: Record<string, unknown>) {
@@ -441,6 +443,7 @@ function DealRecordPage() {
                       ? 'Add the company…'
                       : 'Change the company…'
                   }
+                  eager
                   search={searchCompanies}
                   onPick={(hit) => save({ company: hit.id })}
                 />
@@ -455,6 +458,7 @@ function DealRecordPage() {
                 <PickPopover
                   trigger={trigger}
                   placeholder="Add a person…"
+                  eager
                   search={searchPeople}
                   onPick={(hit) => save({ people: [...peopleIds, hit.id] })}
                 />
@@ -465,6 +469,7 @@ function DealRecordPage() {
             />
 
             <RelationSections
+              recordId={deal.id}
               defs={registry}
               halves={deal.relations}
               skip={OWN_SECTIONS.deal}

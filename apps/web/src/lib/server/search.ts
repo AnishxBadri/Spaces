@@ -2,6 +2,7 @@ import { createServerFn } from '@tanstack/react-start'
 import { Schema } from 'effect'
 import { int, uuidString } from '@spaces/core/attributes/registry'
 import { entitySearchInput } from '@spaces/core/search/entity-search-input'
+import { likelyRecordsInput } from '#/lib/records/likely-input'
 import { input } from './input'
 import { requireUser } from './shared'
 
@@ -22,6 +23,17 @@ export const searchEntities = createServerFn()
     const { entitySearchRows } =
       await import('@spaces/core/writes/read/entity-search')
     return entitySearchRows(u.id, data)
+  })
+
+/** What a rail picker lists before a word is typed; a typed term is `searchEntities`'. */
+export const likelyRecords = createServerFn()
+  .validator(input(likelyRecordsInput))
+  .handler(async ({ data }) => {
+    await requireUser()
+    const { likelyRecordsProgram } =
+      await import('#/lib/records/likely-records')
+    const { effectFn } = await import('./effect')
+    return effectFn(likelyRecordsProgram)(data)
   })
 
 /**

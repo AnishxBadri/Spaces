@@ -1,6 +1,7 @@
 import { splitReadouts } from '#/lib/records/overview'
+import { pickSearch } from '#/lib/records/pick-search'
 import { createFileRoute, redirect, useRouter } from '@tanstack/react-router'
-import { useCallback } from 'react'
+import { useMemo } from 'react'
 import { toast } from 'sonner'
 import { AttributeCreateDialog } from '#/components/attributes/attribute-create-dialog'
 import { RailField } from '#/components/attributes/rail-field'
@@ -74,7 +75,6 @@ import {
   listRecordNotes,
   listRegistry,
   listSpaces,
-  searchEntities,
   setPersonCompany,
   updateRecord,
 } from '#/lib/server-fns'
@@ -182,13 +182,14 @@ function CompanyRecordPage() {
     await updateRecord({ data: { id: company.id, patch: { [slug]: v } } })
     void router.invalidate()
   }
-  const searchPeople = useCallback(
-    async (q: string) => {
-      const on = new Set(team.map((p) => p.id))
-      const rows = await searchEntities({ data: { q, kinds: ['person'] } })
-      return rows.filter((r) => !on.has(r.id))
-    },
-    [team],
+  const searchPeople = useMemo(
+    () =>
+      pickSearch(
+        company.id,
+        { kind: 'person' },
+        team.map((p) => p.id),
+      ),
+    [company.id, team],
   )
 
   const composeHere = useComposeHere('interactions')
@@ -329,6 +330,7 @@ function CompanyRecordPage() {
                 <PickPopover
                   trigger={trigger}
                   placeholder="Add a person…"
+                  eager
                   search={searchPeople}
                   onPick={async (hit) => {
                     await setPersonCompany({
@@ -378,6 +380,7 @@ function CompanyRecordPage() {
             />
 
             <RelationSections
+              recordId={company.id}
               defs={registry}
               halves={company.relations}
               skip={OWN_SECTIONS.company}

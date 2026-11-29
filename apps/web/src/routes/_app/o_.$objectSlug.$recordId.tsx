@@ -315,6 +315,7 @@ function ObjectRecordPage() {
 
             {/* Each relationship, either half, through the resolver. */}
             <RelationSections
+              recordId={record.id}
               defs={registry}
               halves={record.relations}
               onAdd={saveValue}

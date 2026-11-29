@@ -26,7 +26,6 @@ import {
   interaction,
   interactionDocument,
   interactionEntity,
-  link,
   note,
   space,
 } from '@spaces/db/schema'
@@ -43,6 +42,7 @@ import {
 } from '@spaces/core/writes/read/can-read-sql'
 import type { Json } from '@spaces/core/json'
 import { resolveRefsProgram } from '@spaces/core/writes/context/names'
+import { interactionHolders } from '#/lib/interactions/holders'
 import type { ResolvedRef } from '@spaces/core/writes/context/names'
 
 /** How many interactions still ahead a record's timeline reads, the next ones. */
@@ -153,11 +153,6 @@ export const recordTimelineProgram = Effect.fn('recordTimelineProgram')(
 
     const facts = yield* macroFactsProgram(macros, capabilityOf)
 
-    // Whose interactions this timeline reads. A record reads its own; a deal
-    // also reads its company's and its contacts': a thread reaches a deal by
-    // derivation, never by an edge written at arrival, so a company carrying
-    // two deals shows every thread on both. The deal's own edges still count —
-    // the one explicit pin.
     const self = (yield* query(() =>
       db
         .select({ kind: entity.kind, values: entity.values })
@@ -165,22 +160,10 @@ export const recordTimelineProgram = Effect.fn('recordTimelineProgram')(
         .where(eq(entity.id, entityId)),
     )).at(0)
     const kind = self?.kind
-    const derived =
-      kind === 'deal'
-        ? (yield* query(() =>
-            db
-              .select({ id: link.toEntityId })
-              .from(link)
-              .where(
-                and(
-                  eq(link.fromEntityId, entityId),
-                  eq(link.relation, 'references'),
-                  inArray(link.attrSlug, ['company', 'people']),
-                ),
-              ),
-          )).map((r) => r.id)
-        : []
-    const readFrom = [...new Set([entityId, ...derived])]
+    // Whose interactions this timeline reads.
+    const readFrom = yield* interactionHolders(entityId).pipe(
+      Effect.mapError((cause) => new TimelineQueryFailed({ cause })),
+    )
 
     // Interactions this entity participated in, with co-attendees. What is
     // still ahead is read apart from what has happened, earliest first: a

@@ -1,4 +1,5 @@
 import { splitReadouts } from '#/lib/records/overview'
+import { pickSearch } from '#/lib/records/pick-search'
 import { readoutDay } from '#/lib/records/readout-format'
 import {
   createFileRoute,
@@ -6,7 +7,7 @@ import {
   redirect,
   useRouter,
 } from '@tanstack/react-router'
-import { useCallback, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { AttributeCreateDialog } from '#/components/attributes/attribute-create-dialog'
 import { RailField } from '#/components/attributes/rail-field'
@@ -82,7 +83,6 @@ import {
   listRecordNotes,
   listRegistry,
   listSpaces,
-  searchEntities,
   setPersonCompany,
   updateRecord,
 } from '#/lib/server-fns'
@@ -186,21 +186,23 @@ function PersonRecordPage() {
   const rail = recordRailDefs('person', registry)
   const longText = useLongTextPick(() => changeTab('overview'))
   const [renaming, setRenaming] = useState(false)
-  const searchCompanies = useCallback(
-    async (q: string) => {
-      const on = new Set(companies.map((c) => c.id))
-      const rows = await searchEntities({ data: { q, kinds: ['company'] } })
-      return rows.filter((r) => !on.has(r.id))
-    },
-    [companies],
+  const searchCompanies = useMemo(
+    () =>
+      pickSearch(
+        person.id,
+        { kind: 'company' },
+        companies.map((c) => c.id),
+      ),
+    [person.id, companies],
   )
-  const searchDeals = useCallback(
-    async (q: string) => {
-      const on = new Set(deals.map((d) => d.id))
-      const rows = await searchEntities({ data: { q, kinds: ['deal'] } })
-      return rows.filter((r) => !on.has(r.id))
-    },
-    [deals],
+  const searchDeals = useMemo(
+    () =>
+      pickSearch(
+        person.id,
+        { kind: 'deal' },
+        deals.map((d) => d.id),
+      ),
+    [person.id, deals],
   )
 
   /** Write one of this person's values; for a derived relationship half,
@@ -354,6 +356,7 @@ function PersonRecordPage() {
                 <PickPopover
                   trigger={trigger}
                   placeholder="Add a company…"
+                  eager
                   search={searchCompanies}
                   onPick={async (hit) => {
                     await setPersonCompany({
@@ -391,6 +394,7 @@ function PersonRecordPage() {
                 <PickPopover
                   trigger={trigger}
                   placeholder="Add to a deal…"
+                  eager
                   search={searchDeals}
                   onPick={(hit) =>
                     saveValue('deals', [...deals.map((d) => d.id), hit.id])
@@ -410,6 +414,7 @@ function PersonRecordPage() {
             />
 
             <RelationSections
+              recordId={person.id}
               defs={registry}
               halves={person.relations}
               skip={OWN_SECTIONS.person}
