@@ -299,20 +299,24 @@ export const listTasksProgram = Effect.fn('listTasksProgram')(function* (
 })
 
 /**
- * Open tasks with a due date, counted per day up to tomorrow: the overdue
- * ones and every day a reader's clock could call today.
+ * One member's open tasks with a due date, counted per day up to tomorrow:
+ * the overdue ones and every day a reader's clock could call today.
  */
-export const dueDaysProgram = Effect.fn('dueDaysProgram')(
-  function* (): Effect.fn.Return<Array<DueDay>, TaskQueryFailed> {
-    const rows = yield* query(() =>
-      db
-        .select({ day: task.dueDate, n: count() })
-        .from(task)
-        .where(
-          and(isNull(task.doneAt), lte(task.dueDate, sql`current_date + 1`)),
-        )
-        .groupBy(task.dueDate),
-    )
-    return rows.flatMap((r) => (r.day === null ? [] : [{ day: r.day, n: r.n }]))
-  },
-)
+export const dueDaysProgram = Effect.fn('dueDaysProgram')(function* (
+  assigneeId: string,
+): Effect.fn.Return<Array<DueDay>, TaskQueryFailed> {
+  const rows = yield* query(() =>
+    db
+      .select({ day: task.dueDate, n: count() })
+      .from(task)
+      .where(
+        and(
+          eq(task.assigneeId, assigneeId),
+          isNull(task.doneAt),
+          lte(task.dueDate, sql`current_date + 1`),
+        ),
+      )
+      .groupBy(task.dueDate),
+  )
+  return rows.flatMap((r) => (r.day === null ? [] : [{ day: r.day, n: r.n }]))
+})

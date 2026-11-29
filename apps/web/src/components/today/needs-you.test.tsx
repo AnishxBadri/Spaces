@@ -36,12 +36,13 @@ const task = (
     id: '00000000-0000-4000-8000-00000000000a',
     content: 'Chase the data room',
     dueDate: '2026-10-08',
-    assigneeId: 'u2',
-    entities: [],
+    assigneeId: 'u1',
+    assigneeName: 'Anish Badri',
+    entities: [
+      { id: 'e1', name: 'Flent', kind: 'company', objectSlug: 'company' },
+    ],
   },
-  record: 'Flent',
-  who: 'Anika Rao',
-  due: '−2d',
+  due: '2d late',
   late: true,
   ...over,
 })
@@ -120,7 +121,7 @@ async function render(
         onFilter={() => {}}
         readout={null}
         loading={loading}
-        onComplete={() => {}}
+        reload={() => Promise.resolve()}
         onOpen={() => {}}
         taskMenu={() => [
           { label: 'Due date…', icon: <Calendar />, onSelect: () => {} },
@@ -149,41 +150,38 @@ function rowOf(html: string, kind: string): string {
 }
 
 describe('the Needs-you lanes', () => {
-  it('draws a task: caps kind, checkbox, body and record, who, a bad figure, the ···', async () => {
+  it('draws a task as the small row: caps kind, the 14px box, the words, the late lane, the ···', async () => {
     const html = rowOf(await render([task()]), 'task')
-    expect(html).toMatch(/w-16[^"]*label-caps[^"]*text-graphite[^>]*>task</)
-    expect(html).toContain('aria-label="Complete task"')
+    expect(html).toContain('data-task-row="small"')
+    expect(html).toMatch(/label-caps[^"]*text-graphite[^>]*>task</)
+    expect(html).toContain('data-size="14"')
     expect(html).toMatch(/text-body text-foreground[^>]*>Chase the data room</)
-    expect(html).toMatch(/text-label[^>]*>Flent</)
-    expect(html).toMatch(/w-30[^>]*>Anika Rao</)
-    expect(html).toMatch(/w-12[^"]*text-destructive[^>]*>−2d</)
-    expect(html).toContain('href="/tasks?task=')
+    expect(html).toMatch(/text-destructive[^>]*>2d late</)
+    // The words open the window over Today, so nothing links away.
+    expect(html).not.toContain('href="/tasks')
+    // Every row is the reader's, and the place says what it is about.
+    expect(html).not.toContain('Anish Badri')
+    expect(html).not.toContain('Flent')
     // The row `···` is the task menu.
     expect(html).toContain('aria-label="More for Chase the data room"')
   })
 
-  it("draws no who lane on the reader's own task (H2)", async () => {
-    const html = rowOf(await render([task({ who: null })]), 'task')
-    expect(html).not.toContain('w-30')
-    expect(html).not.toContain('Anika Rao')
+  it('leaves the end lane empty for a task due today', async () => {
+    const html = rowOf(await render([task({ due: '', late: false })]), 'task')
+    expect(html).not.toContain('text-destructive')
+    expect(html).not.toMatch(/d late</)
   })
 
   it('gives the text the width of an empty action and who lane', async () => {
     // A task has no action, and the reader's own has no person; a mark
     // has neither. Neither row draws a blank 120px lane.
     for (const [row, kind] of [
-      [task({ who: null }), 'task'],
+      [task(), 'task'],
       [mark, 'mark'],
     ] as const) {
       const html = rowOf(await render([row]), kind)
       expect(html).not.toContain('w-30')
     }
-  })
-
-  it('lets the context shrink before the title', async () => {
-    const html = rowOf(await render([task()]), 'task')
-    expect(html).toMatch(/min-w-0 truncate text-body text-foreground/)
-    expect(html).toMatch(/shrink-\[999\][^>]*>Flent</)
   })
 
   it('draws a deal: its stage, days against the median, the owner, days in stage', async () => {
@@ -567,7 +565,8 @@ describe('the Needs-you fold', () => {
     id: `00000000-0000-4000-8000-0000000001${String(i).padStart(2, '0')}`,
     content: `Task ${i}`,
     dueDate: '2026-10-08',
-    assigneeId: 'u2',
+    assigneeId: 'u1',
+    assigneeName: 'Anish Badri',
     entities: [],
   })
 

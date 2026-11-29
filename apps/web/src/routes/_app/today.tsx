@@ -4,7 +4,6 @@ import {
   useRouter,
 } from '@tanstack/react-router'
 import { useState } from 'react'
-import { toast } from 'sonner'
 import { LogInteractionDialog } from '#/components/log-interaction-dialog'
 import { MeetingDialog } from '#/components/meeting-dialog'
 import { NoteModal } from '#/components/notes/note-window'
@@ -35,7 +34,6 @@ import {
   listRegistry,
   listStoppedPlugins,
   listTasks,
-  setTaskDone,
 } from '#/lib/server-fns'
 import {
   byUrgency,
@@ -117,7 +115,8 @@ async function loadToday() {
     stoppedPlugins,
     meetings,
   ] = await Promise.all([
-    listTasks(),
+    // The reader's own: another member's tasks are theirs to see on Tasks.
+    listTasks({ data: { whose: 'mine' } }),
     listHoldings(),
     dealFunnelStats(),
     getWorkspaceActivity(),
@@ -321,8 +320,6 @@ function TodayLedger({
       weight: t.dueDate ? daysBetween(t.dueDate, today) : 0,
       sensitive: t.entities.find((e) => e.sensitive)?.name ?? null,
       task: t,
-      record: t.entities.at(0)?.name ?? null,
-      who: t.assigneeId === me.id ? null : t.assigneeName,
       due: t.dueDate ? dueFigure(t.dueDate, today) : '',
       late: !!t.dueDate && t.dueDate < today,
     })),
@@ -417,15 +414,6 @@ function TodayLedger({
     readouts.find((r) => r.filter !== undefined && r.filter.id === pinned)
       ?.filter ?? null
 
-  async function complete(id: string) {
-    try {
-      await setTaskDone({ data: { id, done: true } })
-      void router.invalidate()
-    } catch {
-      toast.error('Could not update the task')
-    }
-  }
-
   const stripDay = (shown === null || shown === 'failed' ? [] : shown)
     .filter((m) => !m.cancelled)
     .map((m): DayStripMeeting => ({
@@ -505,7 +493,7 @@ function TodayLedger({
                   : { id: pinnedFilter.id, label: pinnedFilter.segment }
               }
               loading={attention.state === 'pending'}
-              onComplete={(id) => void complete(id)}
+              reload={() => router.invalidate()}
               onOpen={(row) => {
                 if (row.kind === 'meeting') openMeeting(row.id)
                 else if (row.kind === 'mark') setMarkFor(row.holdingId)

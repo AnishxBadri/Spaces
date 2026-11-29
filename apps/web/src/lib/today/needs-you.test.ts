@@ -187,9 +187,9 @@ describe('deal rules', () => {
 })
 
 describe('dueFigure', () => {
-  it('prints days late, or Today', () => {
-    expect(dueFigure('2026-10-13', '2026-10-15')).toBe('−2d')
-    expect(dueFigure('2026-10-15', '2026-10-15')).toBe('Today')
+  it('prints days late as the Tasks page does, and nothing on the day', () => {
+    expect(dueFigure('2026-10-13', '2026-10-15')).toBe('2d late')
+    expect(dueFigure('2026-10-15', '2026-10-15')).toBe('')
   })
 })
 

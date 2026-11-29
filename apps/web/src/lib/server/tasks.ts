@@ -86,12 +86,15 @@ export const listTasks = createServerFn()
     })
   })
 
-/** Open tasks per due day, overdue through tomorrow: the sidebar's `n due`. */
+/**
+ * The reader's open tasks per due day, overdue through tomorrow: the
+ * sidebar's `n due`. The session names the reader; the client never does.
+ */
 export const listDueTaskDays = createServerFn().handler(async () => {
-  await requireUser()
+  const u = await requireUser()
   const { dueDaysProgram } = await import('#/lib/tasks/list')
   const { effectFn } = await import('./effect')
-  return effectFn(dueDaysProgram)()
+  return effectFn(dueDaysProgram)(u.id)
 })
 
 /**

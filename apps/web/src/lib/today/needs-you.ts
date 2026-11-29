@@ -5,6 +5,7 @@
  */
 
 import { formatWeekday } from '@spaces/core/format'
+import { lateLabel } from '#/lib/tasks/bands'
 
 /** A task due today or earlier, a past meeting nobody wrote up, an import
  *  the reader staged and never committed, a deal idle past its stage
@@ -164,10 +165,12 @@ export function todayFoldStamp(iso: string): string {
   return formatWeekday(iso, iso)
 }
 
-/** A due day as the figure lane prints it: `−2d` once passed, else `Today`. */
+/**
+ * A due task's end lane: `6d late` once its day has passed, as on the Tasks
+ * page, and nothing on the day itself.
+ */
 export function dueFigure(due: string, today: string): string {
-  const n = daysBetween(today, due)
-  return n < 0 ? `−${String(-n)}d` : 'Today'
+  return lateLabel(due, today) ?? ''
 }
 
 /** The kinds in the order the head's filters and the fold name them. */

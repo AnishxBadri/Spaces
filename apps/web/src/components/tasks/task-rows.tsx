@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'
-import type { ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import { KindIcon } from '#/components/kind-icon'
 import { MoreMenu } from '#/components/ui/more-menu'
 import type { MoreMenuEntry } from '#/components/ui/more-menu'
@@ -201,6 +201,16 @@ export function TallTaskRow(props: RowProps) {
   )
 }
 
+/**
+ * A host ledger's hold on a small row: a lane drawn before the box, and the
+ * attributes its keyboard model puts on each of its rows (focus, keys, data).
+ */
+export type RowFrame = {
+  lead: ReactNode
+  li: Omit<ComponentProps<'li'>, 'children'> &
+    Partial<Record<`data-${string}`, string>>
+}
+
 /** Every other task: 40px, the 14px box, the words in sans, a lane of records, the end lane. */
 export function SmallTaskRow(
   props: RowProps & {
@@ -210,12 +220,15 @@ export function SmallTaskRow(
      * its records and absent with none, so the words keep the room.
      */
     records?: boolean | 'fit' | undefined
+    /** Set where the row sits in a ledger of other kinds: Today's Needs you. */
+    frame?: RowFrame | undefined
   },
 ) {
-  const { task, done = false, phase, menu, who, omit, end, wash } = props
+  const { task, done = false, phase, menu, who, omit, end, wash, frame } = props
   const box = useFocusBox(props.focused)
   return (
     <li
+      {...frame?.li}
       data-row
       data-task-row="small"
       data-task={task.id}
@@ -224,10 +237,12 @@ export function SmallTaskRow(
       className={cn(
         ROW,
         'h-ledger-row',
+        frame?.li.className,
         wash === true && 'row-wash',
         phase === 'leaving' && 'pointer-events-none opacity-0',
       )}
     >
+      {frame?.lead}
       <span className="flex w-5.5 shrink-0 justify-center pr-0.5">
         <TaskBox
           ref={box}

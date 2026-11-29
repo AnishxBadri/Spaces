@@ -155,7 +155,13 @@ function TaskForm({
             entityIds,
           },
         })
-        toast('Task created')
+        // A task dated ahead joins no list the reader is on, so the toast
+        // says where it went.
+        toast(
+          due !== null && due > today
+            ? `Task created · ${dueLabel(due, today)}`
+            : 'Task created',
+        )
         tasksChanged({ kind: 'created', id: created.id })
         if (createMore) {
           setContent('')

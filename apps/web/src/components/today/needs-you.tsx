@@ -1,15 +1,16 @@
 import { Link, useRouter } from '@tanstack/react-router'
 import { Locked } from '#/components/icons'
 import { Fragment, useRef, useState } from 'react'
-import type { KeyboardEvent, ReactElement, ReactNode } from 'react'
+import type { KeyboardEvent, ReactNode } from 'react'
 import { ReferenceBar } from '#/components/ledger-section'
 import { WriteUpButton } from '#/components/meetings/write-up-button'
+import { useFinishTask } from '#/components/tasks/finish-task'
 import type { MenuTask } from '#/components/tasks/task-menu'
-import { openNewTask, useTasksChanged } from '#/lib/tasks/window'
+import { LateLane, SmallTaskRow } from '#/components/tasks/task-rows'
+import type { RowTask } from '#/components/tasks/task-rows'
+import { openNewTask, openTask, useTasksChanged } from '#/lib/tasks/window'
 import { Twinkle } from '#/components/twinkle'
 import { Button } from '#/components/ui/button'
-import { Checkbox } from '#/components/ui/checkbox'
-import { MoreMenu } from '#/components/ui/more-menu'
 import type { MoreMenuEntry } from '#/components/ui/more-menu'
 import { Tabs } from '#/components/ui/tabs'
 import type { TabItem } from '#/components/ui/tabs'
@@ -50,12 +51,9 @@ type RowBase = {
 export type NeedsYouRow =
   | (RowBase & {
       kind: 'task'
-      task: MenuTask
-      /** The first linked record's name, for the context line. */
-      record: string | null
-      /** The assignee; null when it is the reader (H2). */
-      who: string | null
-      /** `−2d`, `Today`. */
+      /** One of the reader's own, so the row prints no name. */
+      task: RowTask
+      /** `6d late`; empty when it is due today. */
       due: string
       late: boolean
     })
@@ -115,6 +113,12 @@ export type NeedsYouRow =
       /** The day it was staged, or the time today; null until the clock is read. */
       figure: string | null
     })
+
+/** A task due, as against an action item a write-up proposed. */
+type DueTaskRow = Extract<NeedsYouRow, { task: RowTask }>
+
+const isDueTask = (r: NeedsYouRow): r is DueTaskRow =>
+  r.kind === 'task' && 'task' in r
 
 const SEGMENT_LABEL: Record<NeedsYouKind, string> = {
   task: 'Tasks',
@@ -204,29 +208,6 @@ function SensitiveMark({ name }: { name: string }) {
         </span>
       </TooltipTrigger>
       <TooltipContent>Sensitive · AI never reads {name}</TooltipContent>
-    </Tooltip>
-  )
-}
-
-/** A tooltip naming what a control does and the key that does it too. */
-function KeyTip({
-  label,
-  shortcut,
-  children,
-}: {
-  label: string
-  shortcut: string
-  children: ReactElement
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>{children}</TooltipTrigger>
-      <TooltipContent data-shortcut-tip>
-        <span className="flex items-center gap-2.5">
-          <span>{label}</span>
-          <kbd className="mono opacity-85">{shortcut}</kbd>
-        </span>
-      </TooltipContent>
     </Tooltip>
   )
 }
@@ -461,23 +442,19 @@ function GroupLanes({
   )
 }
 
-/** The lanes of one row after the kind lane. */
+/** The lanes of one row after the kind lane: every row but a task due. */
 function RowLanes({
   row,
-  onComplete,
   onOpen,
-  menu,
   dealScale,
   actions,
   expanded,
   onToggle,
 }: {
-  row: NeedsYouRow
+  row: Exclude<NeedsYouRow, DueTaskRow>
   /** The longest deal's days: the length that fills a reference bar. */
   dealScale: number
-  onComplete: (id: string) => void
   onOpen: (row: NeedsYouRow) => void
-  menu: (task: MenuTask) => Array<MoreMenuEntry>
   actions: ProposalActions
   /** A group row's children are showing. */
   expanded: boolean
@@ -489,55 +466,14 @@ function RowLanes({
     case 'task':
       // An action item is not a task until someone presses Add task, so
       // Review never lists it: its body opens the meeting it came from.
-      if ('proposal' in row)
-        return (
-          <LeafLanes
-            leaf={row.proposal}
-            figure={row.figure}
-            lock={lock}
-            actions={actions}
-            onBody={row.meetingId === null ? null : () => onOpen(row)}
-          />
-        )
       return (
-        <>
-          <span className={LANE.mark}>
-            <KeyTip label="Done" shortcut="X">
-              <Checkbox
-                checked={false}
-                onCheckedChange={() => onComplete(row.task.id)}
-                aria-label="Complete task"
-              />
-            </KeyTip>
-          </span>
-          <KeyTip label="Open" shortcut="↵">
-            <Link
-              to="/tasks"
-              search={{ task: row.task.id }}
-              className={rowTarget}
-            >
-              <Body primary={row.task.content} context={row.record} />
-            </Link>
-          </KeyTip>
-          {/* A task's mark slot holds its checkbox, so its lock trails. */}
-          {lock}
-          <Who name={row.who} />
-          <span
-            className={cn(
-              LANE.figure,
-              row.late ? 'text-destructive' : 'text-foreground',
-            )}
-          >
-            {row.due}
-          </span>
-          <span className={LANE.more}>
-            <MoreMenu
-              variant="row"
-              label={row.task.content}
-              items={menu(row.task)}
-            />
-          </span>
-        </>
+        <LeafLanes
+          leaf={row.proposal}
+          figure={row.figure}
+          lock={lock}
+          actions={actions}
+          onBody={row.meetingId === null ? null : () => onOpen(row)}
+        />
       )
     case 'deal':
       return (
@@ -671,6 +607,9 @@ const rowClass =
  * the task composer.
  * - The caller orders the rows (`byUrgency`) and owns the filter, so a
  *   readout on the page can set it.
+ * - A task due is the Tasks page's small row, the kind lane led in front
+ *   of its box: the box or `X` finishes it with `Undo`, its words or `↵`
+ *   open the task window over the page.
  * - A Review row is one proposal, decided in place by its hover verbs, or a
  *   group whose ▸ opens its children under it. An action item is a Tasks
  *   row decided the same way, after the tasks due.
@@ -683,7 +622,7 @@ export function NeedsYou({
   onFilter,
   readout,
   loading,
-  onComplete,
+  reload,
   onOpen,
   taskMenu,
   onCreated,
@@ -697,7 +636,8 @@ export function NeedsYou({
   readout: { id: ReadoutFilter; label: string } | null
   /** The attention read is still coming: its rows are not in yet. */
   loading: boolean
-  onComplete: (taskId: string) => void
+  /** Re-reads the rows once a task is finished, so it has left them. */
+  reload: () => Promise<unknown>
   /** Opens a meeting, a mark or an action item's meeting in place; links open the rest. */
   onOpen: (row: NeedsYouRow) => void
   taskMenu: (task: MenuTask) => Array<MoreMenuEntry>
@@ -707,6 +647,7 @@ export function NeedsYou({
   actions: ProposalActions
 }) {
   const router = useRouter()
+  const finisher = useFinishTask({ reload })
   useTasksChanged((change) => {
     if (change.kind === 'created') onCreated(change.id)
   })
@@ -768,15 +709,8 @@ export function NeedsYou({
       case 'task': {
         if (!('proposal' in row))
           return new Map([
-            [
-              'Enter',
-              () =>
-                void router.navigate({
-                  to: '/tasks',
-                  search: { task: row.task.id },
-                }),
-            ],
-            ['x', () => onComplete(row.task.id)],
+            ['Enter', () => openTask(row.task)],
+            ['x', () => finisher.finish(row.task)],
           ])
         const keys = leafKeys(row.proposal)
         keys.delete('Enter')
@@ -870,6 +804,43 @@ export function NeedsYou({
       >
         <ol ref={list}>
           {shown.map((r) => {
+            if (isDueTask(r))
+              return (
+                <SmallTaskRow
+                  key={r.key}
+                  frame={{
+                    // The small row's box lane is wider than the ledger's
+                    // mark lane, so its kind lane gives the difference back
+                    // and the task's words start where every body does.
+                    lead: <span className={cn(LANE.kind, 'w-13')}>task</span>,
+                    li: {
+                      'data-needs-row': 'task',
+                      tabIndex: -1,
+                      onKeyDown: (e) => onRowKey(e, rowKeys(r)),
+                      className: 'group focus-ring-inset',
+                    },
+                  }}
+                  task={r.task}
+                  phase={finisher.phaseOf(r.task.id)}
+                  onToggle={() => finisher.finish(r.task)}
+                  onOpen={() => openTask(r.task)}
+                  menu={taskMenu(r.task)}
+                  who={null}
+                  records={false}
+                  wash={washes(r.task.id)}
+                  end={
+                    <span className="flex items-center gap-2">
+                      {r.sensitive === null ? null : (
+                        <SensitiveMark name={r.sensitive} />
+                      )}
+                      <LateLane
+                        label={r.due === '' ? null : r.due}
+                        size="small"
+                      />
+                    </span>
+                  }
+                />
+              )
             const children =
               r.kind === 'review' &&
               r.proposal.kind === 'group' &&
@@ -885,22 +856,15 @@ export function NeedsYou({
                   onKeyDown={(e) => onRowKey(e, rowKeys(r))}
                   className={cn(
                     rowClass,
-                    (r.kind === 'review' ||
-                      (r.kind === 'task' && 'proposal' in r)) &&
+                    (r.kind === 'review' || r.kind === 'task') &&
                       'focus-within:bg-bone',
-                    r.kind === 'task' &&
-                      'task' in r &&
-                      washes(r.task.id) &&
-                      'row-wash',
                   )}
                 >
                   <span className={LANE.kind}>{r.kind}</span>
                   <RowLanes
                     row={r}
                     dealScale={dealScale}
-                    onComplete={onComplete}
                     onOpen={onOpen}
-                    menu={taskMenu}
                     actions={actions}
                     expanded={expanded.has(r.key)}
                     onToggle={() => toggle(r.key)}

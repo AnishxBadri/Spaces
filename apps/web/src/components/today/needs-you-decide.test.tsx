@@ -144,7 +144,7 @@ async function mount(actions: ProposalActions) {
         onFilter={() => {}}
         readout={null}
         loading={false}
-        onComplete={() => {}}
+        reload={() => Promise.resolve()}
         onOpen={() => {}}
         taskMenu={() => []}
         onCreated={() => {}}

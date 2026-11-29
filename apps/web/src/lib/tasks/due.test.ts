@@ -71,12 +71,50 @@ describe('dueDaysProgram', () => {
         row('dateless', null),
         row('closed', yesterday, true),
       ])
-    const days = await Effect.runPromise(dueDaysProgram())
+    const days = await Effect.runPromise(dueDaysProgram(actor.id))
     expect([...days].sort((a, b) => a.day.localeCompare(b.day))).toEqual([
       { day: yesterday, n: 2 },
       { day: today, n: 1 },
       { day: tomorrow, n: 1 },
     ])
     expect(dueCount(days, today)).toBe(3)
+  })
+
+  it('counts only the reader’s tasks, never another member’s', async () => {
+    const { randomUUID } = await import('node:crypto')
+    const { Effect } = await import('effect')
+    const { db } = await import('@spaces/db')
+    const { sql } = await import('drizzle-orm')
+    const { task } = await import('@spaces/db/schema/tasks')
+    const { user } = await import('@spaces/db/schema/auth')
+    const { dueDaysProgram } = await import('./list')
+    // Two members of their own: the file's other test dated the fixture's.
+    const member = async (name: string) => {
+      const id = randomUUID()
+      await db.insert(user).values({ id, name, email: `${id}@fund.example` })
+      return id
+    }
+    const anish = await member('Anish Badri')
+    const priya = await member('Priya Raman')
+    const today = (
+      await db.execute<{ d: string }>(sql`select current_date::text as d`)
+    ).rows[0].d
+    const row = (content: string, assigneeId: string) => ({
+      content,
+      dueDate: today,
+      assigneeId,
+      createdBy: anish,
+    })
+    await db
+      .insert(task)
+      .values([
+        row('mine', anish),
+        row('theirs', priya),
+        row('theirs too', priya),
+      ])
+    const mine = await Effect.runPromise(dueDaysProgram(anish))
+    const theirs = await Effect.runPromise(dueDaysProgram(priya))
+    expect(dueCount(mine, today)).toBe(1)
+    expect(dueCount(theirs, today)).toBe(2)
   })
 })

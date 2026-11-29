@@ -220,12 +220,10 @@ describe('Today', () => {
     expect(html).toContain('Loading what needs you')
   })
 
-  it("leaves the reader's own task with an empty who lane (H2)", async () => {
-    const html = await renderToday(
-      loadedWith({ tasks: [task(1, ME), task(2, 'u-anika')] }),
-    )
-    expect(html).toMatch(/w-30[^>]*>Anika Rao</)
-    expect(html).not.toMatch(/w-30[^>]*>Me</)
+  it('prints no name on a task, every one on Today being the reader’s', async () => {
+    const html = await renderToday(loadedWith({ tasks: [task(1, ME)] }))
+    expect(html).toContain('data-task-row="small"')
+    expect(html).not.toMatch(/>Me</)
   })
 
   it('heads the rail in graphite caps with Invested, Value, MOIC and the rates line', async () => {
