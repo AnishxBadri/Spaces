@@ -198,6 +198,22 @@ describe('the guards are unchanged', () => {
     expect(pageKey).not.toHaveBeenCalled()
   })
 
+  it('is off inside an open menu, whose bare keys are its own', () => {
+    mount(
+      <Shell>
+        <Page bind="l" />
+      </Shell>,
+    )
+    const menu = document.createElement('div')
+    menu.setAttribute('role', 'menu')
+    const item = document.createElement('div')
+    item.setAttribute('role', 'menuitem')
+    menu.append(item)
+    document.body.append(menu)
+    press('l', item)
+    expect(pageKey).not.toHaveBeenCalled()
+  })
+
   it('drops an unmounted binding and keeps the chords that remain', () => {
     mount(
       <Shell>

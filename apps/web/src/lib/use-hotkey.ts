@@ -4,8 +4,8 @@ import { useEffect, useRef } from 'react'
  * Shortcuts for the page — the key printed inside a control must be true,
  * so the control and the hook share one string. Three shapes:
  *
- *   'T'        a bare key: ignored while typing, inside a dialog, or with a
- *              modifier held
+ *   'T'        a bare key: ignored while typing, inside a dialog or an open
+ *              menu, or with a modifier held
  *   'g ,'      a chord: the first key arms it for 800ms, the second fires;
  *              same typing/dialog guards
  *   'mod+\\'   ⌘ on Mac, Ctrl elsewhere, plus a key: fires anywhere, even
@@ -15,14 +15,18 @@ export type Binding = [key: string, handler: () => void]
 
 export const CHORD_WINDOW_MS = 800
 
-/** Whether a key went to a field, an editor or a dialog rather than the page. */
+/**
+ * Whether a key went to a field, an editor, a dialog or an open menu rather
+ * than the page. A menu takes bare keys itself, as type-ahead or to start a
+ * value, so one typed there is never also the page's shortcut.
+ */
 export function isTyping(e: KeyboardEvent) {
   const t = e.target
   if (!(t instanceof HTMLElement)) return false
   return (
     t.isContentEditable ||
     ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) ||
-    t.closest('[role="dialog"]') !== null
+    t.closest('[role="dialog"], [role="menu"], [role="listbox"]') !== null
   )
 }
 
