@@ -46,6 +46,22 @@ Plus Email (project 35: the thread as message cards with the reply as its last c
 - `SPA-501` `files-phone` — the file window and the file's page at 390px: a head that clips, the rail over the body, a page that scrolls sideways. Project 40; `hitl` (where the rail goes on a phone). Parked: phones are not a focus now.
 - `SPA-508` — the Meetings page runs sideways on a phone: its bar's Filter and search overflow at 390px (Tasks shows only the tabs and `Mine · Everyone` under `md`). Project 40; `afk`. Parked: phones are not a focus now.
 - `SPA-513` — a record's folded head on a phone has no room for the record's name. Project 40; `hitl` (what the folded bar keeps on a phone). Parked: phones are not a focus now.
+- `SPA-519` — creating a person with a company picked skips the steps that follow a relationship write (the embed queue, the events). Project 40; `afk`.
+- `SPA-520` — the Drive and Box plugins declare a `folderId` setting that no page edits; the settings guard carries it as its one exception. Project 40; `hitl` (whether the setting stays, and on which page).
+- `SPA-521` — a custom object's status cannot be changed after the record is created, and its chip's tooltip names a key the record lacks. Project 40; `hitl` (where it is changed).
+- `SPA-522` — Ask's `record:` citations take the record's name without the reader check the other citations pass. Project 40; `afk`.
+- `SPA-523` — a note's preview shows a backslash for an escaped `*`, `_` or `[` and drops every underscore. Project 40; `afk`.
+- `SPA-524` — a company cannot be renamed from its head, as a space can. Project 40; `hitl` (whether it should be).
+- `SPA-525` — D114's numbers for the list head (32px actions, 22 on 28 title) differ from the code's (26px, 17 on 24). Project 40; `hitl` (which is right).
+- `SPA-526` — the file page's loading head is the record's 48px bar over a page with a 36px back bar, so it jumps. Project 40; `afk`.
+- `SPA-527` — the copy icon shows in a view filter's value box. Project 40; `afk`.
+- `SPA-528` — `Undo` on `Task done` fails silently once the task's row has left. Project 40; `afk`.
+- `SPA-529` — a list's error row still says the database did not answer, whatever failed. Project 40; `afk`.
+- `SPA-530` — a failed feed job's reason no longer carries the database's own words. Project 40; `afk`.
+- `SPA-531` — a server fn that words its own failure after running its program directly loses the cause before it is logged. Project 40; `afk`.
+- `SPA-532` — on a new database the worker logs a missing-queue error (`chunk.embed-backfill`) at its first start. Project 40; `afk`.
+- `SPA-533` — Ask's `show_companies` tool still has a schema written by hand beside its decoder. Project 40; `afk`.
+- `SPA-534` — core's number and id checks carry their own JSON Schema keywords, and the web app's wrappers go. Project 40; `afk`.
 - `SPA-188` `ship-10` — install, upgrade and rollback docs. Project 16, In Progress. `docs/install.md` and `docs/upgrade.md` exist; check what is left.
 - `SPA-190` `ship-12` — one-click templates for Coolify, Railway, Render and Unraid. Project 16, In Progress; each needs a human deploy.
 
