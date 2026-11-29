@@ -10,7 +10,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { ReactElement, ReactNode } from 'react'
 import { toast } from 'sonner'
 import { isDerived } from '@spaces/core/attributes/relationship'
@@ -28,20 +28,19 @@ import {
   useRelationEdit,
 } from '#/components/record/relation-section'
 import type { RelationHalfRow } from '#/components/record/relation-section'
-import {
-  DateCell,
-  RecordLinkCell,
-  registryColumnMeta,
-} from '#/components/table/cells'
+import { RecordLinkCell, registryColumnMeta } from '#/components/table/cells'
 import { RecordTable, SortMenu } from '#/components/table/record-table'
 import { ListErrorRow, ListLoadingRow } from '#/components/table/list-states'
 import { statColumns } from '#/components/table/stat-columns'
 import { Button } from '#/components/ui/button'
 import { MoreMenu } from '#/components/ui/more-menu'
 import { FilterPopover } from '#/components/views/view-bar'
-import { identityFirst } from '#/lib/attributes/identity-first'
 import { recordPath } from '#/lib/record-path'
 import { pickSearch } from '#/lib/records/pick-search'
+import {
+  relationTabColumns,
+  relationTabSort,
+} from '#/lib/records/relation-columns'
 import { relationTabId } from '#/lib/records/record-tabs'
 import {
   canUnlink,
@@ -49,7 +48,6 @@ import {
   relationTabs,
 } from '#/lib/records/relation-tabs'
 import type { RelationTabSource } from '#/lib/records/relation-tabs'
-import { tablePrefsOf } from '#/lib/table-prefs'
 import { RECORD_PAGE_SIZE } from '#/lib/views/page-size'
 import type { RowStats } from '#/lib/views/stat-fields'
 import { listRegistry, listRelationTable, updateRecord } from '#/lib/server-fns'
@@ -60,10 +58,10 @@ import { listRegistry, listRelationTable, updateRecord } from '#/lib/server-fns'
  * - A 44px toolbar: Filter and Sort on the left, local to the tab and kept
  *   in its state (no saved views, no address), and `+ Add <noun>` on the
  *   right through the picker that lists likely records before typing.
- * - The columns are the target list's own, as the reader left them on
- *   that list (its stored column state), less the relationship's other
- *   half, which would only name this record again. Cells edit as a list's
- *   do.
+ * - Four columns at most, whatever the target list shows or hides: the
+ *   name, the list's next two (less the relationship's other half), and
+ *   Last contact, which it opens sorted on, where the list has it. Cells
+ *   edit as a list's do.
  * - A row's `···`: Open in a new tab, Copy link and `Remove from <name>`,
  *   which unlinks the record and never deletes it, with Undo.
  * - The rows page as a list's do (`n of total · Load n more`).
@@ -125,27 +123,6 @@ type Row = {
   createdAt: string
 }
 
-/** The list a target object's table state is stored under, as its page keeps it. */
-function listPrefsKey(target: { kind: string; objectSlug: string }): string {
-  switch (target.kind) {
-    case 'person':
-      return 'dealos.people-table.v1'
-    case 'company':
-      return 'dealos.companies-table.v1'
-    case 'deal':
-      return 'dealos.deals-table.v1'
-    default:
-      return `dealos.o-${target.objectSlug}-table.v1`
-  }
-}
-
-/** A person's list opens on who was in touch last; any other on its own order. */
-function defaultSorting(def: RelationTabDef): SortingState {
-  return def.options.targetKind === 'person'
-    ? [{ id: 'stat:last_contact', desc: true }]
-    : []
-}
-
 const col = createColumnHelper<Row>()
 
 function RelationTable({
@@ -166,8 +143,10 @@ function RelationTable({
     slug: def.slug,
     name: def.name,
   })
+  // A core object is named by its kind and a custom one by its id, so the
+  // kind is known before the first page lands.
   const [sorting, setSorting] = useState<SortingState>(() =>
-    defaultSorting(def),
+    relationTabSort(def.options.targetKind ?? 'custom'),
   )
   const [conditions, setConditions] = useState<Array<Condition>>([])
   const [filterOpen, setFilterOpen] = useState(false)
@@ -224,22 +203,7 @@ function RelationTable({
   const tableTarget = pages?.at(0)?.target ?? null
   const total = pages?.at(-1)?.total ?? 0
 
-  // The target list's column state, read once mounted so the server's
-  // render and the first client render agree.
-  const [visibility, setVisibility] = useState<Record<string, boolean>>({})
-  const prefsKey = tableTarget === null ? null : listPrefsKey(tableTarget)
-  useEffect(() => {
-    if (prefsKey === null) return
-    try {
-      setVisibility(
-        tablePrefsOf(localStorage.getItem(prefsKey)).columnVisibility,
-      )
-    } catch {
-      // A storage the browser refuses to read: every column shows.
-    }
-  }, [prefsKey])
-  const pairColumn =
-    def.pair?.slug === undefined ? null : `attr:${def.pair.slug}`
+  const pairSlug = def.pair?.slug ?? null
 
   async function saveCell(entityId: string, slug: string, value: unknown) {
     try {
@@ -252,6 +216,7 @@ function RelationTable({
 
   const columns = useMemo(() => {
     const kind = tableTarget?.kind ?? def.options.targetKind ?? 'custom'
+    const shown = relationTabColumns(kind, registry, pairSlug)
     const defs: Array<ColumnDef<Row, unknown>> = [
       col.accessor('name', {
         id: 'name',
@@ -288,45 +253,37 @@ function RelationTable({
           )
         },
       }),
-      ...identityFirst(registry)
-        .filter((d) => `attr:${d.slug}` !== pairColumn)
-        .map((d) =>
-          col.accessor((r): unknown => r.values[d.slug] ?? null, {
-            id: `attr:${d.slug}`,
-            header: d.name,
-            size: d.type === 'text' ? 180 : 140,
-            meta: registryColumnMeta(d),
-            cell: (info) => (
-              <ValueEditor
-                def={d}
-                value={info.getValue()}
-                variant="cell"
-                refNames={refNames}
-                onSave={(v) => saveCell(info.row.original.id, d.slug, v)}
-              />
-            ),
-          }),
-        ),
-      ...statColumns<Row>(),
-      col.accessor('createdAt', {
-        id: 'createdAt',
-        header: 'Added',
-        size: 110,
-        meta: { numeric: true },
-        cell: (info) => <DateCell value={info.getValue()} />,
-      }),
+      ...shown.attributes.map((d) =>
+        col.accessor((r): unknown => r.values[d.slug] ?? null, {
+          id: `attr:${d.slug}`,
+          header: d.name,
+          size: d.type === 'text' ? 180 : 140,
+          meta: registryColumnMeta(d),
+          cell: (info) => (
+            <ValueEditor
+              def={d}
+              value={info.getValue()}
+              variant="cell"
+              refNames={refNames}
+              onSave={(v) => saveCell(info.row.original.id, d.slug, v)}
+            />
+          ),
+        }),
+      ),
+      ...(shown.lastContact
+        ? statColumns<Row>().filter((c) => c.id === 'stat:last_contact')
+        : []),
     ]
     return defs
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [registry, refNames, tableTarget, pairColumn])
+  }, [registry, refNames, tableTarget, pairSlug])
 
   // Sorted and filtered on the server, as a list is: the table holds pages.
   const table = useReactTable({
     data: rows,
     columns,
-    state: { sorting, columnVisibility: visibility },
+    state: { sorting },
     onSortingChange: setSorting,
-    onColumnVisibilityChange: setVisibility,
     manualSorting: true,
     manualFiltering: true,
     getCoreRowModel: getCoreRowModel(),
@@ -405,6 +362,7 @@ function RelationTable({
       </div>
       <RecordTable
         frameless
+        moreColumns={false}
         table={table}
         label={def.name}
         stickyColumnId="name"

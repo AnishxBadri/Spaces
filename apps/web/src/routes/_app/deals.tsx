@@ -10,6 +10,7 @@ import type { ColumnDef, VisibilityState } from '@tanstack/react-table'
 import { Partnership } from '#/components/icons'
 import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { toast } from 'sonner'
+import { DEAL_LEAD_COLUMNS } from '#/lib/records/relation-columns'
 import { listSearch } from '#/lib/route-search'
 import { ViewBar } from '#/components/views/view-bar'
 import { useViewState } from '#/components/views/use-view-state'
@@ -121,9 +122,6 @@ const col = createColumnHelper<DealRow>()
 const PREFS_KEY = 'dealos.deals-table.v1'
 // FROZEN: renaming resets the saved Table | Board choice with no recovery path.
 const SHAPE_KEY = 'dealos.deals-view'
-
-/** The attributes the list opens on, in this order, after Deal. */
-const LEAD_COLUMNS = ['stage', 'value', 'owner', 'source', 'close_date']
 
 /**
  * Hidden until someone asks for them in Columns: the system attributes the
@@ -338,10 +336,11 @@ function DealsPage() {
           ),
         },
       )
-    const lead = LEAD_COLUMNS.flatMap((slug) =>
+    // The attributes the list opens on, in this order, after Deal.
+    const lead = DEAL_LEAD_COLUMNS.flatMap((slug) =>
       registry.filter((d) => d.slug === slug),
     )
-    const rest = registry.filter((d) => !LEAD_COLUMNS.includes(d.slug))
+    const rest = registry.filter((d) => !DEAL_LEAD_COLUMNS.includes(d.slug))
     const defs: Array<ColumnDef<DealRow, unknown>> = [
       col.accessor('name', {
         id: 'name',

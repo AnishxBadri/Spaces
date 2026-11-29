@@ -144,6 +144,7 @@ export function RecordTable<T>({
   joined = false,
   folder = false,
   frameless = false,
+  moreColumns = true,
 }: {
   table: Table<T>
   /** Column pinned to the left edge while the rest scrolls under it. */
@@ -211,6 +212,11 @@ export function RecordTable<T>({
    * whose tab holds it under its own toolbar.
    */
   frameless?: boolean | undefined
+  /**
+   * The foot's `n more columns →`. Off where the columns are few and set
+   * by the surface, not the reader: a relationship tab.
+   */
+  moreColumns?: boolean | undefined
 }) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const rows = table.getRowModel().rows
@@ -476,7 +482,7 @@ export function RecordTable<T>({
           : {})}
         {...(page === undefined ? {} : { page })}
         end={
-          more === null ? null : (
+          more === null || !moreColumns ? null : (
             <button
               type="button"
               data-more-columns
