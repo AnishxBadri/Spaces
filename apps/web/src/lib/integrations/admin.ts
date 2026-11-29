@@ -127,16 +127,27 @@ export type SettingsSaved =
   | { readonly ok: true }
   | { readonly ok: false; readonly errors: { readonly [key: string]: string } }
 
+/** A save of some of a plugin's settings, from a page that draws only those. */
+export type PartialSettings = {
+  /** The keys checked and written; every other stored key is kept as it is. */
+  readonly only: ReadonlyArray<string>
+  /** Host-owned keys written beside them, unchecked: a secret's save day. */
+  readonly stamps?: { readonly [key: string]: string }
+}
+
 /**
  * Check the form against the stored manifest's settings and write
  * `integration.config`. A field that fails comes back by key and nothing is
  * written, so a bad value never reaches the worker to degrade the plugin.
+ * With `partial`, only the named fields are checked, each against its own
+ * schema, so a required setting another page owns cannot refuse the save.
  */
 export const saveIntegrationSettingsProgram = Effect.fn(
   'saveIntegrationSettingsProgram',
 )(function* (
   id: string,
   input: FormValues,
+  partial: PartialSettings | null = null,
 ): Effect.fn.Return<SettingsSaved, Failure> {
   const row = yield* rowOf(id)
   const manifest = manifestOf(row.manifest)
@@ -146,12 +157,28 @@ export const saveIntegrationSettingsProgram = Effect.fn(
     })
   const form = settingsFormOf(manifest.settings)
   if (!form.ok) return yield* new IntegrationRefused({ message: form.reason })
-  const checked = checkSettings(form.fields, input)
+  const fields =
+    partial === null
+      ? form.fields
+      : form.fields.filter((f) => partial.only.includes(f.key))
+  const undeclared = (partial?.only ?? []).filter(
+    (key) => !fields.some((f) => f.key === key),
+  )
+  if (undeclared.length > 0)
+    return yield* new IntegrationRefused({
+      message: `${row.capabilityId} declares no setting ${undeclared.join(', ')}`,
+    })
+  const checked = checkSettings(fields, input)
   if (!checked.ok) return { ok: false, errors: checked.errors }
   yield* write(() =>
     db
       .update(integration)
-      .set({ config: mergeConfig(row.config, checked.values) })
+      .set({
+        config: {
+          ...mergeConfig(row.config, checked.values),
+          ...partial?.stamps,
+        },
+      })
       .where(eq(integration.id, row.id)),
   )
   yield* notifyChanged(row.capabilityId)

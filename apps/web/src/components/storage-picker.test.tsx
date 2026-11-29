@@ -232,13 +232,13 @@ describe('attachFromDriveItem', () => {
       }),
     ).toBeNull()
     expect(item(null)).toBeNull()
-    for (const settingsHref of ['/settings/plugins/row', null] as const)
+    for (const fix of [{ provider: 'google', tab: 'setup' }, null] as const)
       expect(
         item({
           _tag: 'unconfigured',
-          reason: 'needs Picker API key and Picker app id',
+          reason: 'Set up the Drive picker in Settings → Connections → Google',
           integrationId: 'row',
-          settingsHref,
+          fix,
         }),
       ).toBeNull()
   })

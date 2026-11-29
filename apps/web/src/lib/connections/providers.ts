@@ -18,14 +18,27 @@ import {
   requireUser,
 } from '#/lib/server/shared'
 import { redactProviderApp } from '#/lib/settings-redact'
+import { jsonString } from '@spaces/core/json'
+import type { IntegrationConfig } from '@spaces/db/schema'
+import {
+  IntegrationRefused,
+  run,
+  saveIntegrationSettingsProgram,
+} from '#/lib/integrations/admin'
+import type { SettingsSaved } from '#/lib/integrations/admin'
+import type { FormValues } from '#/lib/integrations/settings-form'
 import { BUNDLED_PLUGINS, productOf, productsOf } from './products'
 import { getProviderAppsProgram, providerAppProgram } from './provider-apps'
+import { setAtKey, setupStepsOf } from './setup-settings'
+import type { SetupSettingsStep } from './setup-settings'
 import type {
   ConnectionsListRow,
   ProviderChoiceInput,
   ProviderChoices,
   ProviderMember,
   ProviderPageView,
+  ProviderSetupSettingsInput,
+  ProviderSetupStepView,
   ProviderUse,
 } from './input'
 
@@ -66,6 +79,60 @@ export const bundledUseRows = () =>
         inArray(integration.capabilityId, [...BUNDLED_PLUGINS]),
       ),
     )
+
+/** The live row of each bundled plugin a Set up step edits, with its config. */
+const setupRows = (provider: ProviderId) => {
+  const plugins = setupStepsOf(provider).flatMap(
+    (step) => productOf(provider, step.product)?.plugin ?? [],
+  )
+  return plugins.length === 0
+    ? Effect.succeed([])
+    : query('Could not read the plugin settings', () =>
+        db
+          .select({
+            id: integration.id,
+            capabilityId: integration.capabilityId,
+            config: integration.config,
+          })
+          .from(integration)
+          .where(
+            and(
+              isNull(integration.removedAt),
+              inArray(integration.capabilityId, plugins),
+            ),
+          ),
+      )
+}
+
+/** A step's rows as its row stores them; a secret says only that it is set, and when. */
+const setupStepView = (
+  provider: ProviderId,
+  step: SetupSettingsStep,
+  rows: ReadonlyArray<{
+    id: string
+    capabilityId: string
+    config: IntegrationConfig
+  }>,
+): ProviderSetupStepView => {
+  const plugin = productOf(provider, step.product)?.plugin
+  const row = rows.find((r) => r.capabilityId === plugin)
+  return {
+    product: step.product,
+    integrationId: row?.id ?? null,
+    values: step.rows.map(({ key, kind }) => {
+      const stored = jsonString(row?.config[key])
+      const set = stored !== null && stored !== ''
+      return kind === 'secret'
+        ? {
+            key,
+            value: null,
+            set,
+            setAt: set ? jsonString(row?.config[setAtKey(key)]) : null,
+          }
+        : { key, value: set ? stored : null, set, setAt: null }
+    }),
+  }
+}
 
 const choicesOf = (
   settings: (typeof workspace.$inferSelect)['settings'] | undefined,
@@ -245,9 +312,14 @@ export const providerPageProgram = Effect.fn('providerPage')(function* (
     })
   }
 
+  const stored = yield* setupRows(provider)
+
   const view: ProviderPageView = {
     app,
     choices: provider === 'google' ? yield* readChoices : null,
+    setup: setupStepsOf(provider).map((step) =>
+      setupStepView(provider, step, stored),
+    ),
     uses,
     connected,
     members,
@@ -278,6 +350,51 @@ export const setProviderChoiceProgram = Effect.fn('setProviderChoice')(
   },
 )
 
+/**
+ * Saves a Set up step's settings onto its bundled plugin's row, through the
+ * plugin settings write: each value checked by the manifest's own schema for
+ * that key alone. An empty secret keeps the stored one; a saved secret is
+ * stamped with its day beside it.
+ */
+export const setProviderSetupSettingsProgram = Effect.fn(
+  'setProviderSetupSettings',
+)(function* (input: ProviderSetupSettingsInput) {
+  const step = setupStepsOf(input.provider).find(
+    (s) => s.product === input.product,
+  )
+  const entry = productOf(input.provider, input.product)
+  if (step === undefined || entry === null)
+    return yield* new IntegrationRefused({
+      message: 'That provider has no such step',
+    })
+  const row = (yield* setupRows(input.provider).pipe(
+    Effect.mapError((e) => new IntegrationRefused({ message: e.message })),
+  )).find((r) => r.capabilityId === entry.plugin)
+  if (row === undefined)
+    return yield* new IntegrationRefused({
+      message: `${entry.label} is not in this image`,
+    })
+  const values: FormValues = {}
+  for (const { key, kind } of step.rows) {
+    if (!Object.hasOwn(input.values, key)) continue
+    const value = input.values[key]
+    if (kind === 'secret' && value === '') continue
+    values[key] = value
+  }
+  const now = new Date(yield* Clock.currentTimeMillis).toISOString()
+  const stamps = Object.fromEntries(
+    step.rows
+      .filter((r) => r.kind === 'secret' && Object.hasOwn(values, r.key))
+      .map((r) => [setAtKey(r.key), now]),
+  )
+  const saved: SettingsSaved = yield* saveIntegrationSettingsProgram(
+    row.id,
+    values,
+    { only: Object.keys(values), stamps },
+  )
+  return saved
+})
+
 // The server fns' bodies. `requireAdmin()` first on the write.
 
 export async function connectionsListHandler(): Promise<ConnectionsListRow[]> {
@@ -301,4 +418,11 @@ export async function setProviderChoiceHandler(
 ): Promise<ProviderChoices> {
   await requireAdmin()
   return effectFn(setProviderChoiceProgram)(input)
+}
+
+export async function setProviderSetupSettingsHandler(
+  input: ProviderSetupSettingsInput,
+): Promise<SettingsSaved> {
+  await requireAdmin()
+  return run(setProviderSetupSettingsProgram(input))
 }

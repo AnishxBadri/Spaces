@@ -165,16 +165,20 @@ describe('mintPickerTokenProgram', () => {
     expect(await readiness()).toEqual({ _tag: 'ready' })
   })
 
-  it('says the picker is not set up, naming the row an admin fixes, before asking for anything', async () => {
-    expect(await mint()).toMatchObject({
+  it('says the picker is not set up, naming the provider page tab an admin fixes it on, before asking for anything', async () => {
+    expect(await mint()).toEqual({
       _tag: 'unconfigured',
+      reason: 'Switch Drive on in Settings → Connections → Google',
       integrationId: null,
+      fix: { provider: 'google', tab: 'in-use' },
     })
     const id = await aDriveRow()
-    const outcome = await mint()
-    expect(outcome).toMatchObject({ _tag: 'unconfigured', integrationId: id })
-    if (outcome._tag !== 'unconfigured') throw new Error(outcome._tag)
-    expect(outcome.reason).toContain('Picker API key and Picker app id')
+    expect(await mint()).toEqual({
+      _tag: 'unconfigured',
+      reason: 'Set up the Drive picker in Settings → Connections → Google',
+      integrationId: id,
+      fix: { provider: 'google', tab: 'setup' },
+    })
   })
 
   it('says the provider’s reason when the only connection is in error', async () => {

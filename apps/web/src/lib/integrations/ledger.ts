@@ -411,6 +411,37 @@ export const withoutAccountPageKeys = (manifest: Manifest): unknown => {
  */
 const ENRICHMENT_PAGE_KEYS: ReadonlySet<string> = new Set(['cacheDays'])
 
+/** The manifest settings a page other than the plugin's own edits. */
+export const settingsElsewhereOf = (
+  manifest: Manifest,
+): ReadonlyArray<string> => [
+  ...(manifest.roles?.includes('email-calendar') ? ACCOUNT_PAGE_KEYS : []),
+  ...(enrichesRecords(manifest) ? [...ENRICHMENT_PAGE_KEYS] : []),
+]
+
+/**
+ * The settings form a plugin's own page draws: the manifest's settings less
+ * the keys `settingsElsewhereOf` names, so none is drawn twice.
+ */
+export const pluginPageFormOf = (manifest: Manifest | null): SettingsForm => {
+  if (manifest === null)
+    return {
+      ok: false,
+      reason:
+        'the worker has not read this plugin’s manifest yet, so its settings cannot be drawn',
+    }
+  const drawn = settingsFormOf(withoutAccountPageKeys(manifest))
+  const enriches = enrichesRecords(manifest)
+  return drawn.ok
+    ? {
+        ok: true,
+        fields: drawn.fields.filter(
+          (f) => !(enriches && ENRICHMENT_PAGE_KEYS.has(f.key)),
+        ),
+      }
+    : drawn
+}
+
 /** How many live linked attributes a source can fill: its "can fill n fields". */
 const fillableOf = Effect.fn('fillableOf')(function* (manifest: Manifest) {
   let n = 0
@@ -786,26 +817,9 @@ export const integrationDetailProgram = Effect.fn('integrationDetailProgram')(
               }),
       })
     }
-    const drawn: SettingsForm =
-      manifest === null
-        ? {
-            ok: false,
-            reason:
-              'the worker has not read this plugin’s manifest yet, so its settings cannot be drawn',
-          }
-        : settingsFormOf(withoutAccountPageKeys(manifest))
     const scoped = hasEventJob(manifest)
     const enriches = enrichesRecords(manifest)
-    // An enrichment source's reuse window and scope are the Enrichment
-    // page's: not drawn twice.
-    const form: SettingsForm = drawn.ok
-      ? {
-          ok: true,
-          fields: drawn.fields.filter(
-            (f) => !(enriches && ENRICHMENT_PAGE_KEYS.has(f.key)),
-          ),
-        }
-      : drawn
+    const form = pluginPageFormOf(manifest)
     const scope = autoEnrichScopeOf(row.config)
     const runs = yield* recentRunsProgram(row.id)
     return {

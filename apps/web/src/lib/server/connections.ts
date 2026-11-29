@@ -5,6 +5,7 @@ import {
   providerAppInput,
   providerChoiceInput,
   providerIdInput,
+  providerSetupSettingsInput,
   recorderKeyInput,
   recorderSettingsInput,
 } from '../connections/input'
@@ -21,6 +22,9 @@ export type {
   ProviderChoices,
   ProviderMember,
   ProviderPageView,
+  ProviderSetupSettingsInput,
+  ProviderSetupStepView,
+  ProviderSetupValue,
   ProviderUse,
   MailboxSyncInput,
   MailboxSyncResult,
@@ -72,6 +76,18 @@ export const setProviderApp = createServerFn({ method: 'POST' })
     const { setProviderAppHandler } =
       await import('../connections/provider-apps')
     return setProviderAppHandler(data)
+  })
+
+/**
+ * Saves a Set up step's settings (the Drive picker's key and app id) onto
+ * its bundled plugin's row; returns each refused field's message instead.
+ */
+export const setProviderSetupSettings = createServerFn({ method: 'POST' })
+  .validator(input(providerSetupSettingsInput))
+  .handler(async ({ data }) => {
+    const { setProviderSetupSettingsHandler } =
+      await import('../connections/providers')
+    return setProviderSetupSettingsHandler(data)
   })
 
 /**

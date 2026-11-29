@@ -3,6 +3,7 @@ import { KEYED_PROVIDER_IDS } from '@spaces/core/providers/keyed'
 import type { KeyedProviderId } from '@spaces/core/providers/keyed'
 import { PROVIDER_IDS } from '@spaces/core/providers/registry'
 import type { ProviderId } from '@spaces/core/providers/registry'
+import { plainRecord } from '../plain-record'
 
 const uuid = Schema.String.check(Schema.isUUID())
 
@@ -235,11 +236,44 @@ export type ProviderMember = {
   state: 'ok' | 'expired'
 }
 
+/** One row of a Set up settings step as the page draws it. A secret never leaves. */
+export type ProviderSetupValue = {
+  key: string
+  /** The stored text; always null for a secret. */
+  value: string | null
+  /** Whether a value is stored. */
+  set: boolean
+  /** When a secret was last saved, ISO; null when unknown or not a secret. */
+  setAt: string | null
+}
+
+/** One `SETUP_SETTINGS` step with what its plugin's row holds. */
+export type ProviderSetupStepView = {
+  product: string
+  /** The plugin's live row; null when the image did not ship it. */
+  integrationId: string | null
+  values: ProviderSetupValue[]
+}
+
+/**
+ * A Set up settings step's save: only the keys given are written, so an
+ * untouched secret (never sent back to the page) keeps its stored value.
+ */
+export const providerSetupSettingsInput = Schema.Struct({
+  provider: Schema.Literals(PROVIDER_IDS),
+  product: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64)),
+  values: plainRecord(Schema.Trim.check(Schema.isMaxLength(512))),
+})
+
+export type ProviderSetupSettingsInput = typeof providerSetupSettingsInput.Type
+
 /** A provider's page: its client, the Set up answers, its uses and who is connected. */
 export type ProviderPageView = {
   app: ProviderAppRow
   /** Google's answers; null for a provider that asks none. */
   choices: ProviderChoices | null
+  /** Its bundled plugins' settings the Set up tab edits, step by step. */
+  setup: ProviderSetupStepView[]
   uses: ProviderUse[]
   connected: ProviderMember[]
   /** Members of the workspace, suspended ones left out. */

@@ -19,6 +19,7 @@ export type {
 export type {
   FakePickerFile,
   MintPickerOutcome,
+  PickerFix,
   PickerMode,
   PickerView,
 } from '../documents/picker'
@@ -97,8 +98,8 @@ export const attachFromPicker = createServerFn({ method: 'POST' })
 
 /**
  * Whether "Attach from Drive" can open, drawn before any click: Connect, a
- * re-consent, "Picker not set up" (an admin gets the integration's page),
- * or a refusal in words. Mints nothing.
+ * re-consent, "Picker not set up" (an admin gets the provider page's tab as
+ * `fix`), or a refusal in words. Mints nothing.
  */
 export const pickerReadiness = createServerFn()
   .validator(
@@ -120,16 +121,9 @@ export const pickerReadiness = createServerFn()
         data.provider,
         options,
       )
-      if (readiness._tag !== 'unconfigured') return readiness
-      return {
-        ...readiness,
-        settingsHref:
-          u.role !== 'admin'
-            ? null
-            : readiness.integrationId === null
-              ? '/settings/plugins'
-              : `/settings/plugins/${readiness.integrationId}`,
-      }
+      if (readiness._tag !== 'unconfigured' || u.role === 'admin')
+        return readiness
+      return { ...readiness, fix: null }
     } catch (failure) {
       return { _tag: 'refused' as const, reason: pickerMessage(failure) }
     }
@@ -164,12 +158,14 @@ export const mintPickerToken = createServerFn({ method: 'POST' })
       fake: process.env.SPACES_FAKE_PROVIDERS === '1',
     }
     try {
-      return await effectFn(mintPickerTokenProgram)(
+      const outcome = await effectFn(mintPickerTokenProgram)(
         u.id,
         data.provider,
         options,
         data.mode,
       )
+      if (outcome._tag !== 'unconfigured' || u.role === 'admin') return outcome
+      return { ...outcome, fix: null }
     } catch (failure) {
       throw new Error(pickerMessage(failure))
     }

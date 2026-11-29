@@ -1,5 +1,5 @@
 import { Link, useRouter } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { toast } from 'sonner'
 import { useSettingsDraft } from './settings-form'
@@ -17,13 +17,23 @@ import { formatDay } from '@spaces/core/format'
 import type { ProviderId } from '@spaces/core/providers/registry'
 import { connectHref } from '#/lib/connections/products'
 import { consentFor } from '#/lib/connections/provider-view'
+import { projectNumberOf, setupStepsOf } from '#/lib/connections/setup-settings'
+import type {
+  SetupSettingRow,
+  SetupSettingsStep,
+} from '#/lib/connections/setup-settings'
 import type {
   ConsentType,
   GoogleAudience,
   ProviderAppRow,
   ProviderPageView,
+  ProviderSetupStepView,
 } from '#/lib/server-fns'
-import { setProviderApp, setProviderChoice } from '#/lib/server-fns'
+import {
+  setProviderApp,
+  setProviderChoice,
+  setProviderSetupSettings,
+} from '#/lib/server-fns'
 
 const LINK =
   'focus-ring rounded-md text-label text-graphite hover:text-foreground'
@@ -189,6 +199,16 @@ export function ProviderSetup({ view }: { view: ProviderPageView }) {
       <RedirectRow n={nextStep()} uri={app.redirectUri} />
       <OAuthClientRows n={nextStep()} app={app} />
       <TestRow n={nextStep()} view={view} />
+      {setupStepsOf(app.provider).map((step) => (
+        <SetupSettingsRows
+          key={step.product}
+          n={nextStep()}
+          provider={app.provider}
+          step={step}
+          stored={view.setup.find((v) => v.product === step.product) ?? null}
+          clientId={app.clientId}
+        />
+      ))}
     </div>
   )
 }
@@ -355,5 +375,157 @@ function TestRow({ n, view }: { n: number; view: ProviderPageView }) {
         <SettingsState tone="ok">Works · {view.mine}</SettingsState>
       )}
     </SettingsRow>
+  )
+}
+
+/**
+ * One `SETUP_SETTINGS` step: its line, then each setting as one draft in the
+ * page's Save bar. A saved secret reads `●●●● set <day>` with Replace and
+ * never comes back; an empty project number starts from the client id's,
+ * unsaved until Save.
+ */
+function SetupSettingsRows({
+  n,
+  provider,
+  step,
+  stored,
+  clientId,
+}: {
+  n: number
+  provider: ProviderId
+  step: SetupSettingsStep
+  stored: ProviderSetupStepView | null
+  clientId: string | null
+}) {
+  const router = useRouter()
+  const { today } = useClock()
+  const [replacing, setReplacing] = useState<ReadonlyArray<string>>([])
+  const valueOf = (key: string) =>
+    stored?.values.find((v) => v.key === key) ?? null
+  const { draft, set } = useSettingsDraft(
+    Object.fromEntries(
+      step.rows.map((r) => [r.key, valueOf(r.key)?.value ?? '']),
+    ),
+    async (next) => {
+      const values: { [key: string]: string } = {}
+      for (const row of step.rows) {
+        const value = String(next[row.key] ?? '').trim()
+        if (row.kind === 'secret' && value === '') continue
+        if (row.kind === 'project-number' && !/^\d*$/.test(value))
+          throw new Error(`${row.label}: the project number, digits only.`)
+        values[row.key] = value
+      }
+      const saved = await setProviderSetupSettings({
+        data: { provider, product: step.product, values },
+      })
+      if (!saved.ok) {
+        const [key, error] = Object.entries(saved.errors).at(0) ?? []
+        const label = step.rows.find((r) => r.key === key)?.label ?? key
+        throw new Error(`${label ?? 'A setting'} ${error ?? 'was refused'}`)
+      }
+      toast(`${step.title} saved`)
+      setReplacing([])
+      void router.invalidate()
+      return Object.fromEntries(
+        step.rows.map((r) => [r.key, r.kind === 'secret' ? '' : values[r.key]]),
+      )
+    },
+  )
+
+  // The prefill is a draft, never a stored value: Save writes it.
+  const prefill = projectNumberOf(clientId)
+  useEffect(() => {
+    if (stored === null || stored.integrationId === null) return
+    for (const row of step.rows)
+      if (
+        row.kind === 'project-number' &&
+        prefill !== null &&
+        !(valueOf(row.key)?.set ?? false)
+      )
+        set(row.key, prefill)
+    // Once, on open: a Discard returns the field to empty and stays there.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the open's values, not later ones
+  }, [])
+
+  const missing = stored?.integrationId === null
+  return (
+    <>
+      <SettingsRow label={<Step n={n}>{step.title}</Step>}>
+        <p className="text-label text-graphite">
+          {step.note.text}{' '}
+          <a
+            href={step.note.href}
+            target="_blank"
+            rel="noreferrer"
+            className={LINK}
+          >
+            {step.note.link}
+          </a>
+        </p>
+      </SettingsRow>
+      {step.rows.map((row) => (
+        <SettingsRow key={row.key} label={<Step n={null}>{row.label}</Step>}>
+          {missing ? (
+            <span className="text-label text-graphite">Not in this image</span>
+          ) : (
+            <SetupSettingField
+              row={row}
+              value={String(draft[row.key] ?? '')}
+              onChange={(next) => set(row.key, next)}
+              stored={valueOf(row.key)}
+              replacing={replacing.includes(row.key)}
+              onReplace={() => setReplacing((r) => [...r, row.key])}
+              today={today}
+            />
+          )}
+        </SettingsRow>
+      ))}
+    </>
+  )
+}
+
+function SetupSettingField({
+  row,
+  value,
+  onChange,
+  stored,
+  replacing,
+  onReplace,
+  today,
+}: {
+  row: SetupSettingRow
+  value: string
+  onChange: (next: string) => void
+  stored: ProviderSetupStepView['values'][number] | null
+  replacing: boolean
+  onReplace: () => void
+  today: string
+}) {
+  if (row.kind === 'secret' && stored?.set === true && !replacing)
+    return (
+      <>
+        <span className="min-w-0 flex-1 truncate mono text-label">
+          <span aria-label="stored secret">●●●●</span>
+          {stored.setAt ? ` set ${formatDay(stored.setAt, today)}` : ''}
+        </span>
+        <Button size="sm" variant="outline" onClick={onReplace}>
+          Replace
+        </Button>
+      </>
+    )
+  return (
+    <Input
+      aria-label={row.label}
+      {...(row.kind === 'secret' ? { type: 'password' } : {})}
+      autoComplete="off"
+      spellCheck={false}
+      inputMode={row.kind === 'project-number' ? 'numeric' : undefined}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={
+        row.kind === 'secret' ? 'Paste the key' : 'The project number'
+      }
+      className="w-64 mono"
+    />
   )
 }

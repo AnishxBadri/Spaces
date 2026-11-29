@@ -173,6 +173,7 @@ const WEB_NEVER_PLUGINS_NEVER_WORKER = {
 //   lib/ai/{embed-chunks, embedding-pin, propose, route, providers/embed/ids,
 //     providers/embed/settings, write-up-action-items}
 //   lib/arrival/{fixtures, noise, settings}
+//   lib/connections/{products, setup-settings}
 //   lib/documents/{attach-link, clip, read-deck-gate, shelf, space-sources}
 //     · lib/feeds/fixtures · lib/import/{mapping, plan, stage} · lib/inbox/queue
 //     · lib/integrations/{job-status, ledger, status}

@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { toast } from 'sonner'
@@ -20,6 +21,7 @@ import type {
   FakePickerFile,
   MintPickerOutcome,
   PickedFile,
+  PickerFix,
   PickerMode,
   PickerView,
 } from '#/lib/server-fns'
@@ -303,8 +305,10 @@ export function usePickerSession({
           toast.error(outcome.reason)
           return
         case 'unconfigured':
-          onBlocked({ ...outcome, settingsHref: null })
-          toast.error(outcome.reason)
+          onBlocked(outcome)
+          toast.error(
+            <PickerSetupLine reason={outcome.reason} fix={outcome.fix} />,
+          )
           return
       }
     } catch (err) {
@@ -328,6 +332,30 @@ export function usePickerSession({
       />
     ) : null
   return { open, opening, sheet }
+}
+
+/**
+ * Why the picker is not set up: for an admin, the sentence is the link to
+ * the provider page's tab that sets it up.
+ */
+export function PickerSetupLine({
+  reason,
+  fix,
+}: {
+  reason: string
+  fix: PickerFix | null
+}) {
+  if (fix === null) return <span>{reason}</span>
+  return (
+    <Link
+      to="/settings/connections/$provider"
+      params={{ provider: fix.provider }}
+      search={{ tab: fix.tab }}
+      className="focus-ring rounded-md underline-offset-2 hover:underline"
+    >
+      {reason} ›
+    </Link>
+  )
 }
 
 /**

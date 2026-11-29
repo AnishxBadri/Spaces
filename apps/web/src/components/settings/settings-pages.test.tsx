@@ -311,6 +311,16 @@ const providerView = {
     membersConnected: 2,
   },
   choices: { audience: 'personal' as const, consent: null },
+  setup: [
+    {
+      product: 'drive',
+      integrationId: '00000000-0000-4000-8000-0000000000b3',
+      values: [
+        { key: 'pickerApiKey', value: null, set: true, setAt: ISO },
+        { key: 'pickerAppId', value: '123456789012', set: true, setAt: null },
+      ],
+    },
+  ],
   uses: [
     {
       product: 'gmail',
@@ -2320,6 +2330,7 @@ describe('the workspace and integration forms, by sheets 02, 05, 07 and 08', () 
       '4Redirect address',
       '5Client ID',
       '6Test',
+      '7Drive file picker',
     ])
       expect(body).toContain(step)
     // The outbound act is a small button that opens the console in a new tab.

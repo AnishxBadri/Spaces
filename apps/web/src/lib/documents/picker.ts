@@ -4,7 +4,10 @@ import { hasScopes } from '@spaces/core/writes/connections/scopes'
 import { storageSourceSettingsFor } from '@spaces/core/writes/connections/sources'
 import { accessTokenFor } from '@spaces/core/writes/connections/token'
 import type { FakeDriveSeedItem } from '@spaces/sdk/testing'
+import { PROVIDERS } from '@spaces/core/providers/registry'
+import type { ProviderId } from '@spaces/core/providers/registry'
 import { connectHref } from '#/lib/connections/products'
+import type { ProviderTab } from '#/lib/connections/provider-view'
 import { activeConnectionFor } from './attach-link'
 import type { NoConnection } from './attach-link'
 import type { StorageLinkProvider } from './storage-link'
@@ -62,11 +65,21 @@ export type PickerOptions = {
   readonly fake: boolean
 }
 
-/** Why the picker cannot open yet; `integrationId` is where an admin fixes it. */
+/** The tab of the provider's settings page where an admin fixes the picker. */
+export type PickerFix = {
+  readonly provider: ProviderId
+  readonly tab: ProviderTab
+}
+
+/**
+ * Why the picker cannot open yet. `reason` names the place in words; `fix`
+ * is the same place as a route, null where the reader cannot fix it.
+ */
 export type PickerUnconfigured = {
   readonly _tag: 'unconfigured'
   readonly reason: string
   readonly integrationId: string | null
+  readonly fix: PickerFix | null
 }
 
 export type PickerBlocked =
@@ -124,11 +137,15 @@ const settingsOf = Effect.fn('picker.settings')(function* (
   const row = yield* storageSourceSettingsFor(spec.target.provider).pipe(
     Effect.mapError((e) => new PickerMintFailed({ cause: e.cause })),
   )
+  const provider = spec.target.provider
+  const place = `Settings → Connections → ${PROVIDERS[provider].label}`
+  // Off and not shipped read alike: either way the switch is on In use.
   if (row === null)
     return {
       _tag: 'unconfigured',
-      reason: `No ${spec.target.label} integration is installed; an admin adds it in Settings → Plugins.`,
+      reason: `Switch ${spec.target.label} on in ${place}`,
       integrationId: null,
+      fix: { provider, tab: 'in-use' },
     }
   const developerKey = jsonString(row.config[spec.settings.apiKey])
   const appId = jsonString(row.config[spec.settings.appId])
@@ -140,8 +157,9 @@ const settingsOf = Effect.fn('picker.settings')(function* (
   )
     return {
       _tag: 'unconfigured',
-      reason: `The ${spec.target.label} picker needs Picker API key and Picker app id, set on the integration in Settings → Plugins.`,
+      reason: `Set up the ${spec.target.label} picker in ${place}`,
       integrationId: row.integrationId,
+      fix: { provider, tab: 'setup' },
     }
   return { developerKey, appId }
 })
