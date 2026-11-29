@@ -1,479 +1,348 @@
-import {
-  createFileRoute,
-  Link,
-  useRouteContext,
-  useRouter,
-} from '@tanstack/react-router'
-import { icon } from '#/components/icons'
-import { useEffect, useRef, useState } from 'react'
+import { createFileRoute, useRouteContext } from '@tanstack/react-router'
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { tasksSearch } from '#/lib/route-search'
+import { useClock } from '#/components/clock'
 import { EmptyState } from '#/components/empty-state'
-import { LabelHead, LedgerFigure } from '#/components/ledger-section'
-import { PageBody, PageHeader } from '#/components/page-header'
+import { FilterChips } from '#/components/list/filter-chips'
 import { NewButton } from '#/components/new-button'
+import { ListPage, PageBody, PageHeader } from '#/components/page-header'
+import { useFinishTask } from '#/components/tasks/finish-task'
+import { useMoveTask } from '#/components/tasks/move-task'
 import { useTaskMenu } from '#/components/tasks/task-menu'
-import { TaskComposerRow } from '#/components/tasks/task-window'
-import { Checkbox } from '#/components/ui/checkbox'
-import { MoreMenu } from '#/components/ui/more-menu'
-import type { MoreMenuEntry } from '#/components/ui/more-menu'
-import { FolderBody, Tabs } from '#/components/ui/tabs'
+import { TasksLedger } from '#/components/tasks/tasks-ledger'
+import type {
+  TaskRowActions,
+  TasksLedgerState,
+} from '#/components/tasks/tasks-ledger'
+import { TasksTabBar } from '#/components/tasks/tasks-tab-bar'
+import { FolderBody } from '#/components/ui/tabs'
 import { useBornRows } from '#/lib/born-rows'
-import { recordPath } from '#/lib/record-path'
-import { listTasks, setTaskDone } from '#/lib/server-fns'
-import { focusTab } from '#/lib/tasks/focus'
+import { keepWhose, useStoredWhose } from '#/lib/list/whose'
+import type { Whose } from '#/lib/list/whose'
+import { tasksSearch } from '#/lib/route-search'
+import { listTasks } from '#/lib/server-fns'
+import {
+  NO_TASK_FILTERS,
+  tasksAddressOf,
+  tasksFiltersOf,
+} from '#/lib/tasks/address'
+import type { TasksFilters } from '#/lib/tasks/address'
+import type { TasksTab } from '#/lib/tasks/bands'
 import {
   openNewTask,
   openTask,
   useTaskSubject,
   useTasksChanged,
 } from '#/lib/tasks/window'
-import {
-  dayKey,
-  formatDay,
-  formatDue,
-  formatWeekdayHead,
-  formatWhen,
-} from '@spaces/core/format'
-import { useClock } from '#/components/clock'
 import { cn } from '#/lib/utils'
 
+/**
+ * Tasks: what is due written large, the rest filed small, in a fixed pane.
+ * - The tab (`done`), `Mine · Everyone` (`whose`) and the record the list is
+ *   about (`about`) are the URL's, so Back restores them. `Mine` until the
+ *   reader picks, remembered per browser; narrowed to a record the list
+ *   starts on `Everyone`. A one-member workspace has no control.
+ * - `?task=` is the row a link lands on, focused. The read puts it on its
+ *   tab, and widens to `Everyone` for the visit when `Mine` would hide it.
+ *   The first interaction spends it.
+ * - A workspace with no task at all is the first run: the drawing and
+ *   `New task`, no tabs.
+ */
 export const Route = createFileRoute('/_app/tasks')({
-  // `?task=` is the row a Cmd-K hit lands on; `?record=` narrows the list to
-  // one record's tasks. A malformed id catches to undefined: the page renders
-  // unfocused and unnarrowed, with no error.
   validateSearch: tasksSearch,
-  // The focused id is a loader dep because Done is a 50-row window: a hit on
-  // a task closed long ago is fetched by id, not hoped for in the window.
-  loaderDeps: ({ search }) => ({ task: search.task, record: search.record }),
-  loader: ({ deps }) =>
-    listTasks({
-      data: { includeDone: true, focus: deps.task, record: deps.record },
-    }),
   component: TasksPage,
 })
 
-type TaskRow = Awaited<ReturnType<typeof listTasks>>['open'][number]
+const TASKS_QUERY = 'tasks'
 
-function endOfWeek(today: string): string {
-  const d = new Date(`${today}T00:00:00Z`)
-  d.setUTCDate(d.getUTCDate() + (7 - d.getUTCDay() || 7))
-  return d.toISOString().slice(0, 10)
-}
+/** Where the reader's last `Mine · Everyone` here is kept. */
+const WHOSE_KEY = 'spaces.tasks.whose'
 
-type Group = {
-  key: string
-  /** The group's head in mono caps. */
-  label: string
-  tone?: 'bad'
-  rows: Array<TaskRow>
-}
-
-/** Urgency groups: overdue, today, this week, later, then dateless. */
-function groupTasks(open: Array<TaskRow>, today: string): Array<Group> {
-  const eow = endOfWeek(today)
-  const groups: Array<Group> = [
-    { key: 'overdue', label: 'OVERDUE', tone: 'bad', rows: [] },
-    {
-      key: 'today',
-      label: `TODAY · ${formatWeekdayHead(today, today)}`,
-      rows: [],
-    },
-    {
-      key: 'week',
-      label: `THIS WEEK · THROUGH ${formatWeekdayHead(eow, today)}`,
-      rows: [],
-    },
-    { key: 'later', label: 'LATER', rows: [] },
-    { key: 'nodate', label: 'NO DATE', rows: [] },
-  ]
-  for (const t of open) {
-    if (!t.dueDate) groups[4].rows.push(t)
-    else if (t.dueDate < today) groups[0].rows.push(t)
-    else if (t.dueDate === today) groups[1].rows.push(t)
-    else if (t.dueDate <= eow) groups[2].rows.push(t)
-    else groups[3].rows.push(t)
-  }
-  return groups.filter((g) => g.rows.length > 0)
-}
-
-/**
- * Done is a log, so it groups by when the work closed, not when it was
- * due — the due date stopped mattering the moment the box was checked.
- */
-function groupDone(done: Array<TaskRow>, today: string): Array<Group> {
-  const weekAgo = new Date(`${today}T00:00:00Z`)
-  weekAgo.setUTCDate(weekAgo.getUTCDate() - 6)
-  const since = weekAgo.toISOString().slice(0, 10)
-  const groups: Array<Group> = [
-    { key: 'done-today', label: 'TODAY', rows: [] },
-    {
-      key: 'done-week',
-      label: `THIS WEEK · SINCE ${formatDay(since, today).toUpperCase()}`,
-      rows: [],
-    },
-    { key: 'done-earlier', label: 'EARLIER', rows: [] },
-  ]
-  for (const t of done) {
-    const day = t.doneAt ? dayKey(t.doneAt) : ''
-    if (day === today) groups[0].rows.push(t)
-    else if (day >= since) groups[1].rows.push(t)
-    else groups[2].rows.push(t)
-  }
-  return groups.filter((g) => g.rows.length > 0)
-}
-
-/** The row's exit: long enough to read the strike, short enough to ignore. */
-const EXIT_MS = 150
-
-type View = 'open' | 'done'
+type TaskPage = Awaited<ReturnType<typeof listTasks>>
 
 function TasksPage() {
-  const data = Route.useLoaderData()
-  const { task: focusId } = Route.useSearch()
-  const navigate = Route.useNavigate()
-  const router = useRouter()
+  const search = Route.useSearch()
+  const go = Route.useNavigate()
+  const queries = useQueryClient()
   const me = useRouteContext({ from: '/_app' }).session.user
-  // A focused task picks the view it lives in: a closed one opens Done
-  // instead of rendering nothing.
-  const [view, setView] = useState<View>(() =>
-    focusTab(focusId, data) === 'done' ? 'done' : 'open',
+  const { today } = useClock()
+  const { stored, ready } = useStoredWhose(WHOSE_KEY)
+  const { about: aboutId, record: recordId } = search
+  const filters = useMemo(
+    () => tasksFiltersOf({ about: aboutId, record: recordId }),
+    [aboutId, recordId],
   )
-  // A new focus on a page already mounted — Cmd-K from /tasks itself — picks
-  // its view during render, so the wrong one never paints first.
-  const [viewFocus, setViewFocus] = useState(focusId)
-  if (viewFocus !== focusId) {
-    setViewFocus(focusId)
-    const tab = focusTab(focusId, data)
-    if (tab !== null) setView(tab)
-  }
+  const tab: TasksTab = search.tab ?? 'open'
+  // Narrowed to a record, the list is everyone's tasks about it.
+  const whose: Whose =
+    search.whose ?? (filters.about !== null ? 'everyone' : (stored ?? 'mine'))
+  const focus = search.task ?? null
+
+  const query = useInfiniteQuery({
+    queryKey: [TASKS_QUERY, tab, whose, filters, focus],
+    enabled: ready,
+    // Annotated: inference otherwise narrows `pageParam` to the literal
+    // type of `initialPageParam` and refuses the cursor a later page carries.
+    queryFn: ({ pageParam }: { pageParam: string | null }) =>
+      listTasks({
+        data: {
+          tab,
+          whose,
+          ...(filters.about === null ? {} : { about: filters.about }),
+          ...(pageParam === null
+            ? focus === null
+              ? {}
+              : { focus }
+            : { cursor: pageParam }),
+        },
+      }),
+    initialPageParam: null,
+    getNextPageParam: (last: TaskPage) => last.nextCursor,
+    // A change of whose or focus keeps the rows up while it reads again; a
+    // change of tab does not, since the other tab draws different rows.
+    placeholderData: (prev) =>
+      prev?.pages.at(0)?.tab === tab ? prev : undefined,
+  })
+  const first = query.data?.pages.at(0)
+  // The bar's count and control hold while another tab reads, so the bar
+  // never shifts under the reader's pointer.
+  const [bar, setBar] = useState<{ team: boolean; openCount: number } | null>(
+    null,
+  )
+  if (
+    first !== undefined &&
+    (bar?.team !== first.team || bar.openCount !== first.openCount)
+  )
+    setBar({ team: first.team, openCount: first.openCount })
+
+  // A focused task the read put on another tab, or outside `Mine`: the
+  // address follows it for this visit, unremembered.
+  useEffect(() => {
+    if (first === undefined || focus === null || first.focus !== focus) return
+    if (first.tab === tab && !first.widened) return
+    void go({
+      search: (prev) => ({
+        ...prev,
+        tab: first.tab === 'done' ? 'done' : undefined,
+        ...(first.widened ? { whose: 'everyone' } : {}),
+      }),
+      replace: true,
+      resetScroll: false,
+    })
+  }, [first, focus, tab, go])
+
+  // One re-read for every write: a second call while one is in flight
+  // joins it rather than starting over, so its promise means the new rows.
+  const reread = useCallback(
+    () =>
+      queries.invalidateQueries(
+        { queryKey: [TASKS_QUERY] },
+        { cancelRefetch: false },
+      ),
+    [queries],
+  )
 
   /**
    * The first interaction spends the focus: the param leaves the history
-   * entry (replace, not push), so back/forward never re-focuses a row the
-   * user has moved past, and the page keeps its scroll.
+   * entry (replace, not push), so back and forward never re-focus a row the
+   * reader has moved past.
    */
-  function clearFocus() {
-    if (focusId === undefined) return
-    void navigate({
+  const clearFocus = useCallback(() => {
+    if (focus === null) return
+    void go({
       search: (prev) => ({ ...prev, task: undefined }),
       replace: true,
       resetScroll: false,
     })
-  }
-  // Rows mid-exit. The write waits for the transition so completing a task
-  // reads as the row leaving, not as the list flinching.
-  const [leaving, setLeaving] = useState<ReadonlySet<string>>(new Set())
-  // Rows made while this page is up — the only ones the wash touches.
+  }, [focus, go])
+
   const { washes, bear } = useBornRows()
-  const { today } = useClock()
-
-  const viewDone = view === 'done'
-  const groups = viewDone
-    ? groupDone(data.done, today)
-    : groupTasks(data.open, today)
-
-  function settle(id: string) {
-    setLeaving((s) => {
-      const next = new Set(s)
-      next.delete(id)
-      return next
-    })
-  }
-
-  async function write(id: string, done: boolean) {
-    try {
-      await setTaskDone({ data: { id, done } })
-      void router.invalidate()
-    } catch {
-      toast.error('Could not update the task')
-    } finally {
-      settle(id)
-    }
-  }
-
-  function toggle(id: string, done: boolean) {
-    clearFocus()
-    setLeaving((s) => new Set(s).add(id))
-    window.setTimeout(() => {
-      void write(id, done)
-      if (done) {
-        toast('Task done', {
-          action: { label: 'Undo', onClick: () => void write(id, false) },
-        })
-      }
-    }, EXIT_MS)
-  }
-
-  // The row's `···`, shared with Today; a confirmed delete fades the row
-  // out before the write, as completing one does.
+  const finisher = useFinishTask({ reload: reread })
+  const move = useMoveTask()
+  // Rows a confirmed delete is fading out, until the re-read drops them.
+  const [deleting, setDeleting] = useState<ReadonlySet<string>>(new Set())
   const { menuFor, windows } = useTaskMenu({
     today,
     deleteSteps: (t) => ({
-      leave: () =>
-        new Promise<void>((done) => {
-          clearFocus()
-          setLeaving((s) => new Set(s).add(t.id))
-          window.setTimeout(done, EXIT_MS)
-        }),
-      settle: () => settle(t.id),
+      leave: () => {
+        clearFocus()
+        setDeleting((s) => new Set(s).add(t.id))
+        return new Promise<void>((done) => window.setTimeout(done, 150))
+      },
+      settle: () =>
+        void reread().then(() =>
+          setDeleting((s) => {
+            const next = new Set(s)
+            next.delete(t.id)
+            return next
+          }),
+        ),
     }),
   })
 
-  const scope = data.record
-  const empty =
-    scope === null && data.open.length === 0 && data.done.length === 0
-
+  const scope = first?.about ?? null
   // A narrowed list is about its record: a new task made here starts on it.
   useTaskSubject(scope)
   // A task made anywhere while this page is up lands washed, on Open.
   useTasksChanged((change) => {
+    void reread()
     if (change.kind !== 'created') return
     clearFocus()
     bear(change.id)
-    setView('open')
+    if (tab !== 'open')
+      void go({
+        search: (prev) => ({ ...prev, tab: undefined }),
+        resetScroll: false,
+      })
   })
 
-  const composer = <TaskComposerRow />
+  const shownTab = first?.tab ?? tab
+  const rows = useMemo(() => {
+    const seen = new Set<string>()
+    // The focused row a first page appends can come round again on a later one.
+    return (query.data?.pages ?? [])
+      .flatMap((p) => p.rows)
+      .filter((t) => (seen.has(t.id) ? false : (seen.add(t.id), true)))
+  }, [query.data])
 
+  const state: TasksLedgerState =
+    first !== undefined
+      ? {
+          kind: 'loaded',
+          rows,
+          ...(shownTab === 'done'
+            ? {
+                page: {
+                  hasMore: query.hasNextPage,
+                  loading: query.isFetchingNextPage,
+                  onLoadMore: () =>
+                    void query.fetchNextPage().then((r) => {
+                      if (r.isFetchNextPageError)
+                        toast.error('Could not load more tasks')
+                    }),
+                },
+              }
+            : {}),
+        }
+      : query.isError
+        ? { kind: 'failed', onRetry: () => void query.refetch() }
+        : { kind: 'loading' }
+
+  const actions: TaskRowActions = {
+    readerId: me.id,
+    focus,
+    phaseOf: (id) => (deleting.has(id) ? 'leaving' : finisher.phaseOf(id)),
+    washes,
+    menuFor,
+    onToggle: (t) => {
+      clearFocus()
+      if (t.doneAt === null) finisher.finish(t)
+      else finisher.reopen(t)
+    },
+    onOpen: (t) => {
+      clearFocus()
+      openTask(t)
+    },
+    onMove: (t, day) => {
+      clearFocus()
+      void move(t, day)
+    },
+  }
+
+  const filterBy = (next: TasksFilters) =>
+    void go({
+      search: (prev) => ({ ...prev, ...tasksAddressOf(next), task: undefined }),
+      resetScroll: false,
+    })
+  const switchTab = (next: TasksTab) =>
+    void go({
+      search: (prev) => ({
+        ...prev,
+        tab: next === 'open' ? undefined : next,
+        task: undefined,
+      }),
+      resetScroll: false,
+    })
+
+  // The first run: nothing anywhere, not merely nothing here.
+  const firstRun = first !== undefined && !first.any && scope === null
   return (
-    <div className="flex min-h-full flex-col">
+    <ListPage>
       <PageHeader
         index
         title="Tasks"
         action={
-          empty ? undefined : (
+          firstRun ? undefined : (
             <NewButton noun="task" shortcut="T" onClick={() => openNewTask()} />
           )
         }
-        tabs={
-          empty ? undefined : (
-            <Tabs
-              label="Tasks"
-              items={[
-                {
-                  id: 'open',
-                  label: 'Open',
-                  count: data.open.length,
-                },
-                {
-                  id: 'done',
-                  label: 'Done',
-                  count: data.done.length,
-                },
-              ]}
-              value={view}
-              onValueChange={(v) => {
-                clearFocus()
-                setView(v)
-              }}
-              trail={
-                scope === null ? undefined : (
-                  <span data-tasks-scope className="ml-auto flex">
-                    <ScopeChip name={scope.name} />
-                  </span>
-                )
+      />
+      {firstRun ? null : (
+        <TasksTabBar
+          tab={shownTab}
+          openCount={bar?.openCount ?? null}
+          onTabChange={switchTab}
+          whose={bar === null || !bar.team ? null : whose}
+          onWhoseChange={(w) => {
+            keepWhose(WHOSE_KEY, w)
+            void go({
+              search: (prev) => ({ ...prev, whose: w, task: undefined }),
+              replace: true,
+              resetScroll: false,
+            })
+          }}
+        />
+      )}
+      <PageBody className={cn('min-h-0', !firstRun && 'pt-0')}>
+        <FolderBody
+          label="Tasks"
+          className={cn(
+            'min-h-0 flex-1',
+            firstRun && 'border-t border-hairline',
+          )}
+        >
+          {firstRun ? (
+            <EmptyState
+              kind="tasks"
+              title="No tasks yet"
+              action={
+                <NewButton
+                  noun="task"
+                  shortcut="T"
+                  onClick={() => openNewTask()}
+                />
               }
             />
-          )
-        }
-      />
-
-      {empty ? (
-        <EmptyState
-          kind="tasks"
-          title="No tasks yet"
-          action={<NewButton noun="task" onClick={() => openNewTask()} />}
-        />
-      ) : (
-        <>
-          <PageBody className="pt-0">
-            <FolderBody label="Tasks">
-              <div className="contents">
-                {groups.length === 0 ? (
-                  <ol>
-                    <li>{composer}</li>
-                  </ol>
-                ) : null}
-                {groups.map((g, gi) => (
-                  <section
-                    key={g.key}
-                    aria-label={g.label}
-                    className="flex flex-col"
-                  >
-                    <LabelHead
-                      label={
-                        <span
-                          className={
-                            g.tone === 'bad' ? 'text-destructive' : undefined
-                          }
-                        >
-                          {g.label}
-                        </span>
-                      }
-                    />
-                    <ol>
-                      {g.rows.map((t) => (
-                        <TaskItem
-                          key={t.id}
-                          task={t}
-                          meId={me.id}
-                          figure={
-                            viewDone
-                              ? t.doneAt
-                                ? formatWhen(t.doneAt, today)
-                                : ''
-                              : t.dueDate
-                                ? formatDue(t.dueDate, today)
-                                : ''
-                          }
-                          done={viewDone}
-                          focused={t.id === focusId}
-                          overdue={g.key === 'overdue'}
-                          leaving={leaving.has(t.id)}
-                          wash={washes(t.id)}
-                          menu={menuFor(t)}
-                          onToggle={() => toggle(t.id, !viewDone)}
-                        />
-                      ))}
-                      {gi === groups.length - 1 ? <li>{composer}</li> : null}
-                    </ol>
-                  </section>
-                ))}
-              </div>
-            </FolderBody>
-          </PageBody>
-        </>
-      )}
+          ) : (
+            <TasksLedger
+              tab={shownTab}
+              state={state}
+              today={today}
+              actions={actions}
+              onShowDone={() => switchTab('done')}
+              head={
+                <FilterChips
+                  filters={
+                    filters.about === null
+                      ? []
+                      : [
+                          {
+                            key: 'about',
+                            label: `About ${scope?.name ?? '…'}`,
+                            onRemove: () =>
+                              filterBy({ ...filters, about: null }),
+                          },
+                        ]
+                  }
+                  onClear={() => filterBy(NO_TASK_FILTERS)}
+                />
+              }
+            />
+          )}
+        </FolderBody>
+      </PageBody>
       {windows}
-    </div>
-  )
-}
-
-/**
- * `on Flent ×` — the list is narrowed to one record's tasks; the × clears
- * the param back to every task.
- */
-function ScopeChip({ name }: { name: string }) {
-  return (
-    <span data-task-scope className="mention-chip cursor-default">
-      On {name}
-      <Link
-        to="/tasks"
-        search={{}}
-        aria-label={`Show every task, not just ${name}'s`}
-        className="focus-ring -mr-0.5 text-graphite hover:text-foreground"
-      >
-        <icon.close className="size-4" />
-      </Link>
-    </span>
-  )
-}
-
-function TaskItem({
-  task: t,
-  meId,
-  done,
-  focused,
-  overdue,
-  figure,
-  leaving,
-  wash,
-  menu,
-  onToggle,
-}: {
-  task: TaskRow
-  /** The reader: their own name is never printed on a row. */
-  meId: string
-  done?: boolean
-  /** The `?task=` row: scrolls into view and takes focus on its checkbox. */
-  focused?: boolean
-  overdue?: boolean
-  figure: string
-  /** Mid-exit: struck through and fading, write pending. */
-  leaving?: boolean | undefined
-  /** Added by the composer in this session — lands on the bone wash. */
-  wash?: boolean | undefined
-  menu: ReadonlyArray<MoreMenuEntry>
-  onToggle: () => void
-}) {
-  const box = useRef<HTMLButtonElement>(null)
-  // Focus lands on the row's own checkbox, so its `focus-ring` reticle is
-  // the whole treatment — no highlight of its own. A frame late: the
-  // palette's dialog hands focus back to its trigger as it unmounts, and
-  // the row must be the last to take it.
-  useEffect(() => {
-    if (!focused) return
-    const frame = requestAnimationFrame(() => {
-      const el = box.current
-      if (!el) return
-      el.scrollIntoView({ block: 'center' })
-      el.focus({ preventScroll: true })
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [focused])
-
-  return (
-    // check → what → where → who, then the figure and the `···`. A leaving
-    // row fades on opacity only — the list keeps its height until the write
-    // lands and the row unmounts.
-    <li
-      data-row
-      data-task-row
-      className={cn(
-        'flex h-ledger-row items-center gap-3 border-b border-rule px-(--inset) transition-opacity duration-150 ease-out-quart',
-        wash === true && 'row-wash',
-        leaving && 'pointer-events-none opacity-0',
-      )}
-    >
-      <Checkbox
-        ref={box}
-        checked={!!done !== !!leaving}
-        onCheckedChange={onToggle}
-        aria-label={done ? 'Reopen task' : 'Complete task'}
-      />
-      {/* The words open the task's window, where everything is changed. */}
-      <button
-        type="button"
-        onClick={() => openTask(t)}
-        className={cn(
-          'focus-ring min-w-0 truncate text-left text-body transition-colors duration-150 hover:underline',
-          (done || leaving) && 'text-graphite line-through',
-        )}
-      >
-        {t.content}
-      </button>
-      {t.entities.map((e) => (
-        <RecordName key={e.id} entity={e} />
-      ))}
-      <span className="flex-1" />
-      {t.assigneeId === meId ? null : (
-        <span className="shrink-0 truncate text-label text-graphite">
-          {t.assigneeName}
-        </span>
-      )}
-      <LedgerFigure wide tone={overdue ? 'bad' : done ? 'muted' : undefined}>
-        {figure}
-      </LedgerFigure>
-      <MoreMenu variant="row" label={t.content} items={menu} />
-    </li>
-  )
-}
-
-/**
- * A linked record in graphite. One route table for the whole app
- * (`recordPath`); a kind with no record page stays plain text.
- */
-function RecordName({ entity: e }: { entity: TaskRow['entities'][number] }) {
-  const path = recordPath(e)
-  return path ? (
-    <Link
-      to={path}
-      className="focus-ring shrink-0 truncate text-ui text-graphite hover:text-foreground"
-    >
-      {e.name}
-    </Link>
-  ) : (
-    <span className="shrink-0 truncate text-ui text-graphite">{e.name}</span>
+    </ListPage>
   )
 }

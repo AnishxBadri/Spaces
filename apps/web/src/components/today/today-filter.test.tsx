@@ -100,7 +100,7 @@ function loaded() {
   return {
     empty: false,
     tasks: {
-      open: [task(1, '2000-01-01'), task(2, '2000-01-02'), task(3, iso)],
+      rows: [task(1, '2000-01-01'), task(2, '2000-01-02'), task(3, iso)],
     },
     holdings: {
       baseCurrency: 'USD',

@@ -1,5 +1,6 @@
 import { dayKey, formatDay, weekdayOf } from '@spaces/core/format'
-import { weekBand } from '#/lib/timeline/weeks'
+import type { Whose } from '#/lib/list/whose'
+import { monthBand, monthName, weekBand } from '#/lib/timeline/weeks'
 import { isoDay, shiftDay, waitFor } from './day'
 import type { MeetingRecord } from './day'
 import type { MeetingsFilters } from './filter'
@@ -12,15 +13,6 @@ import type { MeetingsFilters } from './filter'
 
 export const MEETINGS_TABS = ['upcoming', 'past'] as const
 export type MeetingsTab = (typeof MEETINGS_TABS)[number]
-
-/** Whose meetings the list holds: the reader's, or the whole team's. */
-export const WHOSE = ['mine', 'everyone'] as const
-export type Whose = (typeof WHOSE)[number]
-
-export const WHOSE_LABEL: Record<Whose, string> = {
-  mine: 'Mine',
-  everyone: 'Everyone',
-}
 
 /** How many past meetings one page of Past reads. */
 export const PAST_STEP = 50
@@ -217,33 +209,6 @@ export function pastDay(startsAt: string, today: string): string {
   return weekBand(startsAt, today) === 'This week'
     ? weekdayOf(startsAt)
     : formatDay(startsAt, today)
-}
-
-const MONTHS = [
-  'January',
-  'February',
-  'March',
-  'April',
-  'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December',
-]
-
-/** A month's name: `September`. */
-export const monthName = (month: string): string =>
-  MONTHS[Number(month.slice(5, 7)) - 1] ?? month
-
-/** A month band's name: `September`, with the year when not `today`'s. */
-function monthBand(month: string, today: string): string {
-  const name = monthName(month)
-  return month.slice(0, 4) === dayKey(today).slice(0, 4)
-    ? name
-    : `${name} ${month.slice(0, 4)}`
 }
 
 /** The local month a row falls in: `2026-09`. */

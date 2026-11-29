@@ -405,6 +405,7 @@ describe('E10 · one ink object on a page: the folder', () => {
       'o.$objectSlug',
       'files',
       'portfolio',
+      'tasks',
     ]) {
       const text = read(`routes/_app/${list}.tsx`)
       expect(text, list).toMatch(/<ListPage(?: fixed=\{asTable\})?>/)
@@ -864,6 +865,7 @@ describe('E7 · one icon list, one brand mark', () => {
       'components/provider-mark.tsx',
       'components/record/record-parts.tsx',
       'components/space-overview.tsx',
+      'components/tasks/task-box.tsx',
       'components/today/day-strip.tsx',
       'components/twinkle.tsx',
       'components/ui/ask-control.tsx',

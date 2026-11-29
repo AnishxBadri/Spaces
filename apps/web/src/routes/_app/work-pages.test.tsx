@@ -20,9 +20,9 @@ import { ClockProvider } from '#/components/clock'
  * The heads and bands of the work pages — Tasks, Notes, Meetings, Mandate
  * and Review — each mounted under a memory router whose ids mirror the
  * app's (`_app` → the page), on fixture data:
- * - Tasks: the title alone, `Open n · Done n` as the page's folder tabs, caps group
- *   heads, the row `···`, the composer as the last row, and `?record=`
- *   reaching the read.
+ * - Tasks: the title and `+ New task`, `Open n · Done` with `Mine · Everyone`,
+ *   the urgency bands and the two rows, the row `···`, an older `?record=`
+ *   reading as `about`, and a tab with nothing in it.
  * - Notes: the meta line, `This week` and `Earlier` bands, the fold.
  * - Meetings: the tab bar counted by the server, not by the rows sent.
  * - Mandate: the meta and the save state, sans labels, the geography field.
@@ -253,66 +253,96 @@ const aTask = (over: Record<string, unknown>) => ({
 })
 
 const TASKS = {
-  open: [
+  tab: 'open',
+  widened: false,
+  rows: [
     aTask({
       content: 'Chase the data room',
       dueDate: '2026-10-13',
       entities: [FLENT],
     }),
     aTask({ content: 'Send the memo', dueDate: '2026-10-15' }),
-    aTask({ content: 'Re-mark', dueDate: '2026-10-17' }),
+    aTask({
+      content: 'Re-mark',
+      dueDate: '2026-10-17',
+      assigneeId: 'u-kavya',
+      assigneeName: 'Kavya Iyer',
+    }),
     aTask({ content: 'Revisit', dueDate: '2026-11-20' }),
   ],
-  done: Array.from({ length: 12 }, (_, i) =>
-    aTask({ content: `Closed ${i}`, doneAt: '2026-10-10T09:00:00.000Z' }),
-  ),
-  record: null,
+  nextCursor: null,
+  openCount: 4,
+  any: true,
+  team: true,
+  about: null,
+  focus: null,
 }
 
 describe('Tasks', () => {
-  it('is the title and + New task, Open · Done as the folder tabs, caps groups, and the composer as the last row', async () => {
+  it('is the title and + New task, Open n · Done with Mine · Everyone, the urgency bands, and due-now rows written large', async () => {
     fns.listTasks.mockResolvedValue(TASKS)
     await mount('tasks', '/tasks')
-    await until('the head', () => title() === 'Tasks')
+    await until(
+      'the rows',
+      () => document.querySelector('[data-task-row]') !== null,
+    )
+    expect(title()).toBe('Tasks')
     expect(headMeta()).toBeNull()
     expect(head()).toEqual(['New task'])
-    const bar = document.querySelector('[data-head-tabs]')
+    // Mine is the default, and the read asks for it.
+    expect(fns.listTasks).toHaveBeenCalledWith({
+      data: { tab: 'open', whose: 'mine' },
+    })
     expect(
-      Array.from(bar?.querySelectorAll('[role="tab"]') ?? []).map(
+      Array.from(document.querySelectorAll('[role="tab"]')).map(
         (el) => el.textContent,
       ),
-    ).toEqual(['Open4', 'Done12'])
+    ).toEqual(['Open4', 'Done'])
+    expect(
+      document.querySelector('[role="radio"][aria-checked="true"]')
+        ?.textContent,
+    ).toBe('Mine')
     // The ledger is the folder's body, the page's one hairline frame.
     expect(
       document.querySelector('[data-page-body] > [data-folder]'),
     ).not.toBeNull()
-    expect(text('section h2')).toEqual([
-      'OVERDUE',
-      'TODAY · THU 15 OCT',
-      'THIS WEEK · THROUGH SUN 18 OCT',
-      'LATER',
+    expect(text('[data-band] h3')).toEqual([
+      'Overdue',
+      'Today',
+      'This week',
+      'November',
     ])
     expect(
-      document.querySelector('section h2 .text-destructive')?.textContent,
-    ).toBe('OVERDUE')
-    // The record in graphite; the due figure through formatDue.
-    const first = document.querySelector('[data-task-row]')
-    expect(first?.textContent).toContain('Flent')
-    expect(first?.textContent).toContain('−2d')
-    // The viewer's own name is never printed on a row.
-    expect(first?.textContent).not.toContain(ME.name)
-    // No hover trash: delete lives in the row's ···.
-    expect(document.querySelector('[aria-label^="Delete task"]')).toBeNull()
-    const last = Array.from(document.querySelectorAll('section ol')).at(
-      -1,
-    )?.lastElementChild
-    expect(last?.textContent).toBe('+New taskT')
+      document.querySelector('[data-band] h3 .text-destructive')?.textContent,
+    ).toBe('Overdue')
+    const rows = Array.from(document.querySelectorAll('[data-task-row]'))
+    expect(rows.map((r) => r.getAttribute('data-task-row'))).toEqual([
+      'tall',
+      'tall',
+      'small',
+      'small',
+    ])
+    expect(rows[0]?.textContent).toContain('Flent')
+    expect(rows[0]?.textContent).toContain('2d late')
+    // The viewer's own name is never printed; another member's is.
+    expect(rows[0]?.textContent).not.toContain(ME.name)
+    expect(rows[2]?.textContent).toContain('Kavya Iyer')
+    expect(rows[2]?.textContent).toContain('Sat 17 Oct')
+    expect(rows[3]?.textContent).toContain('20 Nov')
+    // No composer row: the head's button and `T` make a task.
+    expect(document.body.textContent).not.toContain('+New taskT')
+    expect(document.querySelector('[data-table-foot]')?.textContent).toBe(
+      '4 tasks',
+    )
   })
 
   it('a row’s ··· opens its records, moves, copies, and deletes last', async () => {
     fns.listTasks.mockResolvedValue(TASKS)
     await mount('tasks', '/tasks')
-    await until('the rows', () => title() === 'Tasks')
+    await until(
+      'the rows',
+      () => document.querySelector('[data-task-row]') !== null,
+    )
     expect(await menuItems('More for Chase the data room')).toEqual([
       'Open Flent',
       'Move toTue 13 Oct ›',
@@ -321,21 +351,39 @@ describe('Tasks', () => {
     ])
   })
 
-  it('`?record=` narrows the read and names the record on the band', async () => {
+  it('reads an older `?record=` as `about`: Everyone, and the record as a chip', async () => {
     fns.listTasks.mockResolvedValue({
       ...TASKS,
-      open: TASKS.open.slice(0, 1),
-      done: [],
-      record: { id: FLENT.id, name: 'Flent', kind: 'company' },
+      rows: TASKS.rows.slice(0, 1),
+      openCount: 1,
+      about: { id: FLENT.id, name: 'Flent', kind: 'company' },
     })
     await mount('tasks', `/tasks?record=${FLENT.id}`)
-    await until('the band', () => title() === 'Tasks')
-    expect(fns.listTasks).toHaveBeenCalledWith({
-      data: { includeDone: true, focus: undefined, record: FLENT.id },
-    })
-    expect(document.querySelector('[data-task-scope]')?.textContent).toContain(
-      'On Flent',
+    await until('the chip', () =>
+      Boolean(
+        document
+          .querySelector('[data-applied-filter="about"]')
+          ?.textContent.includes('About Flent'),
+      ),
     )
+    expect(fns.listTasks).toHaveBeenCalledWith({
+      data: { tab: 'open', whose: 'everyone', about: FLENT.id },
+    })
+    expect(
+      document.querySelector('[role="radio"][aria-checked="true"]')
+        ?.textContent,
+    ).toBe('Everyone')
+  })
+
+  it('a tab that matches nothing is one line and `Show done`, the tabs kept', async () => {
+    fns.listTasks.mockResolvedValue({ ...TASKS, rows: [], openCount: 0 })
+    await mount('tasks', '/tasks')
+    await until('the line', () =>
+      Boolean(document.body.textContent.includes('No open tasks')),
+    )
+    expect(document.body.textContent).toContain('Show done')
+    expect(document.querySelectorAll('[role="tab"]')).toHaveLength(2)
+    expect(document.querySelector('[data-band]')).toBeNull()
   })
 })
 

@@ -68,7 +68,7 @@ function loadedWith(over: {
   return {
     empty: false,
     tasks: {
-      open: over.tasks ?? Array.from({ length: 10 }, (_, i) => task(i)),
+      rows: over.tasks ?? Array.from({ length: 10 }, (_, i) => task(i)),
     },
     holdings: {
       baseCurrency: 'USD',

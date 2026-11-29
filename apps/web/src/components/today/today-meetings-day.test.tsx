@@ -129,7 +129,7 @@ const settle = () =>
 function loaded() {
   return {
     empty: false,
-    tasks: { open: [] },
+    tasks: { rows: [] },
     holdings: {
       baseCurrency: 'USD',
       holdings: [],

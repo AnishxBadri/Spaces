@@ -39,7 +39,9 @@ import {
 import { browserTimeZone } from '#/lib/time-zone'
 import type { MeetingsFilters } from '#/lib/meetings/filter'
 import { defaultOpen, nextToday, upcomingHorizon } from '#/lib/meetings/list'
-import type { MeetingsTab, Whose } from '#/lib/meetings/list'
+import type { MeetingsTab } from '#/lib/meetings/list'
+import { keepWhose, useStoredWhose } from '#/lib/list/whose'
+import type { Whose } from '#/lib/list/whose'
 import { meetingsSearch } from '#/lib/route-search'
 import { listMeetings } from '#/lib/server-fns'
 
@@ -93,41 +95,6 @@ function useSplit(): boolean | null {
   )
 }
 
-/** The reader's last `Mine · Everyone`, kept in this browser. */
-const WHOSE_KEY = 'spaces.meetings.whose'
-
-function readWhose(): Whose | null {
-  try {
-    const v = window.localStorage.getItem(WHOSE_KEY)
-    return v === 'mine' || v === 'everyone' ? v : null
-  } catch {
-    return null
-  }
-}
-
-function keepWhose(whose: Whose) {
-  try {
-    window.localStorage.setItem(WHOSE_KEY, whose)
-  } catch {
-    // Storage refused (a private window): the URL still holds the choice.
-  }
-}
-
-/**
- * The remembered choice, read after mount so the server and the first
- * client render agree; `ready` once it has been read.
- */
-function useStoredWhose(): { stored: Whose | null; ready: boolean } {
-  const [state, setState] = useState<{
-    stored: Whose | null
-    ready: boolean
-  }>({ stored: null, ready: false })
-  useEffect(() => {
-    setState({ stored: readWhose(), ready: true })
-  }, [])
-  return state
-}
-
 /**
  * The left pane: the whole folder below the split, 480px beside the right
  * one from it, an ink line between them: the list and the open item are two
@@ -140,6 +107,9 @@ const LIST_PANE =
 const OPEN_PANE = 'hidden min-h-0 min-w-0 flex-1 bg-bone min-[1100px]:flex'
 
 const MEETINGS_QUERY = 'meetings'
+
+/** Where the reader's last `Mine · Everyone` here is kept. */
+const WHOSE_KEY = 'spaces.meetings.whose'
 
 /** Where a page of the list was read from: the instants travel with Past's cursor. */
 type PageParam = { now: string; until: string; cursor: string } | null
@@ -157,7 +127,7 @@ function MeetingsPage() {
   const go = Route.useNavigate()
   const queries = useQueryClient()
   const tab: MeetingsTab = search.tab ?? 'upcoming'
-  const { stored, ready } = useStoredWhose()
+  const { stored, ready } = useStoredWhose(WHOSE_KEY)
   const q = search.q ?? ''
   const { with: withId, member, kind, wu, cancelled } = search
   const allFilters = useMemo(
@@ -378,7 +348,7 @@ function MeetingsPage() {
         }
         whose={first === undefined || !first.team ? null : whose}
         onWhoseChange={(w) => {
-          keepWhose(w)
+          keepWhose(WHOSE_KEY, w)
           void go({
             search: (prev) => ({
               ...prev,

@@ -3,7 +3,9 @@ import { uuidString } from '@spaces/core/attributes/registry'
 import { PROVIDER_TABS } from '#/lib/connections/provider-view'
 import { EMAIL_TABS, THREAD_FILTERS } from '#/lib/email/threads'
 import { MONTH } from '#/lib/meetings/filter'
-import { MEETINGS_TABS, WHOSE } from '#/lib/meetings/list'
+import { WHOSE } from '#/lib/list/whose'
+import { MEETINGS_TABS } from '#/lib/meetings/list'
+import { TASKS_TABS } from '#/lib/tasks/bands'
 import { composeSearchShape, modalSearchShape } from '#/lib/modal-search'
 import { caught, fallback, searchValidator } from '#/lib/search-validator'
 
@@ -126,9 +128,20 @@ export const usageSearch = searchValidator(
   }),
 )
 
-/** `/tasks`: the row a hit lands on, and the record the list narrows to. */
+/**
+ * `/tasks`: the tab (`done`, else Open), `Mine · Everyone`, the record the
+ * list is about (`about`; an older link's `record` reads the same), and the
+ * row a hit lands on (`task`). A malformed value catches to undefined: the
+ * page renders at its defaults, with no error.
+ */
 export const tasksSearch = searchValidator(
-  Schema.Struct({ task: caught(uuidString), record: caught(uuidString) }),
+  Schema.Struct({
+    tab: caught(Schema.Literals(TASKS_TABS)),
+    whose: caught(Schema.Literals(WHOSE)),
+    about: caught(uuidString),
+    record: caught(uuidString),
+    task: caught(uuidString),
+  }),
 )
 
 /** `/join` and `/reset`: the raw token the link carries; none reads as `''`. */

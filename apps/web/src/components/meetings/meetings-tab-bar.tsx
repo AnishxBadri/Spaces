@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react'
 import { FolderGround } from '#/components/page-header'
-import { Segmented } from '#/components/ui/segmented'
-import { TabDivider, Tabs } from '#/components/ui/tabs'
-import { WHOSE, WHOSE_LABEL } from '#/lib/meetings/list'
-import type { MeetingCounts, MeetingsTab, Whose } from '#/lib/meetings/list'
+import { WhoseControl } from '#/components/list/whose-control'
+import { Tabs } from '#/components/ui/tabs'
+import type { Whose } from '#/lib/list/whose'
+import type { MeetingCounts, MeetingsTab } from '#/lib/meetings/list'
 
 /**
  * The Meetings page's folder bar: `Upcoming` and `Past` with their counts,
@@ -50,18 +50,11 @@ export function MeetingsTabBar({
         ]}
         trail={
           <>
-            {whose === null ? null : (
-              <>
-                <TabDivider />
-                <Segmented
-                  label="Whose meetings"
-                  value={whose}
-                  options={WHOSE.map((w) => ({ id: w, label: WHOSE_LABEL[w] }))}
-                  onChange={onWhoseChange}
-                  className="shrink-0"
-                />
-              </>
-            )}
+            <WhoseControl
+              label="Whose meetings"
+              whose={whose}
+              onChange={onWhoseChange}
+            />
             <span className="flex-1" />
             {trail}
           </>

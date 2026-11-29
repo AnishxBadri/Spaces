@@ -61,3 +61,30 @@ export function upcomingSplit<T extends { at: string }>(
     past: rows.filter((r) => !(Date.parse(r.at) > at)),
   }
 }
+
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+]
+
+/** A month's name from its key (`2026-09`): `September`. */
+export const monthName = (month: string): string =>
+  MONTH_NAMES[Number(month.slice(5, 7)) - 1] ?? month
+
+/** A month band's name: `September`, with the year when not `today`'s. */
+export function monthBand(month: string, today: string): string {
+  const name = monthName(month)
+  return month.slice(0, 4) === dayKey(today).slice(0, 4)
+    ? name
+    : `${name} ${month.slice(0, 4)}`
+}

@@ -50,33 +50,40 @@ export const createTask = createServerFn({ method: 'POST' })
   })
 
 /**
- * Open tasks, and — with `includeDone` — the Done window; `record` narrows
- * both to the tasks linked to one record. `focus` is the
- * task a `/tasks?task=<id>` link lands on; the payload carries it even when
- * it closed too long ago to sit in the window. The read states its own
- * invariants and lives outside the server-fn modules so a test can call it
- * without a request; this is the request half only.
+ * One tab of the Tasks list for one params object: `tab` (Open unless
+ * named), `whose` (everyone's unless `mine`, which the reader's session
+ * turns into the assignee), `about` a record, Done's `cursor`, and `focus`,
+ * the task a `/tasks?task=<id>` link lands on, carried even when it closed
+ * too long ago to sit on the first page. The read lives outside the
+ * server-fn modules so a test can call it without a request; this is the
+ * request half only.
  */
 export const listTasks = createServerFn()
   .validator(
     input(
       Schema.UndefinedOr(
         Schema.Struct({
-          includeDone: Schema.optional(Schema.Boolean),
+          tab: Schema.optional(Schema.Literals(['open', 'done'])),
+          whose: Schema.optional(Schema.Literals(['mine', 'everyone'])),
+          about: Schema.optional(uuid),
+          cursor: Schema.optional(
+            Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,400}$/)),
+          ),
           focus: Schema.optional(uuid),
-          record: Schema.optional(uuid),
         }),
       ),
     ),
   )
   .handler(async ({ data }) => {
-    await requireUser()
+    const u = await requireUser()
     const { listTasksProgram } = await import('#/lib/tasks/list')
     const { effectFn } = await import('./effect')
     return effectFn(listTasksProgram)({
-      includeDone: data?.includeDone,
+      tab: data?.tab ?? 'open',
+      assignee: data?.whose === 'mine' ? u.id : undefined,
+      about: data?.about,
+      cursor: data?.cursor,
       focus: data?.focus,
-      record: data?.record,
     })
   })
 

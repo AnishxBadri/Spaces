@@ -793,6 +793,15 @@
 }
 
 /**
+ * A task box that is due now stands proud of the row on a 2px ink offset,
+ * so pressing it reads as pushing it in. A material, not an elevation: the
+ * box is still on the sheet.
+ */
+@utility box-raised {
+  box-shadow: 2px 2px 0 0 var(--hairline);
+}
+
+/**
  * A window lands: it fades in while its solid offset grows 0→3px in three
  * steps over 180ms, never scaling. Under reduced motion the base layer's
  * switch makes it instant.

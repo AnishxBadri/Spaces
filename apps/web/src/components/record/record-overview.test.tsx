@@ -427,7 +427,7 @@ describe('the three bands', () => {
       'FilesAll files ›',
     ])
     expect(el.querySelector('a[href^="/tasks"]')?.getAttribute('href')).toBe(
-      `/tasks?record=${RECORD.id}`,
+      `/tasks?about=${RECORD.id}`,
     )
 
     const task = el.querySelector('[data-task="t1"]')

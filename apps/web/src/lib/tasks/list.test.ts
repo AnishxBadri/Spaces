@@ -46,13 +46,15 @@ async function seed() {
 }
 
 async function list(input: {
-  includeDone?: boolean
+  tab?: 'open' | 'done'
+  assignee?: string
+  about?: string
+  cursor?: string
   focus?: string
-  record?: string
 }) {
   const { Effect } = await import('effect')
   const { listTasksProgram } = await import('./list')
-  return Effect.runPromise(listTasksProgram(input))
+  return Effect.runPromise(listTasksProgram({ tab: 'open', ...input }))
 }
 
 describe('listTasks with a focused task', () => {
@@ -62,45 +64,97 @@ describe('listTasks with a focused task', () => {
     seeded = await seed()
   })
 
-  it('returns a closed task that falls outside the 50-row Done window', async () => {
+  it('returns a closed task that falls outside the first page of Done', async () => {
     const { oldest } = seeded
 
-    const unfocused = await list({ includeDone: true })
-    expect(unfocused.done).toHaveLength(50)
-    expect(unfocused.done.some((t) => t.id === oldest)).toBe(false)
+    const unfocused = await list({ tab: 'done' })
+    expect(unfocused.rows).toHaveLength(50)
+    expect(unfocused.rows.some((t) => t.id === oldest)).toBe(false)
+    expect(unfocused.nextCursor).not.toBeNull()
 
-    const focused = await list({ includeDone: true, focus: oldest })
-    expect(focused.done).toHaveLength(51)
-    // Appended last: it is older than every row in the window, so the
+    // Asked for on Open, a closed task puts the read on Done.
+    const focused = await list({ tab: 'open', focus: oldest })
+    expect(focused.tab).toBe('done')
+    expect(focused.focus).toBe(oldest)
+    expect(focused.rows).toHaveLength(51)
+    // Appended last: it is older than every row on the page, so the
     // Done log still reads newest first.
-    expect(focused.done.at(-1)?.id).toBe(oldest)
-    expect(focused.done.at(-1)?.content).toBe('Closed 0')
-    const doneAts = focused.done.map((t) => t.doneAt ?? '')
+    expect(focused.rows.at(-1)?.id).toBe(oldest)
+    const doneAts = focused.rows.map((t) => t.doneAt ?? '')
     expect(doneAts).toEqual([...doneAts].sort().reverse())
   })
 
-  it('does not duplicate a task the payload already carries', async () => {
+  it('pages Done by its cursor, the last page closing on the oldest', async () => {
+    const { oldest } = seeded
+    const first = await list({ tab: 'done' })
+    const second = await list({
+      tab: 'done',
+      cursor: first.nextCursor ?? '',
+    })
+    expect(second.rows.map((t) => t.id)).toEqual([oldest])
+    expect(second.nextCursor).toBeNull()
+    // Open's count rides along on Done, under the same filters.
+    expect(second.openCount).toBe(1)
+  })
+
+  it('does not duplicate a task the page already carries', async () => {
     const { open } = seeded
-    const result = await list({ includeDone: true, focus: open })
-    expect(result.open.filter((t) => t.id === open)).toHaveLength(1)
-    expect(result.done).toHaveLength(50)
-    expect(result.done.some((t) => t.id === open)).toBe(false)
+    const result = await list({ focus: open })
+    expect(result.tab).toBe('open')
+    expect(result.rows.filter((t) => t.id === open)).toHaveLength(1)
   })
 
   it('renders an unknown id as no focus at all', async () => {
-    const result = await list({ includeDone: true, focus: randomUUID() })
-    expect(result.open).toHaveLength(1)
-    expect(result.done).toHaveLength(50)
-  })
-
-  it('leaves Done empty when it was not asked for', async () => {
-    const { oldest } = seeded
-    const result = await list({ focus: oldest })
-    expect(result.done).toEqual([])
+    const result = await list({ tab: 'done', focus: randomUUID() })
+    expect(result.focus).toBeNull()
+    expect(result.tab).toBe('done')
+    expect(result.rows).toHaveLength(50)
   })
 })
 
-describe('listTasks narrowed to a record', () => {
+describe('listTasks under Mine and under Everyone', () => {
+  it('reads one member’s tasks by assignee, everyone’s without, and widens for a focused task Mine would hide', async () => {
+    const { db } = await import('@spaces/db')
+    const { task } = await import('@spaces/db/schema/tasks')
+    const { user } = await import('@spaces/db/schema/auth')
+    const me = await actorId()
+    const kavya = randomUUID()
+    await db.insert(user).values({
+      id: kavya,
+      name: 'Kavya Iyer',
+      email: `kavya-${kavya}@fund.example`,
+    })
+    const rows = await db
+      .insert(task)
+      .values([
+        { content: 'Mine to do', assigneeId: me, createdBy: me },
+        { content: 'Kavya to do', assigneeId: kavya, createdBy: me },
+      ])
+      .returning({ id: task.id, content: task.content })
+    const theirs = rows.find((r) => r.content === 'Kavya to do')?.id ?? ''
+
+    const mine = await list({ assignee: me })
+    const minePlain = mine.rows.map((t) => t.content)
+    expect(minePlain).toContain('Mine to do')
+    expect(minePlain).not.toContain('Kavya to do')
+    expect(mine.openCount).toBe(mine.rows.length)
+    expect(mine.team).toBe(true)
+
+    const everyone = await list({})
+    const other = everyone.rows.find((t) => t.content === 'Kavya to do')
+    expect(everyone.rows.map((t) => t.content)).toEqual(
+      expect.arrayContaining(['Mine to do', 'Kavya to do']),
+    )
+    // Each row names its assignee, for a page to print the others'.
+    expect(other?.assigneeName).toBe('Kavya Iyer')
+
+    const hit = await list({ assignee: me, focus: theirs })
+    expect(hit.widened).toBe(true)
+    expect(hit.rows.some((t) => t.id === theirs)).toBe(true)
+  })
+})
+
+describe('listTasks about a record', () => {
   it('lists only the tasks linked to the record, open and done, and names it', async () => {
     const { db } = await import('@spaces/db')
     const { entity } = await import('@spaces/db/schema')
@@ -135,18 +189,16 @@ describe('listTasks narrowed to a record', () => {
       { taskId: id('Chase Other'), entityId: other.id },
     ])
 
-    const narrowed = await list({ includeDone: true, record: flent.id })
-    expect(narrowed.open.map((t) => t.content)).toEqual(['Chase Flent'])
-    expect(narrowed.done.map((t) => t.content)).toEqual(['Closed on Flent'])
-    expect(narrowed.record).toEqual({
-      id: flent.id,
-      name: 'Flent',
-      kind: 'company',
-    })
+    const open = await list({ about: flent.id })
+    expect(open.rows.map((t) => t.content)).toEqual(['Chase Flent'])
+    expect(open.about).toEqual({ id: flent.id, name: 'Flent', kind: 'company' })
+    const done = await list({ tab: 'done', about: flent.id })
+    expect(done.rows.map((t) => t.content)).toEqual(['Closed on Flent'])
 
-    const everything = await list({ includeDone: true })
-    expect(everything.record).toBeNull()
-    expect(everything.open.map((t) => t.content)).toEqual(
+    const everything = await list({})
+    expect(everything.about).toBeNull()
+    expect(everything.any).toBe(true)
+    expect(everything.rows.map((t) => t.content)).toEqual(
       expect.arrayContaining(['Chase Flent', 'Chase Other', 'Unlinked']),
     )
   })

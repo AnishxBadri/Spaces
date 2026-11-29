@@ -254,7 +254,7 @@ function TodayLedger({
   // So does the headline count; a reload of the page's data counts again.
   const headlines = useTodayHeadlines(now === null ? null : dayKey(now), data)
 
-  const dueTasks = tasks.open.filter((t) => t.dueDate && t.dueDate <= today)
+  const dueTasks = tasks.rows.filter((t) => t.dueDate && t.dueDate <= today)
   const overdue = dueTasks.filter((t) => t.dueDate && t.dueDate < today).length
 
   // Live holdings: priced, not written off, with money in.

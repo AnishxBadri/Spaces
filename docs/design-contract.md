@@ -381,8 +381,10 @@ whole app.
   reduced motion.
 - **Row exit.** A row that leaves because you acted on it strikes through and fades over
   150ms, the write held until the transition ends; it keeps its height until it
-  unmounts. An irreversible-feeling exit pairs with Undo in the toast; a truly
-  irreversible one (delete) asks first.
+  unmounts. Finishing a task presses its box in first (pine, the check, the words
+  struck, 180ms) and then fades the row (`useFinishTask`); under reduced motion the
+  row leaves without the press. An irreversible-feeling exit pairs with Undo in the
+  toast; a truly irreversible one (delete) asks first.
 - **Toast** rises 8px as it fades in, 180 / 120ms, sonner's own slide overridden.
 - **A pending button** disarms, swaps its label (`Save` → `Saving…`) and holds the width
   it had armed (No-Shift). No spinner.
@@ -598,6 +600,8 @@ hand-rolling one.
 | `Badge`, `badgeClasses`, `badgeTint`                                              | `apps/web/src/components/ui/badge.tsx`                   | the square option badge — takes the option row + index, `archived` and `unselected`                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `Select`, `selectClasses`                                                         | `apps/web/src/components/ui/select.tsx`                  | the one picker — an Input-height trigger, a paper sheet, `width` and `inset` per caller                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `Checkbox`, `checkboxClasses`                                                     | `apps/web/src/components/ui/checkbox.tsx`                | the 14px square that fills with pine; a button, never a native control                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `TaskBox`, `PixelCheck`                                                           | `apps/web/src/components/tasks/task-box.tsx`             | a task's box, wherever a task is a row: 20px standing on a 2px ink offset (`box-raised`) for a task due now, 14px for every other; at rest on paper, pressed in pine with the pixel check, done in ink with the check in paper; `Checkbox` stays the box for everything that is not a task                                                                                                                                                                                                                                        |
+| `TallTaskRow`, `SmallTaskRow`, `useFinishTask`                                    | `apps/web/src/components/tasks/task-rows.tsx`            | the two task rows (A task row, below); `useFinishTask` (`finish-task.ts`) finishes one: the press, the strike, the row leaving, `Task done` with `Undo`                                                                                                                                                                                                                                                                                                                                                                           |
 | `Stamp`, `spaceStamp`                                                             | `apps/web/src/components/ui/stamp.tsx`                   | the ink stamp — a plain ink rectangle, 22px, the kind only in mono caps; outlined with the day when archived                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `Tabs`, `nextTabIndex`                                                            | `apps/web/src/components/ui/tabs.tsx`                    | the folder (E5, E10) — a 44px bar on the ground with a hairline foot and no fill (bone when pinned), sentence-case sans tabs 12px padded, mono counts hidden at 0, the open tab paper in ink on three sides and a pixel over the foot, `TabDivider` before the toolbar, ←→ Home End; with `children` the body is the `folder` utility. `FolderBody`: that body drawn apart from its bar. `plain`: the inner bar inside a rule card, all rule                                                                                      |
 | `Segmented`                                                                       | `apps/web/src/components/ui/segmented.tsx`               | the bounded switch — 28px, a bone-deep box, the selected segment paper, counts inside; a nested switch under a tab bar, never a second tab row                                                                                                                                                                                                                                                                                                                                                                                    |
@@ -686,6 +690,9 @@ Every interactive element ships default, hover, focus-visible, active and disabl
 - **Checkbox.** A 14px square that fills with pine and carries a 10px check; unchecked
   rests on paper in a hairline and tints to bone on hover. A `<button role="checkbox">`:
   every call site writes through a server fn when toggled, so no form needs its value.
+  A task's own box is `TaskBox`, not this: 20px with a 2px ink offset for a task due
+  now, 14px otherwise, pressed in pine with a pixel check, done in ink with the check
+  in paper.
 - **Badge.** Square, 18–20px, mono 11 medium, 6px inset, the option's tint and ink.
   `Badge` takes the option row and its index, never a colour the caller resolved, so the
   board, Today and the registry land on one hue for one stage. `archived` is struck
@@ -718,8 +725,20 @@ Every interactive element ships default, hover, focus-visible, active and disabl
   then in graphite who took part and the ✦ summary (H2).
 - **The composer row.** Adding to a stream never starts from a corner button: a 40px
   row with a pine `+`, graphite hint text and the key that opens the real window
-  (`+ Log a call, meeting, or note…  L`). The Tasks page grows it into the composer
-  band.
+  (`+ Log a call, meeting, or note…  L`). The Tasks page has none: its head's
+  `+ New task` and `T` open the task window.
+- **A task row** (D113) comes in two sizes. A task overdue or due today is the tall
+  row, 60px: the 20px raised box, the task in serif at the head step (17 / 24) with
+  the records it is about under it, each led by its kind icon in graphite, and
+  `6d late` in crimson mono at the end (nothing when it is due today). Every other
+  task is the small row, 40px: the 14px box, the task in sans at the body step, a
+  320px lane of its records, and a 96px mono day lane (`Sat 28 Nov` this week and
+  next, `17 Dec` after, blank with no day) whose click opens the day sheet in place.
+  The assignee's name, sans ink in a 120px lane, prints before the end lane only
+  when the task is not the reader's; a bare `···` shows on hover. The words open the
+  task window. A done row is the small row with the ink box, its words not struck,
+  and the day it closed in the lane (`Tue`, `18 Nov`). A record's section, Today and
+  a write-up's list draw the same rows, choosing the end lane and the records.
 - **The board.** 224px columns whose head is a mini readout (stage badge, count, Σ,
   median) on a hairline. Paper cards on rules: the 1-bit mark and name, a mono
   `company · check` with days in stage (crimson past 2× median), `close 13 Oct · Nd`

@@ -25,8 +25,10 @@ import {
   toggledValue,
 } from '#/lib/meetings/filter'
 import type { MeetingsFilters } from '#/lib/meetings/filter'
-import { monthName, monthsByYear, upcomingHorizon } from '#/lib/meetings/list'
-import type { MeetingsTab, Whose } from '#/lib/meetings/list'
+import { monthsByYear, upcomingHorizon } from '#/lib/meetings/list'
+import type { MeetingsTab } from '#/lib/meetings/list'
+import type { Whose } from '#/lib/list/whose'
+import { monthName } from '#/lib/timeline/weeks'
 import { listMeetingFacets, searchEntities } from '#/lib/server-fns'
 import type { MeetingFacets } from '#/lib/server-fns'
 import { cn } from '#/lib/utils'

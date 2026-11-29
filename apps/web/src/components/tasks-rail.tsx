@@ -58,7 +58,7 @@ function useEntityTasks(entityId: string) {
 
 /** The `/tasks` list narrowed to one record: an Overview band's way out. */
 export function recordTasksHref(entityId: string): string {
-  return `/tasks?record=${encodeURIComponent(entityId)}`
+  return `/tasks?about=${encodeURIComponent(entityId)}`
 }
 
 /**
@@ -91,7 +91,7 @@ export function TasksBand({
       <Band
         label="Tasks"
         link={
-          // A plain link: `/tasks` reads `?record=` on its own.
+          // A plain link: `/tasks` reads `?about=` on its own.
           <a
             href={recordTasksHref(entityId)}
             className="focus-ring hover:text-foreground"
