@@ -682,20 +682,24 @@ function TextLikeEditor({ def, value, onSave, variant }: Props) {
       ) : null}
     </span>
   )
-  if (href === null) return box
+  if (!(variant === 'field' && def.type === 'url')) return box
+  // One shape with or without the link: wrapping the box only once the draft
+  // reads as a url would remount the input under the second slash typed.
   return (
     <span className="flex w-full min-w-0 items-center gap-1">
       {box}
-      <a
-        href={href}
-        target="_blank"
-        rel="noreferrer"
-        aria-label={`Open ${def.name}`}
-        title={href}
-        className="focus-ring flex size-6 shrink-0 items-center justify-center text-ui text-graphite transition-colors duration-150 ease-out-quart hover:text-foreground"
-      >
-        ↗
-      </a>
+      {href === null ? null : (
+        <a
+          href={href}
+          target="_blank"
+          rel="noreferrer"
+          aria-label={`Open ${def.name}`}
+          title={href}
+          className="focus-ring flex size-6 shrink-0 items-center justify-center text-ui text-graphite transition-colors duration-150 ease-out-quart hover:text-foreground"
+        >
+          ↗
+        </a>
+      )}
     </span>
   )
 }
