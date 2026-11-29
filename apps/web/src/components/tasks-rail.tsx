@@ -1,32 +1,36 @@
 import { useCallback, useEffect, useState } from 'react'
-import { toast } from 'sonner'
 import { Band, EmptyRow } from './ledger-section'
-import { Checkbox } from './ui/checkbox'
-import { listEntityTasks, setTaskDone } from '#/lib/server-fns'
-import { formatDue } from '@spaces/core/format'
+import { listEntityTasks } from '#/lib/server-fns'
 import { useClock } from '#/components/clock'
-import { openNewTask, useTasksChanged } from '#/lib/tasks/window'
-import { cn } from '#/lib/utils'
+import { useFinishTask } from '#/components/tasks/finish-task'
+import { useMoveTask } from '#/components/tasks/move-task'
+import { useTaskMenu } from '#/components/tasks/task-menu'
+import {
+  DueDayButton,
+  LateLane,
+  SmallTaskRow,
+} from '#/components/tasks/task-rows'
+import { TaskComposerRow } from '#/components/tasks/task-window'
+import { dueLane, lateLabel } from '#/lib/tasks/bands'
+import { openNewTask, openTask, useTasksChanged } from '#/lib/tasks/window'
 
-type OpenTask = {
-  id: string
-  content: string
-  dueDate: string | null
-  assigneeName: string
-}
+type EntityTasks = Awaited<ReturnType<typeof listEntityTasks>>
+
+const NONE: EntityTasks = { rows: [], total: 0, readerId: '' }
 
 /**
  * A record's open tasks, fetched where they are drawn so record routes don't
- * each grow a loader dependency. `tasks` is null until the first answer.
+ * each grow a loader dependency. Null until the first answer; a failed read
+ * draws as none open.
  */
 function useEntityTasks(entityId: string) {
-  const [tasks, setTasks] = useState<Array<OpenTask> | null>(null)
+  const [read, setRead] = useState<EntityTasks | null>(null)
 
   const load = useCallback(async () => {
     try {
-      setTasks(await listEntityTasks({ data: { entityId } }))
+      setRead(await listEntityTasks({ data: { entityId } }))
     } catch {
-      setTasks([])
+      setRead(NONE)
     }
   }, [entityId])
 
@@ -34,26 +38,17 @@ function useEntityTasks(entityId: string) {
     let alive = true
     listEntityTasks({ data: { entityId } })
       .then((t) => {
-        if (alive) setTasks(t)
+        if (alive) setRead(t)
       })
       .catch(() => {
-        if (alive) setTasks([])
+        if (alive) setRead(NONE)
       })
     return () => {
       alive = false
     }
   }, [entityId])
 
-  async function complete(id: string) {
-    try {
-      await setTaskDone({ data: { id, done: true } })
-      void load()
-    } catch {
-      toast.error('Could not complete the task')
-    }
-  }
-
-  return { tasks, load, complete }
+  return { read, load }
 }
 
 /** The `/tasks` list narrowed to one record: an Overview band's way out. */
@@ -62,11 +57,12 @@ export function recordTasksHref(entityId: string): string {
 }
 
 /**
- * An Overview's Tasks group, a record's or a space's: `TASKS … All tasks ›` on a band, a 40px
- * row per open task (a 14px checkbox, the task in ink, its due day in a
- * 72px mono lane, crimson once overdue), then `+ New task` with `T` in
- * its end lane. With nothing open it is the one `Tasks +` row. Each opens
- * the task window on this record; a task written anywhere reloads the group.
+ * An Overview's Tasks group, a record's or a space's: `TASKS … All tasks ›`
+ * on a band, then everyone's open tasks about it in the Tasks page's small
+ * row (the record itself left off each), five at most and then `n more ›`,
+ * then `+ New task` with `T`. With nothing open it is the one `Tasks +` row.
+ * Ticking a row finishes it with `Undo`; a task written anywhere reloads the
+ * group.
  */
 export function TasksBand({
   entityId,
@@ -77,70 +73,102 @@ export function TasksBand({
   entityName: string
   entityKind: string
 }) {
-  const { tasks, load, complete } = useEntityTasks(entityId)
+  const { read, load } = useEntityTasks(entityId)
   const { today } = useClock()
-  const preset = { id: entityId, name: entityName, kind: entityKind }
+  const finisher = useFinishTask({ reload: load })
+  const move = useMoveTask()
+  // Rows a confirmed delete is fading out, until the re-read drops them.
+  const [deleting, setDeleting] = useState<ReadonlySet<string>>(new Set())
+  const { menuFor, windows } = useTaskMenu({
+    today,
+    deleteSteps: (t) => ({
+      leave: () => {
+        setDeleting((s) => new Set(s).add(t.id))
+        return new Promise<void>((done) => window.setTimeout(done, 150))
+      },
+      settle: () =>
+        void load().then(() =>
+          setDeleting((s) => {
+            const next = new Set(s)
+            next.delete(t.id)
+            return next
+          }),
+        ),
+    }),
+  })
   useTasksChanged(() => void load())
 
-  if (tasks === null) return null
-  if (tasks.length === 0)
-    return <EmptyRow name="Tasks" onAdd={() => openNewTask([preset])} />
+  if (read === null) return null
+  if (read.rows.length === 0)
+    return (
+      <>
+        <EmptyRow
+          name="Tasks"
+          onAdd={() =>
+            openNewTask([{ id: entityId, name: entityName, kind: entityKind }])
+          }
+        />
+        {windows}
+      </>
+    )
 
+  // A plain link: `/tasks` reads `?about=` on its own and opens on Everyone.
+  const all = recordTasksHref(entityId)
+  const more = read.total - read.rows.length
   return (
     <section aria-label="Tasks" className="flex flex-col">
       <Band
         label="Tasks"
         link={
-          // A plain link: `/tasks` reads `?about=` on its own.
-          <a
-            href={recordTasksHref(entityId)}
-            className="focus-ring hover:text-foreground"
-          >
+          <a href={all} className="focus-ring hover:text-foreground">
             All tasks ›
           </a>
         }
       />
       <ol>
-        {tasks.map((t) => {
-          const overdue = t.dueDate !== null && t.dueDate < today
+        {read.rows.map((t) => {
+          const late = lateLabel(t.dueDate, today)
           return (
-            <li
+            <SmallTaskRow
               key={t.id}
-              data-task={t.id}
-              className="flex h-ledger-row items-center gap-3 border-b border-rule px-3"
-            >
-              <Checkbox
-                checked={false}
-                onCheckedChange={() => void complete(t.id)}
-                aria-label={`Complete: ${t.content}`}
-              />
-              <span className="min-w-0 flex-1 truncate text-body text-foreground">
-                {t.content}
-              </span>
-              <span
-                data-due
-                className={cn(
-                  'w-22 shrink-0 text-right mono text-micro whitespace-nowrap',
-                  overdue ? 'text-destructive' : 'text-graphite',
-                )}
-              >
-                {t.dueDate === null ? '' : formatDue(t.dueDate, today)}
-              </span>
-            </li>
+              task={t}
+              phase={deleting.has(t.id) ? 'leaving' : finisher.phaseOf(t.id)}
+              onToggle={() => finisher.finish(t)}
+              onOpen={() => openTask(t)}
+              menu={menuFor(t)}
+              who={t.assigneeId === read.readerId ? null : t.assigneeName}
+              omit={entityId}
+              end={
+                late === null ? (
+                  <DueDayButton
+                    task={t}
+                    label={dueLane(t.dueDate, today)}
+                    today={today}
+                    onMove={(day) => void move(t, day)}
+                  />
+                ) : (
+                  <LateLane label={late} size="small" />
+                )
+              }
+            />
           )
         })}
       </ol>
-      <button
-        type="button"
-        onClick={() => openNewTask([preset])}
-        className="focus-ring-inset flex h-ledger-row w-full min-w-0 items-center gap-3 border-b border-rule px-3 text-left text-ui text-graphite transition-colors hover:text-foreground"
-      >
-        <span className="w-3.5 shrink-0 text-center mono text-ui text-primary">
-          +
-        </span>
-        <span className="min-w-0 flex-1 truncate">New task</span>
-        <kbd className="w-22 shrink-0 text-right mono text-micro">T</kbd>
-      </button>
+      {more > 0 ? (
+        <a
+          href={all}
+          data-more-tasks
+          className="focus-ring-inset flex h-ledger-row items-center gap-3.5 border-b border-rule px-(--inset) text-label text-graphite transition-colors duration-150 ease-out-quart hover:bg-row-hover hover:text-foreground"
+        >
+          {/* The box's lane, so the count starts under the tasks' words. */}
+          <span aria-hidden className="w-5.5 shrink-0" />
+          {`${String(more)} more ›`}
+        </a>
+      ) : null}
+      <div className="border-b border-rule">
+        <TaskComposerRow />
+      </div>
+      {windows}
     </section>
   )
 }

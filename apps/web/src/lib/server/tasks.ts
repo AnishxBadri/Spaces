@@ -1,9 +1,8 @@
 import { createServerFn } from '@tanstack/react-start'
 import { Effect, Schema } from 'effect'
-import { and, asc, eq, isNull } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import { db } from '@spaces/db'
-import { task, taskEntity } from '@spaces/db/schema/tasks'
-import { user } from '@spaces/db/schema/auth'
+import { task } from '@spaces/db/schema/tasks'
 import { requireUser } from './shared'
 import { input } from './input'
 import { serverQuery } from './query'
@@ -95,31 +94,18 @@ export const listDueTaskDays = createServerFn().handler(async () => {
   return effectFn(dueDaysProgram)()
 })
 
-const listEntityTasksProgram = Effect.fn('listEntityTasksProgram')(function* (
-  entityId: string,
-) {
-  return yield* serverQuery(() =>
-    db
-      .select({
-        id: task.id,
-        content: task.content,
-        dueDate: task.dueDate,
-        assigneeName: user.name,
-      })
-      .from(taskEntity)
-      .innerJoin(task, eq(task.id, taskEntity.taskId))
-      .innerJoin(user, eq(user.id, task.assigneeId))
-      .where(and(eq(taskEntity.entityId, entityId), isNull(task.doneAt)))
-      .orderBy(asc(task.dueDate)),
-  )
-})
-
+/**
+ * A record's or a space's Tasks section: its first open tasks, how many are
+ * open, and the reader, whose own tasks the rows print no name on.
+ */
 export const listEntityTasks = createServerFn()
   .validator(input(Schema.Struct({ entityId: uuid })))
   .handler(async ({ data }) => {
-    await requireUser()
+    const u = await requireUser()
+    const { entityTasksProgram } = await import('#/lib/tasks/entity-tasks')
     const { effectFn } = await import('./effect')
-    return effectFn(listEntityTasksProgram)(data.entityId)
+    const read = await effectFn(entityTasksProgram)(data.entityId)
+    return { ...read, readerId: u.id }
   })
 
 const setTaskDoneProgram = Effect.fn('setTaskDoneProgram')(function* (

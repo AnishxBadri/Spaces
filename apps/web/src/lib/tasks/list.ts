@@ -120,6 +120,9 @@ const linkedEntitiesProgram = Effect.fn('linkedEntitiesProgram')(function* (
   return map
 })
 
+/** A record's Tasks section builds its rows' records the same way. */
+export { linkedEntitiesProgram }
+
 /** Every read here selects the same row, with the assignee's name. */
 const selectTasks = () =>
   db

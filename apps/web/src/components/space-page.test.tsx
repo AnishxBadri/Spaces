@@ -76,6 +76,10 @@ vi.mock('#/lib/server-fns', () => {
     'untagFromSpace',
     'updateTerm',
   ]
+  // The Tasks section's read: none open.
+  fns
+    .get('listEntityTasks')
+    .mockResolvedValue({ rows: [], total: 0, readerId: '' })
   return Object.fromEntries(names.map((n) => [n, fns.get(n)]))
 })
 

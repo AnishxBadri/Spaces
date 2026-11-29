@@ -65,7 +65,16 @@ type OpenTask = {
   id: string
   content: string
   dueDate: string | null
+  assigneeId: string
   assigneeName: string
+  doneAt: null
+  createdAt: string
+  entities: Array<{
+    id: string
+    name: string
+    kind: string
+    objectSlug: string | null
+  }>
 }
 
 const tasks = vi.hoisted(() => {
@@ -74,7 +83,13 @@ const tasks = vi.hoisted(() => {
 })
 
 vi.mock('#/lib/server-fns', () => ({
-  listEntityTasks: vi.fn(() => Promise.resolve(tasks.current)),
+  listEntityTasks: vi.fn(() =>
+    Promise.resolve({
+      rows: tasks.current,
+      total: tasks.current.length,
+      readerId: 'u-reader',
+    }),
+  ),
   setTaskDone: vi.fn(() => Promise.resolve()),
 }))
 vi.mock('@tanstack/react-router', () => ({
@@ -393,7 +408,11 @@ describe('the three bands', () => {
         id: 't1',
         content: 'Send the term sheet',
         dueDate: '2026-10-20',
+        assigneeId: 'u-reader',
         assigneeName: 'Anish',
+        doneAt: null,
+        createdAt: '2026-10-01T10:00:00.000Z',
+        entities: [{ ...RECORD, objectSlug: null }],
       },
     ]
     const tabs: Array<string> = []
@@ -431,11 +450,12 @@ describe('the three bands', () => {
     )
 
     const task = el.querySelector('[data-task="t1"]')
-    expect(cls(task)).toContain('h-ledger-row')
+    expect(task?.getAttribute('data-task-row')).toBe('small')
     expect(task?.textContent).toContain('Send the term sheet')
-    expect(cls(task?.querySelector('[data-due]'))).toEqual(
-      expect.arrayContaining(['w-22', 'mono', 'text-destructive']),
-    )
+    // The reader's own task names no one, and the record is not printed on its own row.
+    expect(task?.textContent).not.toContain('Anish')
+    expect(task?.textContent).not.toContain('Flent')
+    expect(task?.textContent).toContain('6d late')
     expect(el.textContent).toContain('New task')
 
     // Thread T1 is its newest message with a count of two.
