@@ -122,6 +122,9 @@ function TaskForm({
   const [error, setError] = useState<string | null>(null)
   const words = useRef<HTMLInputElement>(null)
   const members = useMembers()
+  // A sheet that closes on a pick hands focus back to the words, so `↵`
+  // saves rather than reopening the sheet.
+  const toWords = useCallback(() => words.current?.focus(), [])
 
   async function save() {
     const text = content.trim()
@@ -247,6 +250,7 @@ function TaskForm({
             today={today}
             due={due}
             onPick={setDue}
+            focusAfterPick={toWords}
             trigger={
               <FootField
                 mark={<Calendar />}
@@ -264,6 +268,7 @@ function TaskForm({
               members={members}
               selected={assignee.id}
               onPick={setAssignee}
+              focusAfterPick={toWords}
               trigger={
                 <FootField mark={<User />} set aria-label="Assigned to">
                   {assignee.id === me.id
@@ -276,6 +281,7 @@ function TaskForm({
           <AboutSheet
             records={records}
             onPick={(r) => setRecords((rs) => [...rs, r])}
+            focusAfterPick={toWords}
           />
         </div>
         {editing === null ? (
@@ -359,14 +365,18 @@ function MemberSheet({
   selected,
   onPick,
   trigger,
+  focusAfterPick,
 }: {
   me: Member
   members: ReadonlyArray<Member>
   selected: string
   onPick: (m: Member) => void
   trigger: ReactElement
+  /** Takes focus when the sheet closes on a pick, not on `Esc`. */
+  focusAfterPick: () => void
 }) {
   const [open, setOpen] = useState(false)
+  const picked = useRef(false)
   const ordered = [
     me,
     ...members
@@ -374,9 +384,24 @@ function MemberSheet({
       .sort((a, b) => a.name.localeCompare(b.name)),
   ]
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        if (next) picked.current = false
+        setOpen(next)
+      }}
+    >
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent align="start" className="w-60 p-0">
+      <PopoverContent
+        align="start"
+        className="w-60 p-0"
+        onCloseAutoFocus={(e) => {
+          if (!picked.current) return
+          picked.current = false
+          e.preventDefault()
+          focusAfterPick()
+        }}
+      >
         <ul
           aria-label="Assign to"
           className="flex max-h-64 flex-col overflow-y-auto"
@@ -387,6 +412,7 @@ function MemberSheet({
                 type="button"
                 onClick={() => {
                   onPick(m)
+                  picked.current = true
                   setOpen(false)
                 }}
                 aria-current={m.id === selected ? 'true' : undefined}
@@ -418,9 +444,11 @@ type AboutHit = TaskRecord & { name: string }
 function AboutSheet({
   records,
   onPick,
+  focusAfterPick,
 }: {
   records: ReadonlyArray<TaskRecord>
   onPick: (r: TaskRecord) => void
+  focusAfterPick: () => void
 }) {
   const search = useCallback(
     async (q: string): Promise<ReadonlyArray<AboutHit>> => {
@@ -452,6 +480,7 @@ function AboutSheet({
         onPick(hit)
         return Promise.resolve()
       }}
+      focusAfterPick={focusAfterPick}
       trigger={
         <FootField mark={<Link />} set={false}>
           About

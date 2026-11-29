@@ -12,6 +12,8 @@ import { setTaskDone } from '#/lib/server-fns'
  * again undoes it.
  * - `reload` re-reads the caller's list. A row keeps its phase until that
  *   read lands, so it never flashes back between the write and the reload.
+ *   A list the router reads (Today) passes none: the router's one read is
+ *   then both the list's and the shell's.
  */
 
 /** Where a row is in leaving: pressed in, then fading out. */
@@ -26,7 +28,11 @@ const reducedMotion = () =>
   typeof window.matchMedia === 'function' &&
   window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-export function useFinishTask({ reload }: { reload: () => Promise<unknown> }): {
+export function useFinishTask({
+  reload,
+}: {
+  reload?: (() => Promise<unknown>) | undefined
+}): {
   phaseOf: (id: string) => FinishPhase | undefined
   finish: (task: { readonly id: string }) => void
   reopen: (task: { readonly id: string }) => void
@@ -57,10 +63,15 @@ export function useFinishTask({ reload }: { reload: () => Promise<unknown> }): {
         )
         return false
       }
-      await reload().catch(() => undefined)
-      setPhase(id, null)
-      // The shell's `n due` reads through the router.
-      void router.invalidate()
+      if (reload === undefined) {
+        await router.invalidate().catch(() => undefined)
+        setPhase(id, null)
+      } else {
+        await reload().catch(() => undefined)
+        setPhase(id, null)
+        // The shell's `n due` reads through the router.
+        void router.invalidate()
+      }
       return true
     },
     [reload, router, setPhase],

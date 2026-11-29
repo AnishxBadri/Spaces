@@ -190,6 +190,7 @@ export function PickPopover<THit extends PickHit>({
   open: held,
   onOpenChange,
   align = 'end',
+  focusAfterPick,
 }: {
   trigger: ReactElement
   placeholder: string
@@ -205,8 +206,14 @@ export function PickPopover<THit extends PickHit>({
   onOpenChange?: ((open: boolean) => void) | undefined
   /** Which edge of the trigger the sheet lines up with. */
   align?: 'start' | 'end' | undefined
+  /**
+   * Takes focus when the sheet closes on a pick; omitted, focus returns to
+   * the trigger. A close by `Esc` or a click outside always returns it.
+   */
+  focusAfterPick?: (() => void) | undefined
 }) {
   const [own, setOwn] = useState(false)
+  const picked = useRef(false)
   const open = held ?? own
   const setOpen = (next: boolean) => {
     setOwn(next)
@@ -252,6 +259,7 @@ export function PickPopover<THit extends PickHit>({
     setPending(true)
     try {
       await onPick(hit)
+      picked.current = true
       close()
     } catch (err) {
       toast.error(
@@ -265,10 +273,23 @@ export function PickPopover<THit extends PickHit>({
   return (
     <Popover
       open={open}
-      onOpenChange={(next) => (next ? setOpen(true) : close())}
+      onOpenChange={(next) => {
+        if (!next) return close()
+        picked.current = false
+        setOpen(true)
+      }}
     >
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent align={align} className="flex w-72 flex-col p-0">
+      <PopoverContent
+        align={align}
+        className="flex w-72 flex-col p-0"
+        onCloseAutoFocus={(e) => {
+          if (!picked.current || focusAfterPick === undefined) return
+          picked.current = false
+          e.preventDefault()
+          focusAfterPick()
+        }}
+      >
         <input
           autoFocus
           value={q}

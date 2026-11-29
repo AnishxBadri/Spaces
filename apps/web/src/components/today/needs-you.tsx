@@ -636,8 +636,11 @@ export function NeedsYou({
   readout: { id: ReadoutFilter; label: string } | null
   /** The attention read is still coming: its rows are not in yet. */
   loading: boolean
-  /** Re-reads the rows once a task is finished, so it has left them. */
-  reload: () => Promise<unknown>
+  /**
+   * Re-reads the rows once a task is finished, so it has left them. Omitted,
+   * the router's read does it, as on Today, whose rows the loader reads.
+   */
+  reload?: (() => Promise<unknown>) | undefined
   /** Opens a meeting, a mark or an action item's meeting in place; links open the rest. */
   onOpen: (row: NeedsYouRow) => void
   taskMenu: (task: MenuTask) => Array<MoreMenuEntry>

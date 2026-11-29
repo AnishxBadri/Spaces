@@ -493,7 +493,6 @@ function TodayLedger({
                   : { id: pinnedFilter.id, label: pinnedFilter.segment }
               }
               loading={attention.state === 'pending'}
-              reload={() => router.invalidate()}
               onOpen={(row) => {
                 if (row.kind === 'meeting') openMeeting(row.id)
                 else if (row.kind === 'mark') setMarkFor(row.holdingId)

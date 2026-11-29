@@ -165,22 +165,45 @@ export function DayPopover({
   due,
   onPick,
   align = 'start',
+  focusAfterPick,
 }: {
   trigger: ReactElement
   today: string
   due: string | null
   onPick: (day: string | null) => void
   align?: 'start' | 'end' | undefined
+  /**
+   * Takes focus when the sheet closes on a pick; omitted, focus returns to
+   * the trigger. A close by `Esc` or a click outside always returns it.
+   */
+  focusAfterPick?: (() => void) | undefined
 }) {
   const [open, setOpen] = useState(false)
+  const picked = useRef(false)
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        if (next) picked.current = false
+        setOpen(next)
+      }}
+    >
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent align={align} className="w-60 p-0">
+      <PopoverContent
+        align={align}
+        className="w-60 p-0"
+        onCloseAutoFocus={(e) => {
+          if (!picked.current || focusAfterPick === undefined) return
+          picked.current = false
+          e.preventDefault()
+          focusAfterPick()
+        }}
+      >
         <DaySheet
           today={today}
           due={due}
           onPick={(day) => {
+            picked.current = true
             setOpen(false)
             onPick(day)
           }}
