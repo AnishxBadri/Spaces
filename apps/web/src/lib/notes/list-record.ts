@@ -16,6 +16,7 @@ import { noteExcerpt } from './excerpt'
 import { notesViaProgram } from './via'
 import type { NoteVia } from './via-mark'
 import { viewerSelf } from '#/lib/timeline/record'
+import { interactionHolders } from '#/lib/interactions/holders'
 
 /**
  * The notes of one record, in three lanes — the record-page twin of
@@ -112,33 +113,14 @@ const lane = Effect.fn('listRecordNotes.lane')(function* (
   )
 })
 
-/** Whose meetings a record reads: its own, and on a deal its company's and contacts'. */
-const meetingHolders = Effect.fn('listRecordNotes.meetingHolders')(function* (
-  recordId: string,
-) {
-  const derived = yield* query(() =>
-    db
-      .select({ id: link.toEntityId })
-      .from(link)
-      .innerJoin(entity, eq(entity.id, link.fromEntityId))
-      .where(
-        and(
-          eq(link.fromEntityId, recordId),
-          eq(entity.kind, 'deal'),
-          eq(link.relation, 'references'),
-          inArray(link.attrSlug, ['company', 'people']),
-        ),
-      ),
-  )
-  return [...new Set([recordId, ...derived.map((r) => r.id)])]
-})
-
 /** The meetings lane: write-ups and `interaction_note` rows, newest meeting first. */
 const meetingLane = Effect.fn('listRecordNotes.meetingLane')(function* (
   userId: string,
   recordId: string,
 ) {
-  const holders = yield* meetingHolders(recordId)
+  const holders = yield* interactionHolders(recordId).pipe(
+    Effect.mapError((cause) => new NoteListFailed({ cause })),
+  )
   const onMeeting = and(
     inArray(interactionEntity.entityId, holders),
     inArray(interaction.kind, ['meeting', 'call']),

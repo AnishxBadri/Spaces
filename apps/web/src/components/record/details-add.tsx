@@ -12,6 +12,9 @@ import { cn } from '#/lib/utils'
 /** One match the composer can add: a record, a space. */
 export type PickHit = { id: string; name: string }
 
+/** What a picker says once a typed term's search answers with nothing. */
+const NOTHING_MATCHES = 'Nothing matches.'
+
 /**
  * A details section's `+ Add …` row that searches in place: type a name, ↵
  * adds the highlighted match, the row stays open for the next one, esc or an
@@ -35,6 +38,9 @@ export function DetailsPickRow({
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   const [hits, setHits] = useState<ReadonlyArray<PickHit>>([])
+  // The typed term the shown `hits` answer: the empty line follows the last
+  // answer, so it neither shows before a search returns nor blinks per key.
+  const [answered, setAnswered] = useState<string | null>(null)
   const [active, setActive] = useState(0)
   const [pending, setPending] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -43,6 +49,7 @@ export function DetailsPickRow({
     const term = q.trim()
     if (!term) {
       setHits([])
+      setAnswered(null)
       return
     }
     let alive = true
@@ -51,10 +58,13 @@ export function DetailsPickRow({
         .then((rows) => {
           if (!alive) return
           setHits(rows)
+          setAnswered(term)
           setActive(0)
         })
         .catch(() => {
-          if (alive) setHits([])
+          if (!alive) return
+          setHits([])
+          setAnswered(null)
         })
     }, 120)
     return () => {
@@ -67,6 +77,7 @@ export function DetailsPickRow({
     setOpen(false)
     setQ('')
     setHits([])
+    setAnswered(null)
   }
 
   async function pick(hit: PickHit) {
@@ -75,6 +86,7 @@ export function DetailsPickRow({
       await onPick(hit)
       setQ('')
       setHits([])
+      setAnswered(null)
       inputRef.current?.focus()
     } catch (err) {
       toast.error(
@@ -90,6 +102,7 @@ export function DetailsPickRow({
   }
 
   const term = q.trim()
+  const nothing = term !== '' && !!answered && hits.length === 0
   return (
     <div className="flex flex-col border-t border-rule">
       <div className="flex h-row items-center gap-2.5">
@@ -128,42 +141,38 @@ export function DetailsPickRow({
           className="h-full min-w-0 flex-1 bg-transparent text-ui outline-none placeholder:text-graphite"
         />
       </div>
-      {term ? (
+      {nothing ? (
+        <p className="mb-2 flex h-8 items-center border border-rule bg-paper px-3 text-ui text-graphite">
+          {NOTHING_MATCHES}
+        </p>
+      ) : term && hits.length > 0 ? (
         <ol
           role="listbox"
           aria-label="Matches"
           className="mb-2 border border-rule bg-paper"
         >
-          {hits.length === 0 ? (
-            <li className="flex h-8 items-center px-3 text-label text-graphite">
-              No match.
+          {hits.map((h, i) => (
+            <li
+              key={h.id}
+              role="option"
+              aria-selected={i === active}
+              onMouseDown={(e) => {
+                // Before the input blurs, so the row survives to add.
+                e.preventDefault()
+                void pick(h)
+              }}
+              onMouseEnter={() => setActive(i)}
+              className={cn(
+                'flex h-8 cursor-pointer items-center gap-3 border-b border-rule px-3 text-ui last:border-b-0',
+                i === active && 'bg-bone',
+              )}
+            >
+              <span className="min-w-0 flex-1 truncate">{h.name}</span>
+              {i === active ? (
+                <kbd className="shrink-0 mono text-micro text-graphite">↵</kbd>
+              ) : null}
             </li>
-          ) : (
-            hits.map((h, i) => (
-              <li
-                key={h.id}
-                role="option"
-                aria-selected={i === active}
-                onMouseDown={(e) => {
-                  // Before the input blurs, so the row survives to add.
-                  e.preventDefault()
-                  void pick(h)
-                }}
-                onMouseEnter={() => setActive(i)}
-                className={cn(
-                  'flex h-8 cursor-pointer items-center gap-3 border-b border-rule px-3 text-ui last:border-b-0',
-                  i === active && 'bg-bone',
-                )}
-              >
-                <span className="min-w-0 flex-1 truncate">{h.name}</span>
-                {i === active ? (
-                  <kbd className="shrink-0 mono text-micro text-graphite">
-                    ↵
-                  </kbd>
-                ) : null}
-              </li>
-            ))
-          )}
+          ))}
         </ol>
       ) : null}
     </div>
@@ -221,6 +230,9 @@ export function PickPopover<THit extends PickHit>({
   }
   const [q, setQ] = useState('')
   const [hits, setHits] = useState<ReadonlyArray<THit>>([])
+  // The typed term the shown `hits` answer: the empty line follows the last
+  // answer, so it neither shows before a search returns nor blinks per key.
+  const [answered, setAnswered] = useState<string | null>(null)
   const [active, setActive] = useState(0)
   const [pending, setPending] = useState(false)
 
@@ -229,6 +241,7 @@ export function PickPopover<THit extends PickHit>({
     const term = q.trim()
     if (!term && !eager) {
       setHits([])
+      setAnswered(null)
       return
     }
     let alive = true
@@ -237,10 +250,13 @@ export function PickPopover<THit extends PickHit>({
         .then((rows) => {
           if (!alive) return
           setHits(rows)
+          setAnswered(term)
           setActive(0)
         })
         .catch(() => {
-          if (alive) setHits([])
+          if (!alive) return
+          setHits([])
+          setAnswered(null)
         })
     }, 120)
     return () => {
@@ -253,7 +269,11 @@ export function PickPopover<THit extends PickHit>({
     setOpen(false)
     setQ('')
     setHits([])
+    setAnswered(null)
   }
+
+  const term = q.trim()
+  const nothing = term !== '' && !!answered && hits.length === 0
 
   async function pick(hit: THit) {
     setPending(true)
@@ -344,6 +364,11 @@ export function PickPopover<THit extends PickHit>({
               </li>
             ))}
           </ul>
+        ) : null}
+        {nothing ? (
+          <p className="flex h-8 items-center border-b border-rule px-3 text-ui text-graphite">
+            {NOTHING_MATCHES}
+          </p>
         ) : null}
         {foot ? foot(close) : null}
       </PopoverContent>
