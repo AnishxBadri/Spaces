@@ -1,7 +1,28 @@
+import { act, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import type { Root } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ValueEditor } from './value-editor'
 import type { RegistryEntry } from './value-editor'
+
+await vi.hoisted(async () => {
+  const { installHappyGlobals } = await import('#/test/happy-globals')
+  installHappyGlobals()
+})
+
+const toasts = vi.hoisted(() => {
+  type Action = { label: string; onClick: () => void }
+  const shown: Array<{ message: string; action?: Action | undefined }> = []
+  const toast = Object.assign(
+    (message: string, opts?: { action?: Action }) => {
+      shown.push({ message, action: opts?.action })
+    },
+    { error: (message: string) => shown.push({ message }) },
+  )
+  return { shown, toast }
+})
+vi.mock('sonner', () => ({ toast: toasts.toast }))
 
 /**
  * Money reads as money, not `150000`: a currency cell must not fall through
@@ -240,5 +261,113 @@ describe('ValueEditor — an empty cell', () => {
     const button = /<button[^>]*class="([^"]*)"/.exec(html)?.[1] ?? ''
     expect(button.split(' ')).toContain('numeric')
     expect(button.split(' ')).not.toContain('text-left')
+  })
+})
+
+/**
+ * A domain row reads and copies; only its Remove takes it away, and the
+ * toast's Undo writes it back where it was. Mounted in happy-dom, through
+ * Radix, over a host that stores each write the way the rail does.
+ */
+describe('ValueEditor — a multi-value row', () => {
+  const domains: RegistryEntry = {
+    slug: 'domains',
+    name: 'Domains',
+    type: 'domain',
+    isSystem: true,
+    options: { multi: true, identityKey: 'domain' },
+  }
+  const saves: Array<unknown> = []
+  const writeText = vi.fn((_text: string) => Promise.resolve())
+  let root: Root | null = null
+
+  afterEach(() => {
+    act(() => root?.unmount())
+    root = null
+    document.body.replaceChildren()
+    saves.length = 0
+    toasts.shown.length = 0
+    writeText.mockClear()
+  })
+
+  function Host() {
+    const [value, setValue] = useState<unknown>(['peakh2.com', 'peakh2.io'])
+    return (
+      <ValueEditor
+        def={domains}
+        value={value}
+        variant="field"
+        onSave={(next) => {
+          saves.push(next)
+          setValue(next)
+        }}
+      />
+    )
+  }
+
+  const settle = () =>
+    act(async () => {
+      await new Promise((r) => setTimeout(r, 0))
+    })
+
+  async function openEditor() {
+    Reflect.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    })
+    const host = document.createElement('div')
+    document.body.append(host)
+    act(() => {
+      root = createRoot(host)
+      root.render(<Host />)
+    })
+    const trigger = document.querySelector('button[aria-label="Domains"]')
+    if (trigger === null) throw new Error('no trigger')
+    act(() => {
+      trigger.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+      )
+    })
+    await settle()
+  }
+
+  const rows = () =>
+    [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map(
+      (el) => el.textContent.trim(),
+    )
+
+  function press(label: string) {
+    const el = document.querySelector(`[aria-label="${label}"]`)
+    if (!(el instanceof HTMLElement)) throw new Error(`no ${label}`)
+    act(() => el.click())
+  }
+
+  it('copies a value clicked in its row and keeps it', async () => {
+    await openEditor()
+    const value = [
+      ...document.querySelectorAll('[role="menuitem"] .mono'),
+    ].find((el) => el.textContent === 'peakh2.com')
+    if (!(value instanceof HTMLElement)) throw new Error('no row')
+    act(() => value.click())
+    await settle()
+    expect(writeText).toHaveBeenCalledWith('peakh2.com')
+    expect(saves).toEqual([])
+    expect(rows()).toEqual(['peakh2.com', 'peakh2.io', 'Add domain'])
+    expect(document.body.textContent).toContain('Copied')
+  })
+
+  it('removes a value from its Remove, and Undo puts it back first', async () => {
+    await openEditor()
+    press('Remove peakh2.com')
+    expect(saves).toEqual([['peakh2.io']])
+    expect(rows()).toEqual(['peakh2.io', 'Add domain'])
+    expect(writeText).not.toHaveBeenCalled()
+
+    const toast = toasts.shown.at(-1)
+    expect(toast?.message).toBe('Removed peakh2.com')
+    expect(toast?.action?.label).toBe('Undo')
+    act(() => toast?.action?.onClick())
+    expect(saves.at(-1)).toEqual(['peakh2.com', 'peakh2.io'])
+    expect(rows()).toEqual(['peakh2.com', 'peakh2.io', 'Add domain'])
   })
 })

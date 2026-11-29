@@ -1,6 +1,7 @@
 import { ChevronDown, icon } from '#/components/icons'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { KeyboardEvent } from 'react'
+import type { KeyboardEvent, ReactElement } from 'react'
+import { toast } from 'sonner'
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -12,6 +13,7 @@ import {
 import { Input } from '#/components/ui/input'
 import { Popover, PopoverAnchor, PopoverContent } from '#/components/ui/popover'
 import { useCallingCodes } from './calling-codes'
+import { attributeIcon } from './type-icon'
 import { DitherMark, InitialsMark } from '#/components/record/record-parts'
 import { Badge } from '#/components/ui/badge'
 import { Checkbox } from '#/components/ui/checkbox'
@@ -801,19 +803,129 @@ function RecordRefPicker({ def, value, onSave, variant, refNames }: Props) {
   )
 }
 
+/** The noun a multi-value field's add row names: `Add domain`. */
+const MULTI_NOUN: Readonly<Record<string, string>> = {
+  domain: 'domain',
+  email: 'email',
+  phone: 'phone',
+  url: 'URL',
+}
+
 /**
- * A multi-valued `email` / `domain` / `phone`: the values as chips, a box to
- * add one (↵), and each value a menu item that removes it. The write path
- * cleans, de-duplicates and — on an identity attribute — claims every
- * element. A phone is added in E.164 and shown grouped.
+ * Where a value leads: a site in a new tab, an address or a number in the
+ * mail or phone app.
+ */
+function openHref(type: string, v: string): { href: string; web: boolean } {
+  if (type === 'email') return { href: `mailto:${v}`, web: false }
+  if (type === 'phone') return { href: `tel:${v}`, web: false }
+  if (type === 'url') return { href: webHref(v) ?? `https://${v}`, web: true }
+  return { href: `https://${v}`, web: true }
+}
+
+/** How long `Copied` holds before the tooltip lets go. */
+const COPIED_MS = 1000
+
+/** Copies a value and names it as just copied for a moment. */
+function useCopiedValue(): [string | null, (text: string) => void] {
+  const [copied, setCopied] = useState<string | null>(null)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(
+    () => () => {
+      if (timer.current !== null) clearTimeout(timer.current)
+    },
+    [],
+  )
+  return [
+    copied,
+    (text) => {
+      navigator.clipboard.writeText(text).then(
+        () => {
+          setCopied(text)
+          if (timer.current !== null) clearTimeout(timer.current)
+          timer.current = setTimeout(() => setCopied(null), COPIED_MS)
+        },
+        () => toast.error('Could not copy'),
+      )
+    },
+  ]
+}
+
+/** A lane button's name on hover, and `Copied` while a copy holds it open. */
+function LaneTip({
+  label,
+  held = false,
+  children,
+}: {
+  label: string
+  held?: boolean
+  children: ReactElement
+}) {
+  const [hover, setHover] = useState(false)
+  return (
+    <Tooltip open={held || hover} onOpenChange={setHover}>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipContent>{held ? 'Copied' : label}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+/** Hands focus to the next row (or the one before) as `row` leaves the menu. */
+function focusNeighbour(row: Element | null) {
+  const items = [
+    ...(row?.parentElement?.querySelectorAll<HTMLElement>(
+      ':scope > [role="menuitem"]',
+    ) ?? []),
+  ]
+  const i = row instanceof HTMLElement ? items.indexOf(row) : -1
+  if (i < 0) return
+  const next = i + 1 < items.length ? items.at(i + 1) : items.at(i - 1)
+  if (next !== row) next?.focus()
+}
+
+/**
+ * A multi-valued `email` / `domain` / `phone`: every value printed, and a
+ * menu of one row per value ending on `+ Add <noun>`.
+ * - A row copies its value on click or ↵; its lane holds Copy, Open ↗ and
+ *   Remove, and ⌫ removes. A remove is written at once with an Undo that
+ *   puts the value back where it was in the list as it then stands.
+ * - Off the menu, in a cell or a property row, a copy sits after the value
+ *   in the lane the chevron would take, so nothing reflows on hover.
+ * - The list shown is the one last written, so a removed row goes before
+ *   the write returns; a new `value` from the caller replaces it.
+ * The write path cleans, de-duplicates and — on an identity attribute —
+ * claims every element. A phone is added in E.164 and shown grouped.
  */
 function MultiTextPicker({ def, value, onSave, variant }: Props) {
-  const selected: Array<string> = Array.isArray(value) ? value.map(String) : []
+  const [selected, setSelected] = useState<Array<string>>(() =>
+    Array.isArray(value) ? value.map(String) : [],
+  )
+  // What Undo writes against: the list at the moment it is pressed.
+  const latest = useRef(selected)
+  useEffect(() => {
+    const next = Array.isArray(value) ? value.map(String) : []
+    latest.current = next
+    setSelected(next)
+  }, [value])
   const [draft, setDraft] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
   const [focused, setFocused] = useState(false)
+  const [adding, setAdding] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
+  // Set when Esc closes the input, so the add row takes focus back.
+  const refocusAdd = useRef(false)
+  // The key typed on a row that opened the input. It lands once the input
+  // has focus, so the caret sits after it as it would have.
+  const typed = useRef('')
+  useEffect(() => {
+    if (!adding || typed.current === '') return
+    setDraft(typed.current)
+    typed.current = ''
+  }, [adding])
+  const [copied, copy] = useCopiedValue()
   const phone = def.type === 'phone'
   const shown = (v: string) => (phone ? formatPhone(v) : v)
+  const noun = MULTI_NOUN[def.type] ?? def.name.toLowerCase()
+  const Noun = attributeIcon(def)
   const codes = useCallingCodes({
     draft,
     active: phone && focused,
@@ -823,7 +935,16 @@ function MultiTextPicker({ def, value, onSave, variant }: Props) {
   // property row prints every value, one to a line.
   const chips = phone && variant === 'cell' ? selected.slice(0, 1) : selected
   const more = selected.length - chips.length
+  const first = chips.at(0)
   const lines = variant === 'field'
+  // A form is filling a record in, so it keeps the chevron and no copy.
+  const copyable = variant !== 'form'
+
+  function write(next: Array<string>) {
+    latest.current = next
+    setSelected(next)
+    onSave(next.length === 0 ? null : next)
+  }
 
   function add() {
     const raw = draft.trim()
@@ -835,115 +956,294 @@ function MultiTextPicker({ def, value, onSave, variant }: Props) {
     }
     setDraft('')
     setProblem(null)
-    if (!selected.includes(next)) onSave([...selected, next])
+    if (!latest.current.includes(next)) write([...latest.current, next])
   }
 
+  function remove(v: string) {
+    const at = latest.current.indexOf(v)
+    if (at < 0) return
+    write(latest.current.filter((s) => s !== v))
+    toast(`Removed ${shown(v)}`, {
+      action: {
+        label: 'Undo',
+        onClick: () => {
+          const now = latest.current
+          if (now.includes(v)) return
+          write([...now.slice(0, at), v, ...now.slice(at)])
+        },
+      },
+    })
+  }
+
+  const copyAfter = (v: string) =>
+    copyable ? (
+      <LaneTip label="Copy" held={copied === v}>
+        <button
+          type="button"
+          aria-label={`Copy ${shown(v)}`}
+          onClick={() => copy(v)}
+          className="focus-ring pointer-events-auto flex size-4 shrink-0 items-center justify-center text-graphite opacity-0 transition-opacity duration-150 group-focus-within/pick:opacity-100 group-hover/pick:opacity-100 hover:text-foreground focus-visible:opacity-100"
+        >
+          <icon.copy className="size-4" />
+        </button>
+      </LaneTip>
+    ) : null
+
+  const printed = (
+    <span
+      className={cn(
+        'flex min-w-0 flex-1 gap-1',
+        lines
+          ? 'flex-col items-stretch'
+          : // A cell is one 36px line: its chips clip rather than wrap.
+            variant === 'cell'
+            ? 'items-center overflow-hidden'
+            : 'flex-wrap items-center',
+        // Over the trigger, which takes every click the copies do not.
+        copyable && 'pointer-events-none relative',
+      )}
+    >
+      {selected.length === 0 ? (
+        <EmptyDash />
+      ) : (
+        chips.map((v) => (
+          <span key={v} className="flex min-w-0 items-center gap-1">
+            {lines ? (
+              // Bare at rest: the value is the mark, no chip around it.
+              <MiddleCut text={shown(v)} className="mono text-label" />
+            ) : (
+              <span className="flex h-5 items-center truncate border border-rule bg-paper px-1.5 mono text-label">
+                {shown(v)}
+              </span>
+            )}
+            {def.options?.identityKey !== undefined &&
+            isNonIdentityValue(def.options.identityKey, v) ? (
+              <SharedInboxMark />
+            ) : null}
+            {/* A property row copies each line; a cell copies its first. */}
+            {lines ? copyAfter(v) : null}
+          </span>
+        ))
+      )}
+      {more > 0 ? (
+        <span className="mono text-micro text-graphite">+{more}</span>
+      ) : null}
+    </span>
+  )
+
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        aria-label={def.name}
-        className={cn(
-          'group/pick flex min-w-0 items-center gap-1 text-left',
-          variant !== 'cell'
-            ? pickerChrome(variant)
-            : 'focus-ring-inset h-full w-full rounded-md px-1',
-        )}
-      >
+    <DropdownMenu
+      onOpenChange={(open) => {
+        // An empty field has nothing to read: it opens straight to typing.
+        setAdding(open && latest.current.length === 0)
+        setDraft('')
+        setProblem(null)
+      }}
+    >
+      {copyable ? (
         <span
           className={cn(
-            'flex min-w-0 flex-1 gap-1',
-            lines
-              ? 'flex-col items-stretch'
-              : // A cell is one 36px line: its chips clip rather than wrap.
-                variant === 'cell'
-                ? 'items-center overflow-hidden'
-                : 'flex-wrap items-center',
+            'group/pick relative flex min-w-0 items-center gap-1',
+            variant === 'cell'
+              ? 'h-full w-full px-1'
+              : 'min-h-8 w-full rounded-md border border-transparent px-2 py-1 transition-colors hover:border-rule has-[>[data-state=open]]:border-rule',
           )}
         >
-          {selected.length === 0 ? (
-            <EmptyDash />
-          ) : (
-            chips.map((v) => (
-              <span key={v} className="flex min-w-0 items-center gap-1">
-                {lines ? (
-                  // Bare at rest: the value is the mark, no chip around it.
-                  <MiddleCut text={shown(v)} className="mono text-label" />
-                ) : (
-                  <span className="flex h-5 items-center truncate border border-rule bg-paper px-1.5 mono text-label">
-                    {shown(v)}
-                  </span>
-                )}
-                {def.options?.identityKey !== undefined &&
-                isNonIdentityValue(def.options.identityKey, v) ? (
-                  <SharedInboxMark />
-                ) : null}
-              </span>
-            ))
-          )}
-          {more > 0 ? (
-            <span className="mono text-micro text-graphite">+{more}</span>
-          ) : null}
-        </span>
-        <ChevronDown className="size-4 shrink-0 text-graphite opacity-0 transition-opacity group-hover/pick:opacity-100 group-focus-visible/pick:opacity-100 group-data-[state=open]/pick:opacity-100" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-64">
-        <div className="p-1.5">
-          <Input
-            value={draft}
-            autoFocus
-            type={def.type === 'email' ? 'email' : phone ? 'tel' : 'text'}
-            aria-label={`Add to ${def.name}`}
-            aria-invalid={problem !== null}
-            placeholder={
-              def.type === 'email'
-                ? 'name@company.com ↵'
-                : phone
-                  ? '+14155550100 ↵'
-                  : 'company.com ↵'
-            }
-            {...(phone ? codes.inputProps : {})}
-            onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
-            onChange={(e) => {
-              setDraft(e.target.value)
-              setProblem(null)
-            }}
-            onKeyDown={(e) => {
-              e.stopPropagation()
-              if (phone && codes.onKeyDown(e)) return
-              if (e.key === 'Enter') {
-                e.preventDefault()
-                add()
-              }
-            }}
-            className="h-7 mono text-label"
+          {/* The hit area under the print, so a copy beside a value is
+              its sibling and never a button inside a button. */}
+          <DropdownMenuTrigger
+            aria-label={def.name}
+            className={cn(
+              'absolute inset-0 rounded-md',
+              variant === 'cell' ? 'focus-ring-inset' : 'focus-ring',
+            )}
           />
-          {problem ? (
-            <p role="alert" className="pt-1 text-label text-destructive">
-              {problem}
-            </p>
+          {printed}
+          {variant === 'cell' && first !== undefined ? (
+            <span className="pointer-events-none relative flex shrink-0">
+              {copyAfter(first)}
+            </span>
           ) : null}
-        </div>
-        {phone && codes.open ? (
-          <div className="border-b border-rule">{codes.list}</div>
-        ) : null}
-        {selected.map((v) => (
+          {selected.length === 0 ? <span className="size-4 shrink-0" /> : null}
+        </span>
+      ) : (
+        <DropdownMenuTrigger
+          aria-label={def.name}
+          className={cn(
+            'group/pick flex min-w-0 items-center gap-1 text-left',
+            pickerChrome(variant),
+          )}
+        >
+          {printed}
+          <ChevronDown className="size-4 shrink-0 text-graphite opacity-0 transition-opacity group-hover/pick:opacity-100 group-focus-visible/pick:opacity-100 group-data-[state=open]/pick:opacity-100" />
+        </DropdownMenuTrigger>
+      )}
+      <DropdownMenuContent
+        align="start"
+        className="w-64"
+        onEscapeKeyDown={(e) => {
+          // The first esc closes the add input, the second the menu.
+          if (!adding) return
+          e.preventDefault()
+          refocusAdd.current = true
+          setAdding(false)
+          setDraft('')
+          setProblem(null)
+        }}
+        onKeyDown={(e) => {
+          // Typing on a row starts a value: it goes to the add input, never
+          // to the menu's type-ahead.
+          if (e.key.length !== 1 || e.key === ' ') return
+          if (e.metaKey || e.ctrlKey || e.altKey) return
+          e.preventDefault()
+          const key = e.key
+          setProblem(null)
+          if (adding) {
+            input.current?.focus()
+            setDraft((d) => d + key)
+          } else {
+            typed.current = key
+            setAdding(true)
+          }
+        }}
+      >
+        {selected.map((v) => {
+          const open = openHref(def.type, v)
+          return (
+            <DropdownMenuItem
+              key={v}
+              icon={<Noun />}
+              // Reading a value copies it; the menu stays for the next.
+              onSelect={(e) => {
+                e.preventDefault()
+                copy(v)
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== 'Backspace' && e.key !== 'Delete') return
+                e.preventDefault()
+                focusNeighbour(e.currentTarget)
+                remove(v)
+              }}
+              className="group/row h-auto min-h-7 py-1"
+            >
+              {/* Whole, never cut: on touch, the menu is where a long value
+                  is read in full. */}
+              <span className="min-w-0 flex-1 mono text-label break-all">
+                {shown(v)}
+              </span>
+              {/* A fixed lane on every row, shown on hover and while the
+                  row is the keyboard's. */}
+              <span className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover/row:opacity-100 group-data-[highlighted]/row:opacity-100">
+                <LaneTip label="Copy" held={copied === v}>
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    aria-label={`Copy ${shown(v)}`}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      copy(v)
+                    }}
+                    className="flex size-5 items-center justify-center hover:bg-paper"
+                  >
+                    <icon.copy />
+                  </button>
+                </LaneTip>
+                <LaneTip label="Open ↗">
+                  <a
+                    href={open.href}
+                    {...(open.web
+                      ? { target: '_blank', rel: 'noreferrer' }
+                      : {})}
+                    tabIndex={-1}
+                    aria-label={`Open ${shown(v)}`}
+                    onClick={(e) => e.stopPropagation()}
+                    className="flex size-5 items-center justify-center hover:bg-paper"
+                  >
+                    <icon.openOutside />
+                  </a>
+                </LaneTip>
+                <LaneTip label="Remove">
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    aria-label={`Remove ${shown(v)}`}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      focusNeighbour(
+                        e.currentTarget.closest('[role="menuitem"]'),
+                      )
+                      remove(v)
+                    }}
+                    className="flex size-5 items-center justify-center hover:bg-paper"
+                  >
+                    <icon.close className="text-destructive" />
+                  </button>
+                </LaneTip>
+              </span>
+            </DropdownMenuItem>
+          )
+        })}
+        {adding ? (
+          <div className="p-1">
+            <Input
+              ref={input}
+              value={draft}
+              autoFocus
+              type={def.type === 'email' ? 'email' : phone ? 'tel' : 'text'}
+              aria-label={`Add to ${def.name}`}
+              aria-invalid={problem !== null}
+              placeholder={
+                def.type === 'email'
+                  ? 'name@company.com ↵'
+                  : phone
+                    ? '+14155550100 ↵'
+                    : 'company.com ↵'
+              }
+              {...(phone ? codes.inputProps : {})}
+              onFocus={() => setFocused(true)}
+              onBlur={() => setFocused(false)}
+              onChange={(e) => {
+                setDraft(e.target.value)
+                setProblem(null)
+              }}
+              onKeyDown={(e) => {
+                // Esc reaches the menu's own handler, which closes the
+                // input; every other key stays in it.
+                if (e.key === 'Escape') return
+                e.stopPropagation()
+                if (phone && codes.onKeyDown(e)) return
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  add()
+                }
+              }}
+              className="h-7 mono text-label"
+            />
+            {problem ? (
+              <p role="alert" className="pt-1 text-label text-destructive">
+                {problem}
+              </p>
+            ) : null}
+          </div>
+        ) : (
           <DropdownMenuItem
-            key={v}
-            aria-label={`Remove ${v}`}
-            icon={<icon.close />}
-            onSelect={() => {
-              const next = selected.filter((s) => s !== v)
-              onSave(next.length === 0 ? null : next)
+            ref={(el) => {
+              if (el === null || !refocusAdd.current) return
+              refocusAdd.current = false
+              el.focus()
+            }}
+            icon={<icon.new />}
+            onSelect={(e) => {
+              e.preventDefault()
+              setAdding(true)
             }}
           >
-            {/* Whole, never cut: on touch, the menu is where a long value
-                is read in full. */}
-            <span className="min-w-0 mono text-label break-all">
-              {shown(v)}
-            </span>
+            Add {noun}
           </DropdownMenuItem>
-        ))}
+        )}
+        {phone && adding && codes.open ? (
+          <div className="border-t border-rule">{codes.list}</div>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -954,7 +1254,8 @@ function SharedInboxMark() {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <span className="shrink-0 mono text-micro text-graphite">
+        {/* Its tooltip still opens over a print that lets clicks through. */}
+        <span className="pointer-events-auto shrink-0 mono text-micro text-graphite">
           shared inbox
         </span>
       </TooltipTrigger>
