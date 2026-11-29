@@ -1,4 +1,4 @@
-import { Effect, Schema } from 'effect'
+import { Effect, Schema, SchemaTransformation } from 'effect'
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { entity, entitySpace, objectDef, space } from '@spaces/db/schema'
@@ -14,8 +14,8 @@ import {
   McpToolRefused,
 } from '@spaces/core/writes/read/record'
 import { proposableEntity } from './tools-propose'
-import { DRAFT_07, ISO_DAY } from './input-schema'
-import type { ToolInputSchema } from './input-schema'
+import { advertise } from '#/lib/schema-keywords'
+import { ISO_DAY } from './input-schema'
 import type { ProposeCaller } from './tools-propose'
 
 /**
@@ -40,81 +40,58 @@ const CARD_KINDS = [
 
 const nonEmpty = Schema.String.check(Schema.isMinLength(1))
 
-/** Trimmed, then between 1 and `max` long. */
-const trimmed = (max: number) =>
-  Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(max))
+/**
+ * Trimmed, then between 1 and `max` long. The bounds hold after the trim, so
+ * the sent string only advertises them: padding past `max` is still taken.
+ */
+const trimmed = (max: number, description: string) =>
+  Schema.String.annotate({
+    expected: 'a string that will be decoded as a trimmed string',
+  })
+    .check(advertise({ minLength: 1, maxLength: max }))
+    .annotate({ description })
+    .pipe(
+      Schema.decodeTo(
+        Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(max)),
+        SchemaTransformation.trim(),
+      ),
+    )
 
-/** `propose_card`'s input, decoded where Ask calls it. */
+/** `propose_card`'s input, decoded where Ask calls it and listed from here. */
 export const proposeCardInput = Schema.Struct({
-  kind: Schema.Literals(CARD_KINDS),
-  record: nonEmpty,
-  title: Schema.optional(trimmed(500)),
+  kind: Schema.Literals(CARD_KINDS).annotate({
+    description:
+      'task (create a task on the record), move_stage (a deal to another pipeline stage), file_into_space (file the record in a space)',
+  }),
+  record: nonEmpty.annotate({
+    description: 'The record the card acts on: id (uuid) or exact name',
+  }),
+  title: Schema.optional(
+    trimmed(500, 'task: what to do, as the task will read'),
+  ),
   due: Schema.optional(
     Schema.String.check(
       Schema.isPattern(ISO_DAY, { message: 'Expected YYYY-MM-DD' }),
-    ),
+    ).annotate({ description: 'task: due date, YYYY-MM-DD' }),
   ),
-  stage: Schema.optional(nonEmpty),
-  space: Schema.optional(nonEmpty),
-  refs: Schema.Array(nonEmpty).check(Schema.isMinLength(1)),
-  rationale: trimmed(1000),
+  stage: Schema.optional(
+    nonEmpty.annotate({
+      description: 'move_stage: the stage to move to, by id or label',
+    }),
+  ),
+  space: Schema.optional(
+    nonEmpty.annotate({
+      description: 'file_into_space: the space, by id or exact name',
+    }),
+  ),
+  refs: Schema.Array(nonEmpty).check(Schema.isMinLength(1)).annotate({
+    description:
+      'Evidence: refs this turn retrieved — [record:<id>] or a context ref as written. A card without evidence is not shown.',
+  }),
+  rationale: trimmed(1000, 'Why, in one sentence, for the reader'),
 })
 
 export type ProposeCardInput = typeof proposeCardInput.Type
-
-/** `proposeCardInput` as the model is shown it. */
-export const proposeCardJsonSchema: ToolInputSchema = {
-  $schema: DRAFT_07,
-  type: 'object',
-  properties: {
-    kind: {
-      type: 'string',
-      enum: [...CARD_KINDS],
-      description:
-        'task (create a task on the record), move_stage (a deal to another pipeline stage), file_into_space (file the record in a space)',
-    },
-    record: {
-      type: 'string',
-      minLength: 1,
-      description: 'The record the card acts on: id (uuid) or exact name',
-    },
-    title: {
-      description: 'task: what to do, as the task will read',
-      type: 'string',
-      minLength: 1,
-      maxLength: 500,
-    },
-    due: {
-      description: 'task: due date, YYYY-MM-DD',
-      type: 'string',
-      pattern: ISO_DAY.source,
-    },
-    stage: {
-      description: 'move_stage: the stage to move to, by id or label',
-      type: 'string',
-      minLength: 1,
-    },
-    space: {
-      description: 'file_into_space: the space, by id or exact name',
-      type: 'string',
-      minLength: 1,
-    },
-    refs: {
-      minItems: 1,
-      type: 'array',
-      items: { type: 'string', minLength: 1 },
-      description:
-        'Evidence: refs this turn retrieved — [record:<id>] or a context ref as written. A card without evidence is not shown.',
-    },
-    rationale: {
-      type: 'string',
-      minLength: 1,
-      maxLength: 1000,
-      description: 'Why, in one sentence, for the reader',
-    },
-  },
-  required: ['kind', 'record', 'refs', 'rationale'],
-}
 
 /** A card as the turn holds it until the answer lands. */
 export type CardDraft = {

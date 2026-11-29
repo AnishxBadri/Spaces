@@ -11,14 +11,17 @@ import {
   toolRegistry,
 } from './registry'
 import { buildMcpServer } from './server'
+import { toolInputSchema } from './input-schema'
 
 /**
  * The tool table at its edges, as each client meets it: the `tools/list` an
  * external MCP client reads, what a `tools/call` hands the registry (or the
  * refusal it answers), what each tool's own decode takes, and the schema and
- * verdict Ask's model is given. Every literal was recorded against the zod
+ * verdict Ask's model is given. Every row was recorded against the zod
  * shapes the tools had before they were Effect schemas, so a row that moves
- * is a client who sees a different answer.
+ * is a client who sees a different answer. `TOOLS_LIST` is the listing as
+ * Effect generates it from the decoders: a change to it is a change every
+ * connected assistant reads.
  */
 
 const ID = '0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11'
@@ -803,13 +806,31 @@ afterEach(() => {
 })
 
 describe('tools/list', () => {
-  it('is what an external client read before the tools were Effect schemas', async () => {
+  it('is the listing an external client reads', async () => {
     const client = await connect()
     expect(await client.listTools()).toEqual(TOOLS_LIST)
     expect(client.getServerCapabilities()).toEqual({
       tools: { listChanged: true },
     })
     await client.close()
+  })
+
+  it('lists each tool’s input as generated from its decoder, to both clients', async () => {
+    const client = await connect()
+    const { tools } = await client.listTools()
+    await client.close()
+    expect(tools.map((t) => t.name)).toEqual(MCP_TOOLS.map((t) => t.name))
+    for (const tool of ASK_TOOLS) {
+      const generated = toolInputSchema(tool.decoder)
+      expect(tool.inputSchema, tool.name).toEqual(generated)
+      expect(
+        await asSchema(modelInputSchema(tool)).jsonSchema,
+        tool.name,
+      ).toEqual(generated)
+      const listed = tools.find((t) => t.name === tool.name)
+      if (listed !== undefined)
+        expect(listed.inputSchema, tool.name).toEqual(generated)
+    }
   })
 })
 
@@ -929,15 +950,13 @@ describe('tools/call through the MCP server', () => {
 })
 
 describe('Ask’s model', () => {
-  it('is shown each tool’s input with its objects closed', async () => {
+  it('is shown each tool’s input as an MCP client lists it', async () => {
     for (const tool of ASK_TOOLS) {
       const listed = TOOLS_LIST.tools.find((t) => t.name === tool.name)
-      const expected =
+      expect(await asSchema(modelInputSchema(tool)).jsonSchema).toEqual(
         listed === undefined
           ? ASK_ONLY_SCHEMAS.propose_card
-          : closed({ ...listed.inputSchema })
-      expect(await asSchema(modelInputSchema(tool)).jsonSchema).toEqual(
-        expected,
+          : listed.inputSchema,
       )
     }
     expect(await asSchema(showCompaniesInput).jsonSchema).toEqual(
@@ -963,28 +982,6 @@ describe('Ask’s model', () => {
   })
 })
 
-/**
- * The AI SDK's spelling of an input for the model: every object that names
- * its properties and says nothing of others refuses others.
- */
-function closed(schema: unknown): unknown {
-  if (Array.isArray(schema)) return schema.map(closed)
-  if (typeof schema !== 'object' || schema === null) return schema
-  const out: Record<string, unknown> = Object.fromEntries(
-    Object.entries(schema).map(([k, v]) => [
-      k,
-      k === 'properties' || k === 'definitions'
-        ? Object.fromEntries(
-            Object.entries(v ?? {}).map(([p, s]) => [p, closed(s)]),
-          )
-        : closed(v),
-    ]),
-  )
-  if ('properties' in out && !('additionalProperties' in out))
-    out.additionalProperties = false
-  return out
-}
-
 const TOOLS_LIST = {
   tools: [
     {
@@ -1001,19 +998,20 @@ const TOOLS_LIST = {
             description: 'Record id (uuid), or the record’s exact name',
           },
           task: {
+            type: 'string',
             description:
               'What you are trying to do; ranks matching document passages first',
-            type: 'string',
           },
           budget: {
-            description: 'Character budget; default 8000',
             type: 'integer',
             minimum: 500,
             maximum: 100000,
+            description: 'Character budget; default 8000',
           },
         },
         required: ['entity'],
         $schema: 'http://json-schema.org/draft-07/schema#',
+        additionalProperties: false,
       },
       annotations: {
         readOnlyHint: true,
@@ -1033,14 +1031,15 @@ const TOOLS_LIST = {
         properties: {
           id: {
             type: 'string',
-            format: 'uuid',
             pattern:
               '^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$',
+            format: 'uuid',
             description: 'Record id (uuid)',
           },
         },
         required: ['id'],
         $schema: 'http://json-schema.org/draft-07/schema#',
+        additionalProperties: false,
       },
       annotations: {
         readOnlyHint: true,
@@ -1065,12 +1064,6 @@ const TOOLS_LIST = {
           },
           patch: {
             type: 'object',
-            propertyNames: {
-              type: 'string',
-            },
-            additionalProperties: {
-              $ref: '#/definitions/__schema0',
-            },
             description:
               '{[attribute slug]: {value, refs: string[], confidence: 0..1}}',
           },
@@ -1080,9 +1073,9 @@ const TOOLS_LIST = {
             description: 'Why these values — what the reviewer reads first',
           },
           refs: {
+            type: 'array',
             description:
               'Citation refs for the whole proposal; default: the union of each field’s refs',
-            type: 'array',
             items: {
               type: 'string',
             },
@@ -1090,39 +1083,7 @@ const TOOLS_LIST = {
         },
         required: ['entity', 'patch', 'rationale'],
         $schema: 'http://json-schema.org/draft-07/schema#',
-        definitions: {
-          __schema0: {
-            anyOf: [
-              {
-                type: 'string',
-              },
-              {
-                type: 'number',
-              },
-              {
-                type: 'boolean',
-              },
-              {
-                type: 'null',
-              },
-              {
-                type: 'array',
-                items: {
-                  $ref: '#/definitions/__schema0',
-                },
-              },
-              {
-                type: 'object',
-                propertyNames: {
-                  type: 'string',
-                },
-                additionalProperties: {
-                  $ref: '#/definitions/__schema0',
-                },
-              },
-            ],
-          },
-        },
+        additionalProperties: false,
       },
       annotations: {
         readOnlyHint: false,
@@ -1149,14 +1110,15 @@ const TOOLS_LIST = {
             description: 'What to look for',
           },
           object: {
-            description:
-              'An object’s slug, singular or plural name (see list_registry); only its records are returned',
             type: 'string',
             minLength: 1,
+            description:
+              'An object’s slug, singular or plural name (see list_registry); only its records are returned',
           },
         },
         required: ['query'],
         $schema: 'http://json-schema.org/draft-07/schema#',
+        additionalProperties: false,
       },
       annotations: {
         readOnlyHint: true,
@@ -1181,13 +1143,9 @@ const TOOLS_LIST = {
               'An object’s slug, singular or plural name (see list_registry): companies, people, deals or a custom object',
           },
           conditions: {
-            description:
-              '{[attribute slug]: value | {op, value} | [{op, value}, …]}, all ANDed; a bare value means op "is". Ops: is, is_not, contains, empty, not_empty (no value), gt, lt. Select and status values are option ids (see list_registry). Also the interaction columns last_interaction, first_email, last_email, next_meeting, compared as YYYY-MM-DD days',
             type: 'object',
             properties: {
               space: {
-                description:
-                  'Records filed in this space (its id, or its exact name). includeDescendants, default true, also takes records filed in any space below it',
                 type: 'object',
                 properties: {
                   id: {
@@ -1199,48 +1157,17 @@ const TOOLS_LIST = {
                   },
                 },
                 required: ['id'],
+                additionalProperties: false,
+                description:
+                  'Records filed in this space (its id, or its exact name). includeDescendants, default true, also takes records filed in any space below it',
               },
             },
-            additionalProperties: {
-              anyOf: [
-                {
+            allOf: [
+              {
+                type: 'object',
+                additionalProperties: {
                   anyOf: [
                     {
-                      type: 'string',
-                    },
-                    {
-                      type: 'number',
-                    },
-                    {
-                      type: 'boolean',
-                    },
-                    {
-                      type: 'null',
-                    },
-                    {
-                      type: 'array',
-                      items: {
-                        type: 'string',
-                      },
-                    },
-                  ],
-                },
-                {
-                  type: 'object',
-                  properties: {
-                    op: {
-                      type: 'string',
-                      enum: [
-                        'is',
-                        'is_not',
-                        'contains',
-                        'empty',
-                        'not_empty',
-                        'gt',
-                        'lt',
-                      ],
-                    },
-                    value: {
                       anyOf: [
                         {
                           type: 'string',
@@ -1262,72 +1189,114 @@ const TOOLS_LIST = {
                         },
                       ],
                     },
-                  },
-                  required: ['op'],
-                },
-                {
-                  minItems: 1,
-                  type: 'array',
-                  items: {
-                    type: 'object',
-                    properties: {
-                      op: {
-                        type: 'string',
-                        enum: [
-                          'is',
-                          'is_not',
-                          'contains',
-                          'empty',
-                          'not_empty',
-                          'gt',
-                          'lt',
-                        ],
-                      },
-                      value: {
-                        anyOf: [
-                          {
-                            type: 'string',
-                          },
-                          {
-                            type: 'number',
-                          },
-                          {
-                            type: 'boolean',
-                          },
-                          {
-                            type: 'null',
-                          },
-                          {
-                            type: 'array',
-                            items: {
+                    {
+                      type: 'object',
+                      properties: {
+                        op: {
+                          type: 'string',
+                          enum: [
+                            'is',
+                            'is_not',
+                            'contains',
+                            'empty',
+                            'not_empty',
+                            'gt',
+                            'lt',
+                          ],
+                        },
+                        value: {
+                          anyOf: [
+                            {
                               type: 'string',
                             },
+                            {
+                              type: 'number',
+                            },
+                            {
+                              type: 'boolean',
+                            },
+                            {
+                              type: 'null',
+                            },
+                            {
+                              type: 'array',
+                              items: {
+                                type: 'string',
+                              },
+                            },
+                          ],
+                        },
+                      },
+                      required: ['op'],
+                      additionalProperties: false,
+                    },
+                    {
+                      type: 'array',
+                      minItems: 1,
+                      items: {
+                        type: 'object',
+                        properties: {
+                          op: {
+                            type: 'string',
+                            enum: [
+                              'is',
+                              'is_not',
+                              'contains',
+                              'empty',
+                              'not_empty',
+                              'gt',
+                              'lt',
+                            ],
                           },
-                        ],
+                          value: {
+                            anyOf: [
+                              {
+                                type: 'string',
+                              },
+                              {
+                                type: 'number',
+                              },
+                              {
+                                type: 'boolean',
+                              },
+                              {
+                                type: 'null',
+                              },
+                              {
+                                type: 'array',
+                                items: {
+                                  type: 'string',
+                                },
+                              },
+                            ],
+                          },
+                        },
+                        required: ['op'],
+                        additionalProperties: false,
                       },
                     },
-                    required: ['op'],
-                  },
-                },
-                {
-                  type: 'object',
-                  properties: {
-                    id: {
-                      type: 'string',
-                      minLength: 1,
+                    {
+                      type: 'object',
+                      properties: {
+                        id: {
+                          type: 'string',
+                          minLength: 1,
+                        },
+                        includeDescendants: {
+                          type: 'boolean',
+                        },
+                      },
+                      required: ['id'],
+                      additionalProperties: false,
                     },
-                    includeDescendants: {
-                      type: 'boolean',
-                    },
-                  },
-                  required: ['id'],
+                  ],
                 },
-              ],
-            },
+              },
+            ],
+            description:
+              '{[attribute slug]: value | {op, value} | [{op, value}, …]}, all ANDed; a bare value means op "is". Ops: is, is_not, contains, empty, not_empty (no value), gt, lt. Select and status values are option ids (see list_registry). Also the interaction columns last_interaction, first_email, last_email, next_meeting, compared as YYYY-MM-DD days',
           },
           sort: {
-            description:
-              'Default: newest records first. Empty values sort last',
             type: 'object',
             properties: {
               by: {
@@ -1342,17 +1311,20 @@ const TOOLS_LIST = {
               },
             },
             required: ['by'],
+            additionalProperties: false,
+            description:
+              'Default: newest records first. Empty values sort last',
           },
           limit: {
-            description:
-              'Rows to return; default 50, at most 200 (more is clamped)',
             type: 'integer',
             minimum: 1,
-            maximum: 9007199254740991,
+            description:
+              'Rows to return; default 50, at most 200 (more is clamped)',
           },
         },
         required: ['object'],
         $schema: 'http://json-schema.org/draft-07/schema#',
+        additionalProperties: false,
       },
       annotations: {
         readOnlyHint: true,
@@ -1378,6 +1350,7 @@ const TOOLS_LIST = {
           },
         },
         $schema: 'http://json-schema.org/draft-07/schema#',
+        additionalProperties: false,
       },
       annotations: {
         readOnlyHint: true,
@@ -1397,9 +1370,9 @@ const TOOLS_LIST = {
         properties: {
           holdingId: {
             type: 'string',
-            format: 'uuid',
             pattern:
               '^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$',
+            format: 'uuid',
             description: 'A holding id, as portfolio_summary lists it',
           },
           asOf: {
@@ -1411,6 +1384,7 @@ const TOOLS_LIST = {
         },
         required: ['holdingId'],
         $schema: 'http://json-schema.org/draft-07/schema#',
+        additionalProperties: false,
       },
       annotations: {
         readOnlyHint: true,
@@ -1429,13 +1403,14 @@ const TOOLS_LIST = {
         type: 'object',
         properties: {
           object: {
-            description:
-              'Just this object — its slug, singular or plural name; omit for all',
             type: 'string',
             minLength: 1,
+            description:
+              'Just this object — its slug, singular or plural name; omit for all',
           },
         },
         $schema: 'http://json-schema.org/draft-07/schema#',
+        additionalProperties: false,
       },
       annotations: {
         readOnlyHint: true,

@@ -1,71 +1,155 @@
-import { Result, SchemaIssue, SchemaParser } from 'effect'
+import {
+  JsonSchema,
+  Predicate,
+  Result,
+  SchemaIssue,
+  SchemaParser,
+  SchemaRepresentation,
+} from 'effect'
 import type { Schema } from 'effect'
 import { jsonSchema } from 'ai'
 import type { JSONSchema7 } from 'ai'
-
-/** A subschema: a schema, or `true` / `false` for anything / nothing. */
-type JSONSchema7Definition = NonNullable<JSONSchema7['additionalProperties']>
+import {
+  between,
+  finite,
+  int,
+  uuidString,
+} from '@spaces/core/attributes/registry'
+import { advertise } from '#/lib/schema-keywords'
 
 /**
- * A tool's input as a client is shown it: JSON Schema draft-07, written as
- * data beside the Effect schema that decodes the call. The two say the same
- * thing: the tool table's characterisation test holds both to what clients
- * were shown and accepted before, and their fields to each other.
+ * A tool's input as a client is shown it: JSON Schema draft-07 that Effect
+ * generates from the decoder that checks the call (`toolInputSchema`), never
+ * written beside it.
  */
 export type ToolInputSchema = {
-  $schema: typeof DRAFT_07
+  $schema: typeof JsonSchema.META_SCHEMA_URI_DRAFT_07
   type: 'object'
-  properties: { [field: string]: JSONSchema7 }
+  properties: { [field: string]: JsonSchema.JsonSchema }
   required?: Array<string>
-  definitions?: { [name: string]: JSONSchema7 }
+  [keyword: string]: unknown
 }
 
-export const DRAFT_07 = 'http://json-schema.org/draft-07/schema#'
-
-/** RFC 9562, the nil and the max UUID, as `uuidString` decodes them. */
-export const UUID_PATTERN =
-  '^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$'
+export const DRAFT_07 = JsonSchema.META_SCHEMA_URI_DRAFT_07
 
 export const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/
 
-const closedAll = (
-  schemas: { [k: string]: JSONSchema7Definition } | undefined,
-) =>
-  schemas === undefined
-    ? undefined
-    : Object.fromEntries(
-        Object.entries(schemas).map(([k, s]) => [k, closedDefinition(s)]),
-      )
+// Core's number checks, unchanged, plus the keywords JSON Schema spells them
+// with: a check with no `toJsonSchema` is invisible to the generator, and a
+// number with no check is listed as also taking "NaN" and "Infinity".
 
-const closedDefinition = (s: JSONSchema7Definition): JSONSchema7Definition =>
-  typeof s === 'boolean' ? s : closedObjects(s)
+/** `int`, listed as `type: integer`. */
+export const integer = int.annotate({
+  toJsonSchema: () => ({ type: 'integer' }),
+})
+
+/** `finite`, listed as `type: number`. */
+export const finiteNumber = finite.annotate({
+  toJsonSchema: () => ({ type: 'number' }),
+})
+
+/** `between`, listed as `minimum` and `maximum`. */
+export const inRange = (minimum: number, maximum: number) =>
+  between(minimum, maximum).annotate({
+    toJsonSchema: () => ({ minimum, maximum }),
+  })
+
+/** `uuidString`, listed with `format: uuid` beside its pattern. */
+export const uuid = uuidString.check(advertise({ format: 'uuid' }))
+
+type Representation = SchemaRepresentation.Representation
 
 /**
- * The input as a language model is shown it: every object that names its
- * properties and says nothing of others refuses others, which is how the AI
- * SDK spells a struct for the model. Decoding still only drops a stray key.
+ * An optional key's `undefined` taken out: `Schema.optional` also decodes an
+ * explicit `undefined`, which JSON cannot carry, and the generator would list
+ * it as `null`, which the decoder refuses.
  */
-export function closedObjects(schema: JSONSchema7): JSONSchema7 {
-  const properties = closedAll(schema.properties)
-  const definitions = closedAll(schema.definitions)
-  const { additionalProperties, items, anyOf } = schema
+const absentNotUndefined = (r: Representation): Representation => {
+  switch (r._tag) {
+    case 'Objects':
+      return {
+        ...r,
+        propertySignatures: r.propertySignatures.map((p) => ({
+          ...p,
+          type: absentNotUndefined(p.isOptional ? definedOf(p.type) : p.type),
+        })),
+        indexSignatures: r.indexSignatures.map((i) => ({
+          ...i,
+          type: absentNotUndefined(i.type),
+        })),
+      }
+    case 'Arrays':
+      return {
+        ...r,
+        elements: r.elements.map((e) => ({
+          ...e,
+          type: absentNotUndefined(e.isOptional ? definedOf(e.type) : e.type),
+        })),
+        rest: r.rest.map(absentNotUndefined),
+      }
+    case 'Union':
+      return { ...r, types: r.types.map(absentNotUndefined) }
+    case 'Suspend':
+      return { ...r, thunk: absentNotUndefined(r.thunk) }
+    case 'Declaration':
+      return { ...r, typeParameters: r.typeParameters.map(absentNotUndefined) }
+    default:
+      return r
+  }
+}
+
+/** A union's members other than `undefined`; one left stands alone. */
+const definedOf = (r: Representation): Representation => {
+  if (r._tag !== 'Union') return r
+  const types = r.types.filter((t) => t._tag !== 'Undefined')
+  const only = types.at(0)
+  return only !== undefined &&
+    types.length === 1 &&
+    r.checks.length === 0 &&
+    r.annotations === undefined
+    ? only
+    : { ...r, types }
+}
+
+/**
+ * The JSON Schema a tool's decoder is listed with, generated by Effect from
+ * the decoder's encoded side: what a client sends, before any trim or other
+ * transformation. A property's description, and any keyword the encoded side
+ * cannot say, is an annotation on the decoder.
+ */
+export function toolInputSchema(decoder: Schema.Top): ToolInputSchema {
+  const document = SchemaRepresentation.toRepresentation(decoder.ast)
+  const { schema, definitions } = JsonSchema.toDocumentDraft07(
+    SchemaRepresentation.toJsonSchemaDocument({
+      representation: absentNotUndefined(document.representation),
+      references: Object.fromEntries(
+        Object.entries(document.references).map(([k, r]) => [
+          k,
+          absentNotUndefined(r),
+        ]),
+      ),
+    }),
+  )
+  const { type, properties, required, ...rest } = schema
+  const fields = Predicate.isObject(properties)
+    ? Object.entries(properties)
+    : []
+  if (
+    type !== 'object' ||
+    !fields.every((e): e is [string, JsonSchema.JsonSchema] =>
+      Predicate.isObject(e[1]),
+    )
+  )
+    throw new Error('A tool input is a struct of named fields')
   return {
-    ...schema,
-    ...(properties === undefined ? {} : { properties }),
-    ...(definitions === undefined ? {} : { definitions }),
-    ...(anyOf === undefined ? {} : { anyOf: anyOf.map(closedDefinition) }),
-    ...(items === undefined
-      ? {}
-      : {
-          items: Array.isArray(items)
-            ? items.map(closedDefinition)
-            : closedDefinition(items),
-        }),
-    ...(additionalProperties === undefined
-      ? properties === undefined
-        ? {}
-        : { additionalProperties: false }
-      : { additionalProperties: closedDefinition(additionalProperties) }),
+    $schema: DRAFT_07,
+    type,
+    properties: Object.fromEntries(fields),
+    ...(Array.isArray(required) && required.every(Predicate.isString)
+      ? { required }
+      : {}),
+    ...rest,
+    ...(Object.keys(definitions).length === 0 ? {} : { definitions }),
   }
 }
 

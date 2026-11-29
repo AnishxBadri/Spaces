@@ -10,12 +10,7 @@ import {
 } from '@spaces/db/schema'
 import { holding, investment } from '@spaces/db/schema/portfolio'
 import type { AttributeOptions, EntityValues } from '@spaces/db/schema'
-import {
-  CORE_OBJECTS,
-  finite,
-  int,
-  uuidString,
-} from '@spaces/core/attributes/registry'
+import { CORE_OBJECTS } from '@spaces/core/attributes/registry'
 import type { IdentityKey } from '@spaces/core/attributes/registry'
 import type { HoldingMetrics } from '@spaces/core/portfolio/metrics'
 import type { Ownership } from '@spaces/core/portfolio/ownership'
@@ -41,9 +36,7 @@ import type { FieldResolver } from '#/lib/views/sql'
 import { interactionStatField } from '#/lib/views/stat-fields'
 import type { InteractionStatField } from '#/lib/views/stat-fields'
 import type { SQL } from 'drizzle-orm'
-import type { JSONSchema7 } from 'ai'
-import { DRAFT_07, ISO_DAY, UUID_PATTERN } from './input-schema'
-import type { ToolInputSchema } from './input-schema'
+import { ISO_DAY, finiteNumber, integer, uuid } from './input-schema'
 import {
   McpToolQueryFailed,
   McpToolRefused,
@@ -292,7 +285,7 @@ const nonEmpty = Schema.String.check(Schema.isMinLength(1))
 
 const conditionValue = Schema.Union([
   Schema.String,
-  Schema.Number.check(finite),
+  Schema.Number.check(finiteNumber),
   Schema.Boolean,
   Schema.Null,
   Schema.mutable(Schema.Array(Schema.String)),
@@ -310,12 +303,22 @@ const decodeConditionValue = Schema.decodeUnknownOption(conditionValue)
 const decodeOpCondition = Schema.decodeUnknownOption(opCondition)
 const decodeSpaceCondition = Schema.decodeUnknownOption(spaceCondition)
 
-/** The tool's input, decoded at the MCP boundary. */
+/** The tool's input, decoded at the MCP boundary and listed from here. */
 export const queryRecordsInput = Schema.Struct({
-  object: nonEmpty,
+  object: nonEmpty.annotate({
+    description:
+      'An object’s slug, singular or plural name (see list_registry): companies, people, deals or a custom object',
+  }),
   conditions: Schema.optional(
     Schema.StructWithRest(
-      Schema.Struct({ space: Schema.optional(spaceCondition) }),
+      Schema.Struct({
+        space: Schema.optional(
+          spaceCondition.annotate({
+            description:
+              'Records filed in this space (its id, or its exact name). includeDescendants, default true, also takes records filed in any space below it',
+          }),
+        ),
+      }),
       // The rest names `spaceCondition` too only so the index signature
       // admits `space`; `splitConditions` refuses it on any other key.
       [
@@ -329,98 +332,27 @@ export const queryRecordsInput = Schema.Struct({
           ]),
         ),
       ],
-    ),
+    ).annotate({
+      description: `{[attribute slug]: value | {op, value} | [{op, value}, …]}, all ANDed; a bare value means op "is". Ops: is, is_not, contains, empty, not_empty (no value), gt, lt. Select and status values are option ids (see list_registry). Also the interaction columns ${STAT_NAMES}, compared as YYYY-MM-DD days`,
+    }),
   ),
   sort: Schema.optional(
     Schema.Struct({
-      by: nonEmpty,
+      by: nonEmpty.annotate({
+        description: `An attribute flagged filterable or sortable, or one of ${STAT_NAMES}`,
+      }),
       direction: Schema.optional(Schema.Literals(['asc', 'desc'])),
+    }).annotate({
+      description: 'Default: newest records first. Empty values sort last',
     }),
   ),
   limit: Schema.optional(
-    Schema.Number.check(int, Schema.isGreaterThanOrEqualTo(1)),
+    Schema.Number.check(integer, Schema.isGreaterThanOrEqualTo(1)).annotate({
+      description: `Rows to return; default 50, at most ${String(QUERY_RECORDS_MAX)} (more is clamped)`,
+    }),
   ),
 })
 export type QueryRecordsInput = typeof queryRecordsInput.Type
-
-const conditionValueJson: JSONSchema7 = {
-  anyOf: [
-    { type: 'string' },
-    { type: 'number' },
-    { type: 'boolean' },
-    { type: 'null' },
-    { type: 'array', items: { type: 'string' } },
-  ],
-}
-const opConditionJson: JSONSchema7 = {
-  type: 'object',
-  properties: {
-    op: { type: 'string', enum: [...CONDITION_OPS] },
-    value: conditionValueJson,
-  },
-  required: ['op'],
-}
-const spaceConditionJson: JSONSchema7 = {
-  type: 'object',
-  properties: {
-    id: { type: 'string', minLength: 1 },
-    includeDescendants: { type: 'boolean' },
-  },
-  required: ['id'],
-}
-
-/** `queryRecordsInput` as a client is shown it. */
-export const queryRecordsJsonSchema: ToolInputSchema = {
-  $schema: DRAFT_07,
-  type: 'object',
-  properties: {
-    object: {
-      type: 'string',
-      minLength: 1,
-      description:
-        'An object’s slug, singular or plural name (see list_registry): companies, people, deals or a custom object',
-    },
-    conditions: {
-      description: `{[attribute slug]: value | {op, value} | [{op, value}, …]}, all ANDed; a bare value means op "is". Ops: is, is_not, contains, empty, not_empty (no value), gt, lt. Select and status values are option ids (see list_registry). Also the interaction columns ${STAT_NAMES}, compared as YYYY-MM-DD days`,
-      type: 'object',
-      properties: {
-        space: {
-          description:
-            'Records filed in this space (its id, or its exact name). includeDescendants, default true, also takes records filed in any space below it',
-          ...spaceConditionJson,
-        },
-      },
-      additionalProperties: {
-        anyOf: [
-          conditionValueJson,
-          opConditionJson,
-          { minItems: 1, type: 'array', items: opConditionJson },
-          spaceConditionJson,
-        ],
-      },
-    },
-    sort: {
-      description: 'Default: newest records first. Empty values sort last',
-      type: 'object',
-      properties: {
-        by: {
-          type: 'string',
-          minLength: 1,
-          description: `An attribute flagged filterable or sortable, or one of ${STAT_NAMES}`,
-        },
-        direction: { type: 'string', enum: ['asc', 'desc'] },
-      },
-      required: ['by'],
-    },
-    limit: {
-      description: `Rows to return; default 50, at most ${String(QUERY_RECORDS_MAX)} (more is clamped)`,
-      type: 'integer',
-      minimum: 1,
-      maximum: Number.MAX_SAFE_INTEGER,
-    },
-  },
-  required: ['object'],
-}
 
 export type QueryRecordsRow = {
   id: string
@@ -688,48 +620,25 @@ export const queryRecordsProgram = Effect.fn('queryRecordsProgram')(function* (
 // ---------------------------------------------------------------------------
 // portfolio_summary and holding_detail
 
-const isoDay = Schema.String.check(
+const asOfDay = Schema.String.check(
   Schema.isPattern(ISO_DAY, { message: 'Expected YYYY-MM-DD' }),
-)
-
-const isoDayJson: JSONSchema7 = {
-  type: 'string',
-  pattern: ISO_DAY.source,
+).annotate({
   description:
     'As-of day, YYYY-MM-DD: events dated after it are left out, and a void written after it had not happened yet. Omit for everything',
-}
+})
 
 /** `portfolio_summary`'s input, decoded at the MCP boundary. */
 export const portfolioSummaryInput = Schema.Struct({
-  asOf: Schema.optional(isoDay),
+  asOf: Schema.optional(asOfDay),
 })
-
-export const portfolioSummaryJsonSchema: ToolInputSchema = {
-  $schema: DRAFT_07,
-  type: 'object',
-  properties: { asOf: isoDayJson },
-}
 
 /** `holding_detail`'s input, decoded at the MCP boundary. */
 export const holdingDetailInput = Schema.Struct({
-  holdingId: uuidString,
-  asOf: Schema.optional(isoDay),
+  holdingId: uuid.annotate({
+    description: 'A holding id, as portfolio_summary lists it',
+  }),
+  asOf: Schema.optional(asOfDay),
 })
-
-export const holdingDetailJsonSchema: ToolInputSchema = {
-  $schema: DRAFT_07,
-  type: 'object',
-  properties: {
-    holdingId: {
-      type: 'string',
-      format: 'uuid',
-      pattern: UUID_PATTERN,
-      description: 'A holding id, as portfolio_summary lists it',
-    },
-    asOf: isoDayJson,
-  },
-  required: ['holdingId'],
-}
 
 /** The money a holding or the book is read as, in `currency`. */
 export type PortfolioFigures = {

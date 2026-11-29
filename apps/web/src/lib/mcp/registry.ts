@@ -1,6 +1,5 @@
-import { Effect, Result, Schema } from 'effect'
+import { Effect, Result, Schema, SchemaTransformation } from 'effect'
 import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js'
-import { int, between, uuidString } from '@spaces/core/attributes/registry'
 import { parseRef } from '@spaces/core/context/ref'
 import {
   DEFAULT_BUDGET_CHARS,
@@ -16,34 +15,29 @@ import {
 } from '@spaces/core/writes/read/record'
 import { proposeSuggestionProgram } from './tools-propose'
 import type { ProposeCaller } from './tools-propose'
-import {
-  proposeCardInput,
-  proposeCardJsonSchema,
-  proposeCardProgram,
-} from './tools-cards'
+import { proposeCardInput, proposeCardProgram } from './tools-cards'
 import type { CardDraft } from './tools-cards'
 import {
   QUERY_RECORDS_MAX,
   holdingDetailInput,
-  holdingDetailJsonSchema,
   holdingDetailProgram,
   listRegistryProgram,
   portfolioSummaryInput,
-  portfolioSummaryJsonSchema,
   portfolioSummaryProgram,
   queryRecordsInput,
-  queryRecordsJsonSchema,
   queryRecordsProgram,
   searchRecordsProgram,
 } from './tools-read'
 import {
-  DRAFT_07,
-  UUID_PATTERN,
-  closedObjects,
   decoderFor,
+  inRange,
+  integer,
   modelSchema,
+  toolInputSchema,
+  uuid,
 } from './input-schema'
 import type { ToolInputSchema } from './input-schema'
+import { advertise } from '#/lib/schema-keywords'
 
 /**
  * The one tool table: every tool the external MCP server registers and Ask
@@ -94,10 +88,11 @@ type ToolSpec<TInput, TOut> = {
   name: string
   title: string
   description: string
-  /** What decodes a call: the one check either client's input passes. */
+  /**
+   * What decodes a call: the one check either client's input passes, and the
+   * one source of the schema either client is shown.
+   */
   decoder: Schema.Decoder<TInput>
-  /** The same input as a client is shown it. */
-  inputSchema: ToolInputSchema
   annotations: ToolAnnotations
   run: (caller: ToolCaller, input: TInput) => Effect.Effect<TOut, ToolFailure>
   touches: (out: TOut) => ReadonlyArray<string>
@@ -114,8 +109,10 @@ export type RegisteredTool = {
   readonly name: string
   readonly title: string
   readonly description: string
+  /** The input as a client is shown it: `toolInputSchema` of `decoder`. */
   readonly inputSchema: ToolInputSchema
   readonly annotations: ToolAnnotations
+  readonly decoder: Schema.Decoder<unknown>
   /** The call's input as the tool reads it, or every refusal in one sentence. */
   readonly decode: (raw: unknown) => Result.Result<unknown, string>
   readonly invoke: (
@@ -133,8 +130,9 @@ function defineTool<TInput, TOut>(
     name: spec.name,
     title: spec.title,
     description: spec.description,
-    inputSchema: spec.inputSchema,
+    inputSchema: toolInputSchema(spec.decoder),
     annotations: spec.annotations,
+    decoder: spec.decoder,
     decode: read,
     invoke: (caller, raw) => {
       const parsed = read(raw)
@@ -170,7 +168,10 @@ const readOnly: ToolAnnotations = { readOnlyHint: true, openWorldHint: false }
 
 const nonEmpty = Schema.String.check(Schema.isMinLength(1))
 
-const RECORD_REF = 'Record id (uuid), or the record’s exact name'
+/** A record by id or exact name. */
+const recordRef = nonEmpty.annotate({
+  description: 'Record id (uuid), or the record’s exact name',
+})
 
 /** The entity a context ref belongs to, when it names one. */
 export function entityOfRef(r: string): string | null {
@@ -185,29 +186,19 @@ const getContext = defineTool({
   description:
     'What Spaces knows about one record — its attributes, history, notes, memos, documents, the full path of every space it is filed in, the other companies in its leaf space, and tasks — ranked and trimmed to a character budget, each item with a citation. Exactly what the record page’s Context section shows the same person. A space answers as a market: its path, subspace tree with counts, companies by stage, memos and terms. A document answers with its own pages first. Pass an id, or an exact name.',
   decoder: Schema.Struct({
-    entity: nonEmpty,
-    task: Schema.optional(Schema.String),
-    budget: Schema.optional(Schema.Number.check(int, between(500, 100_000))),
-  }),
-  inputSchema: {
-    $schema: DRAFT_07,
-    type: 'object',
-    properties: {
-      entity: { type: 'string', minLength: 1, description: RECORD_REF },
-      task: {
+    entity: recordRef,
+    task: Schema.optional(
+      Schema.String.annotate({
         description:
           'What you are trying to do; ranks matching document passages first',
-        type: 'string',
-      },
-      budget: {
+      }),
+    ),
+    budget: Schema.optional(
+      Schema.Number.check(integer, inRange(500, 100_000)).annotate({
         description: `Character budget; default ${String(DEFAULT_BUDGET_CHARS)}`,
-        type: 'integer',
-        minimum: 500,
-        maximum: 100_000,
-      },
-    },
-    required: ['entity'],
-  },
+      }),
+    ),
+  }),
   annotations: readOnly,
   run: (caller, { entity, task, budget }) =>
     Effect.gen(function* () {
@@ -243,20 +234,9 @@ const getRecord = defineTool({
   title: 'Record',
   description:
     'One record, shaped by its object’s attribute registry: every attribute with its stored value and a readable rendering (the inverse half of a relationship marked derived, its value read from the other side), then its links in both directions and the spaces it is tagged into.',
-  decoder: Schema.Struct({ id: uuidString }),
-  inputSchema: {
-    $schema: DRAFT_07,
-    type: 'object',
-    properties: {
-      id: {
-        type: 'string',
-        format: 'uuid',
-        pattern: UUID_PATTERN,
-        description: 'Record id (uuid)',
-      },
-    },
-    required: ['id'],
-  },
+  decoder: Schema.Struct({
+    id: uuid.annotate({ description: 'Record id (uuid)' }),
+  }),
   annotations: readOnly,
   run: (caller, { id }) => getRecordProgram({ id: caller.userId }, id),
   touches: (out) => [out.id],
@@ -272,54 +252,30 @@ const proposeSuggestion = defineTool({
   description:
     'Propose attribute values for one record. Nothing is written: the proposal lands in Review in Spaces, labelled with this token, and a person accepts or rejects it. The patch is keyed by attribute slug (see get_record), each field wrapped as {value, refs, confidence}; it is validated against the record’s live attribute registry and refused field by field.',
   decoder: Schema.Struct({
-    entity: nonEmpty,
-    patch: plainRecord(jsonValue),
-    rationale: nonEmpty,
-    refs: Schema.optional(Schema.Array(Schema.String)),
-  }),
-  inputSchema: {
-    $schema: DRAFT_07,
-    type: 'object',
-    properties: {
-      entity: { type: 'string', minLength: 1, description: RECORD_REF },
-      patch: {
-        type: 'object',
-        propertyNames: { type: 'string' },
-        additionalProperties: { $ref: '#/definitions/__schema0' },
+    entity: recordRef,
+    // A plain object is a declaration JSON Schema cannot see into, so the
+    // listed side says what it is; the decode is `plainRecord`'s alone.
+    patch: Schema.Unknown.check(advertise({ type: 'object' }))
+      .annotate({
         description:
           '{[attribute slug]: {value, refs: string[], confidence: 0..1}}',
-      },
-      rationale: {
-        type: 'string',
-        minLength: 1,
-        description: 'Why these values — what the reviewer reads first',
-      },
-      refs: {
+      })
+      .pipe(
+        Schema.decodeTo(
+          plainRecord(jsonValue),
+          SchemaTransformation.passthroughSupertype(),
+        ),
+      ),
+    rationale: nonEmpty.annotate({
+      description: 'Why these values — what the reviewer reads first',
+    }),
+    refs: Schema.optional(
+      Schema.Array(Schema.String).annotate({
         description:
           'Citation refs for the whole proposal; default: the union of each field’s refs',
-        type: 'array',
-        items: { type: 'string' },
-      },
-    },
-    required: ['entity', 'patch', 'rationale'],
-    definitions: {
-      // Any JSON value, as the patch's decoder reads one.
-      __schema0: {
-        anyOf: [
-          { type: 'string' },
-          { type: 'number' },
-          { type: 'boolean' },
-          { type: 'null' },
-          { type: 'array', items: { $ref: '#/definitions/__schema0' } },
-          {
-            type: 'object',
-            propertyNames: { type: 'string' },
-            additionalProperties: { $ref: '#/definitions/__schema0' },
-          },
-        ],
-      },
-    },
-  },
+      }),
+    ),
+  }),
   annotations: {
     readOnlyHint: false,
     destructiveHint: false,
@@ -347,7 +303,6 @@ const proposeCard = defineTool({
   description:
     'Offer the reader one action beside your answer: create a task on a record, move a deal to another stage, or file a record into a space. Nothing is written: the reader applies or skips the card, and an undecided card waits in Review. Cite the evidence the card rests on as refs this turn retrieved. One card per action and record; never use a card for attribute values (propose_suggestion does that).',
   decoder: proposeCardInput,
-  inputSchema: proposeCardJsonSchema,
   annotations: {
     readOnlyHint: true,
     destructiveHint: false,
@@ -374,28 +329,17 @@ const searchRecords = defineTool({
   description:
     'Search Spaces the way its Cmd-K box does — record names and aliases (typo-tolerant), note bodies, document text, tasks, and meaning when an embedding model is configured — fused into one ranked list of at most 20 hits. Each hit carries its id (pass it to get_record or get_context), kind, name, object, and a snippet marked «like this». Pass `object` to keep only one object’s records.',
   decoder: Schema.Struct({
-    query: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
-    object: Schema.optional(nonEmpty),
-  }),
-  inputSchema: {
-    $schema: DRAFT_07,
-    type: 'object',
-    properties: {
-      query: {
-        type: 'string',
-        minLength: 1,
-        maxLength: 200,
-        description: 'What to look for',
-      },
-      object: {
+    query: Schema.String.check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(200),
+    ).annotate({ description: 'What to look for' }),
+    object: Schema.optional(
+      nonEmpty.annotate({
         description:
           'An object’s slug, singular or plural name (see list_registry); only its records are returned',
-        type: 'string',
-        minLength: 1,
-      },
-    },
-    required: ['query'],
-  },
+      }),
+    ),
+  }),
   annotations: readOnly,
   run: (caller, { query, object }) =>
     searchRecordsProgram({ id: caller.userId }, { query, object }),
@@ -412,7 +356,6 @@ const queryRecords = defineTool({
   title: 'Query records',
   description: `Records of one object that meet conditions, sorted, with the total that match — computed in the database by the same compiler as the list pages’ filters and view counts, never estimated and never summarised. Conditions are keyed by attribute slug (see list_registry) with ops is, is_not, contains, empty, not_empty, gt, lt; a bare value means "is". A space condition {id, includeDescendants} keeps records filed in that space and, by default, any space below it. The interaction columns last_interaction, first_email, last_email and next_meeting filter as days and sort by time. Each row carries its id (pass it to get_record or get_context), name, stored values and sort value; at most ${QUERY_RECORDS_MAX} rows, and total counts them all. An unknown attribute or space is refused by name.`,
   decoder: queryRecordsInput,
-  inputSchema: queryRecordsJsonSchema,
   annotations: readOnly,
   run: (caller, input) => queryRecordsProgram({ id: caller.userId }, input),
   touches: (out) => out.rows.map((r) => r.id),
@@ -427,7 +370,6 @@ const portfolioSummary = defineTool({
   description:
     'The portfolio as the Portfolio page reads it, computed from the event ledger rather than estimated: per holding and for the whole book, invested (cost basis), value (what is still held — the latest mark, or cost when never marked), distributions (cash returned), TVPI, DPI and gross IRR (annualized; 0.15 is 15%). Money is plain numbers in the named currency: each holding in its own currency when all its events share one, else base; the total always in base. A holding missing an exchange rate has null figures, names the rates it needs, and is left out of the total. Each holding carries its id for holding_detail.',
   decoder: portfolioSummaryInput,
-  inputSchema: portfolioSummaryJsonSchema,
   annotations: readOnly,
   run: (_caller, { asOf }) => portfolioSummaryProgram({ asOf }),
   touches: (out) => out.holdings.map((h) => h.companyId),
@@ -441,7 +383,6 @@ const holdingDetail = defineTool({
   description:
     'One holding’s figures (as portfolio_summary), ownership, and its ledger — investments, marks and distributions — as it stood on the as-of day: entries dated after it are left out, a voided entry is gone once its void had happened, and correction rows never appear. An entry voided after the as-of day is shown, with reversedAt naming when it was voided. Money is plain numbers with each entry’s currency.',
   decoder: holdingDetailInput,
-  inputSchema: holdingDetailJsonSchema,
   annotations: readOnly,
   run: (_caller, { holdingId, asOf }) =>
     holdingDetailProgram({ holdingId, asOf }),
@@ -455,19 +396,14 @@ const listRegistry = defineTool({
   title: 'Object registry',
   description:
     'The workspace’s object registry: every object (Companies, People, Deals and any custom object), each with its attributes in order — slug, name, description, type, the object a reference points at, and per-type options such as select and status choices. Always current: an object or attribute created a moment ago is listed.',
-  decoder: Schema.Struct({ object: Schema.optional(nonEmpty) }),
-  inputSchema: {
-    $schema: DRAFT_07,
-    type: 'object',
-    properties: {
-      object: {
+  decoder: Schema.Struct({
+    object: Schema.optional(
+      nonEmpty.annotate({
         description:
           'Just this object — its slug, singular or plural name; omit for all',
-        type: 'string',
-        minLength: 1,
-      },
-    },
-  },
+      }),
+    ),
+  }),
   annotations: readOnly,
   run: (_caller, { object }) => listRegistryProgram({ object }),
   touches: () => [],
@@ -486,11 +422,12 @@ export const MCP_TOOLS: ReadonlyArray<RegisteredTool> = [
 ]
 
 /**
- * A tool's input as Ask's model is shown it, and checked by the tool's own
- * decode before the call runs, so a refused call never reaches `execute`.
+ * A tool's input as Ask's model is shown it, the same schema an MCP client
+ * lists, and checked by the tool's own decode before the call runs, so a
+ * refused call never reaches `execute`.
  */
 export const modelInputSchema = (tool: RegisteredTool) =>
-  modelSchema(closedObjects(tool.inputSchema), tool.decode)
+  modelSchema(tool.inputSchema, tool.decode)
 
 /** Ask's tools: the MCP table and the action card, which is Ask's alone. */
 export const ASK_TOOLS: ReadonlyArray<RegisteredTool> = [
