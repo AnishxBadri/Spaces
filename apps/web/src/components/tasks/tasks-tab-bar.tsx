@@ -52,7 +52,9 @@ export function TasksTabBar({
               onChange={onWhoseChange}
             />
             <span className="flex-1" />
-            {trail}
+            {/* The tools need a desk's width: on a phone the bar is the tabs
+                and the control, and would otherwise push the page sideways. */}
+            <span className="hidden md:contents">{trail}</span>
           </>
         }
       />
