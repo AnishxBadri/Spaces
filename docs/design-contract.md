@@ -114,9 +114,10 @@ folder bar and, given `children`, its body; `FolderBody` is the body when the ba
 drawn apart from it (a list's view bar, Notes, Meetings, Review); `plain` is the inner
 bar inside a rule card. `RecordTable`'s `folder` frames a list's table in hairline;
 without it a table is a rule card. `RecordBody` (`components/record/record-parts.tsx`)
-is the record chassis. On a page that scrolls the head folds; its bar sits on the 24px
-edge and its pinned actions end where they ended unfolded — the 24px edge, or a settings
-page's 800px column (E4) (`components/head-fold.tsx`).
+is the record chassis. On a page with no name of its own that scrolls (Today, Mandate, a
+settings page) the 104px head folds; its bar sits on the 24px edge and its pinned
+actions end where they ended unfolded — the 24px edge, or a settings page's 800px column
+(E4) (`components/head-fold.tsx`).
 
 - **E1 · The content edge is 24px.** The page title sits on it, and so does every
   card's content: the body gutter is 12px, a card is a 1px box with 12px between cards
@@ -126,13 +127,16 @@ page's 800px column (E4) (`components/head-fold.tsx`).
   edge like every other.
 - **E2 · One ink line under the head.** A single 1px ink line (`border-hairline`), never
   the double, and the head is paper on every page; a line inside the head and between
-  rows stays the rule. An index page's head is 48px (D114): the title at the head step,
-  any mono notice on its baseline, actions at 32px, never folded, pinned from `md` where
-  the page scrolls. A page about one thing keeps the 104px head; on a page that scrolls it
-  folds to the 48px bar
-  with its tabs and toolbar pinned; a list page, and a tabbed record or a space at `xl`,
-  is a fixed pane and never folds (D106); below `md` a list scrolls with the window, its
-  head scrolling away and its column head sticking under the top bar. The `···` is the rightmost head control and its right edge
+  rows stays the rule. An index page's head is 48px (D114, `BAR_HEAD`): the title at the
+  head step, any mono notice on its baseline, actions at the bar's 26px, never folded,
+  pinned from `md` where the page scrolls. A page about one named thing (a company, a
+  person, a deal, a custom record, a space, a holding, a term, a note) has the same 48px
+  head, never folded, pinned the same way, its loading and not-found heads 48px too.
+  Only a page with no name of its own (Today, Mandate, a settings page) keeps the 104px
+  head; on a page that scrolls it folds to the 48px bar with its tabs and toolbar
+  pinned. A list page, and a tabbed record or a space at `xl`, is a fixed pane (D106);
+  below `md` a 48px head scrolls away with the window and what pins sticks under the top
+  bar. The `···` is the rightmost head control and its right edge
   lines up with the last control in the content below. The 104px head's title
   (`title-serif`) is 28 on 32 from `md` up and the page step, 22 on 28, below it.
 - **E3 · Windows take one 16px inset all round.** Every line in the head, the body
@@ -575,14 +579,14 @@ hand-rolling one.
 
 | primitive                                                                         | file                                                     | for                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | --------------------------------------------------------------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PageHeader`, `ReadoutStrip`                                                      | `apps/web/src/components/page-header.tsx`                | P1 — paper, the serif title on the 24px edge, `[outline?] [Primary] [···]` right ending 24px in, one ink line under, 48px on an index page and 104px on a page about one thing (D114); keys in tooltips (A2), and a count only in the title (`HeadCount`) when the page has no tab bar; `tabs` stands on a pinned `FolderGround`                                                                                                                                                                                                  |
-| `PageBody`, `Card`, `PAGE_EDGE`                                                   | `apps/web/src/components/page-header.tsx`                | E1, E9 — `PageBody` is the bone ground under the head, the 12px gutter round it and cards 12px apart, filling the height; a card is the `card` utility, paper in a 1px rule box whose rows inset by `--inset` (11px), so its content lands on the 24px edge, and a `SectionHead` that opens it is its paper head. `FolderGround`: the gutter and bone a folder bar stands on, pinned under the folded head                                                                                                                        |
+| `PageHeader`, `ReadoutStrip`                                                      | `apps/web/src/components/page-header.tsx`                | P1 — paper, the serif title on the 24px edge, `[outline?] [Primary] [···]` right ending 24px in, one ink line under, 48px on an index page and on a record (`BAR_HEAD`), 104px on Today, Mandate and a settings page (D114); keys in tooltips (A2), and a count only in the title (`HeadCount`) when the page has no tab bar; `tabs` stands on a pinned `FolderGround`                                                                                                                                                            |
+| `PageBody`, `Card`, `PAGE_EDGE`                                                   | `apps/web/src/components/page-header.tsx`                | E1, E9 — `PageBody` is the bone ground under the head, the 12px gutter round it and cards 12px apart, filling the height; a card is the `card` utility, paper in a 1px rule box whose rows inset by `--inset` (11px), so its content lands on the 24px edge, and a `SectionHead` that opens it is its paper head. `FolderGround`: the gutter and bone a folder bar stands on, pinned under the head                                                                                                                               |
 | `NewButton`, `SplitNewButton`                                                     | `apps/web/src/components/new-button.tsx`                 | E6 — `+ New x` in pine; the split `[+ New x \| ▾]` with the templates behind the `▾` (Notes, Spaces only), `variant="secondary"` bordered in a tab's toolbar                                                                                                                                                                                                                                                                                                                                                                      |
 | `icon`, the nouns, `NoteKindIcon`                                                 | `apps/web/src/components/icons.ts`, `note-kind-icon.tsx` | E7, E12 — the only icon-library import site (Carbon, D19): one glyph per verb (`icon.new`, `icon.filter`, …), nouns by name; the note kinds drawn on Carbon's grid; 16px, 20px leading a window head; every menu item's mark                                                                                                                                                                                                                                                                                                      |
 | `ProviderMark`, `brandOf`                                                         | `apps/web/src/components/provider-mark.tsx`              | E7 — every brand mark, in its own colours: Simple Icons paths, the multi-colour Google logos, or the brand's app icon from `public/brands/`; an unknown plugin gets its initial from `PluginMark`                                                                                                                                                                                                                                                                                                                                 |
 | `SectionHead`, `LedgerSection`, `LedgerRow`, `LedgerFigure`, `ReferenceBar`       | `apps/web/src/components/ledger-section.tsx`             | P2/P3 — bone head band (title left, mono ink count or a `Segmented` right, never both), 40px rows on rules, a fixed mono lane, value-vs-median                                                                                                                                                                                                                                                                                                                                                                                    |
 | `Band`, `EmptyRow`, `FoldRow` (_decided_), `Day`                                  | `apps/web/src/components/ledger-section.tsx`             | `Band`: the 28px bone group head inside a pane, mono caps label, optional link right. `EmptyRow`: H1's `Name +` row on bone, the whole row the button; replaces `RailEmpty`. `FoldRow`: a 40px `25 more` row that unfolds in place. `Day`: the 88px right-aligned mono day lane a row ends on (`13 Oct`, `4 Oct 2024`, never wrapped; `when` prints today's time)                                                                                                                                                                 |
-| `RecordHeader`, `RecordBody`, `RecordSection`, `PropertyGrid`, `PropertyCell`     | `apps/web/src/components/record/record-parts.tsx`        | P7 — the record anatomy: the stamp alone above the title, no readout strip, one ink line, property grid, sections                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `RecordHeader`, `RecordBody`, `RecordSection`, `PropertyGrid`, `PropertyCell`     | `apps/web/src/components/record/record-parts.tsx`        | P7 — the record anatomy: the 48px head on one line, the stamp after the name, no readout strip, one ink line, property grid, sections                                                                                                                                                                                                                                                                                                                                                                                             |
 | `RailSection`, `RailRow`, `RailItem`, `RailEmpty`, `StageStepper`                 | `apps/web/src/components/record/record-parts.tsx`        | the rail left of a record, printed on the ground with no box (E11)                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `InitialsMark`, `DitherMark`, `initialsOf`                                        | `apps/web/src/components/record/record-parts.tsx`        | ink initials squares and 1-bit fallback marks                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `RecordTable`, `TableToolbar`, `AddColumnButton`                                  | `apps/web/src/components/table/record-table.tsx`         | the signature grid — a boxed card with column lines and white heads, sticky head, 36px rows, Columns as an icon ending the head row, `N OF M` foot; `TableTools` is Sort and the `SearchField` with its `/`                                                                                                                                                                                                                                                                                                                       |
@@ -927,11 +931,14 @@ its section's row lit, and takes the `SettingsSection` head
 `apps/web/src/components/record/record-parts.tsx:21`, and `RecordBody` beside it. The
 anatomy (D74 amended 2026-10-25):
 
-- **Head.** The stamp alone on the first row, the kind only. Then the 28px mark, the
-  serif name and its suffix (a parent path, a person's role, a deal's stage badge),
-  with `[verb] [verb] [···]` (A4) at the right of that row — all outlined, keys in
-  tooltips, a record head has no single affirmative to give pine to. Seven things at
-  most. A custom object's head carries Log interaction when the object links people.
+- **Head.** The 48px bar an index page has (E2), on one line: the 16px mark, the serif
+  name at the head step, the kind's stamp after it (and a note's `PRIVATE` beside it),
+  then its suffix (a parent path, a person's role), the badges (a deal's stage) and a
+  note's mono line, with `[verb] [verb] [···]` (A4) at the right at the bar's 26px — all
+  outlined, keys in tooltips, a record head has no single affirmative to give pine to.
+  When room runs short the mono line gives way first, then the suffix, then the badges;
+  the name truncates last, its whole text in its tooltip. Rename in place edits the name
+  on the same line. Seven things at most. A custom object's head carries Log interaction when the object links people.
   Then one ink line, and **no readout strip**. A notices band sits under the line only
   while something needs saying (a possible duplicate, enrichment parked, the
   record archived).
@@ -985,11 +992,11 @@ anatomy (D74 amended 2026-10-25):
   a `Band` ending on a link to its tab. A list table keeps a long text to its one
   truncated line.
 - **The pane.** From `xl` the page is a fixed pane (`ListPage from="xl"`, D106): the
-  head never folds, the folder runs to the window's foot less the 12px gutter whatever
+  head stays put, the folder runs to the window's foot less the 12px gutter whatever
   the tab holds, the open tab scrolls inside it (`data-folder-scroll`) and each tab
   keeps its own place (`useFolderScroll`), and the rail scrolls in its own full-height
   column. Below `xl` the rail stacks over the body and the page scrolls as one, the
-  head folding and the tab bar pinning under it.
+  head pinned at the top and the tab bar pinned under it.
 - **A space** is the same anatomy: the head is `···` only and the stamp prints no
   depth; Overview holds its readouts (in pipeline, last filed, the funding-stage bar),
   What's moving, open tasks and the latest companies; the rail is Criteria, Watching

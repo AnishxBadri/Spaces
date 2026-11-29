@@ -258,7 +258,6 @@ function CompanyRecordPage() {
   return (
     <ListPage from="xl">
       <RecordHeader
-        pane
         stamp={recordStamp('Company', sensitivity, archive)}
         archived={archive !== null}
         actions={
@@ -275,7 +274,8 @@ function CompanyRecordPage() {
           <RecordPicture
             entityId={company.id}
             picture={company.picture}
-            fallback={<DitherMark />}
+            size={16}
+            fallback={<DitherMark size={16} />}
           />
         }
         name={company.name}

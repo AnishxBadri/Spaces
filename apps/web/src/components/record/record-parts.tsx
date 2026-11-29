@@ -1,16 +1,17 @@
 import { Link, useRouter } from '@tanstack/react-router'
 import { createContext, useContext, useEffect } from 'react'
 import type { ComponentProps, ReactElement, ReactNode } from 'react'
-import {
-  HeadActions,
-  HeadBar,
-  OPEN,
-  useHeadFold,
-  useXlPane,
-} from '#/components/head-fold'
 import { icon, Time } from '#/components/icons'
 import { EmptyRow, SectionHead } from '#/components/ledger-section'
-import { Card, PageBody } from '#/components/page-header'
+import {
+  BAR_HEAD,
+  BAR_HEAD_READOUT,
+  BAR_HEAD_TITLE,
+  BarHeadActions,
+  Card,
+  PAGE_EDGE,
+  PageBody,
+} from '#/components/page-header'
 import { Twinkle } from '#/components/twinkle'
 import { Button } from '#/components/ui/button'
 import { Stamp } from '#/components/ui/stamp'
@@ -24,10 +25,9 @@ import type { ShownReadout } from '#/lib/records/overview'
 import { cn } from '#/lib/utils'
 
 /**
- * Record page anatomy. Header: the stamp alone on its row, then the mark,
- * the serif name, its suffix and badges with the actions bottom-aligned at
- * the right, one rule under — no readout strip; on a page that scrolls,
- * scrolled past its name it folds to `HeadBar`.
+ * Record page anatomy. Header: the 48px bar an index page has, on one line —
+ * the mark, the serif name, the kind's stamp, the suffix and badges, a mono
+ * line — with the verbs at the right, one rule under, no readout strip.
  * Body: `RecordBody details=… groups` — on the bone ground, the 320px rail
  * left with no box (the attribute rows, then the relationship groups), the
  * record's folder right, Overview first. At `xl` a tabbed record is a fixed
@@ -77,23 +77,18 @@ export function RecordHeader({
   badges,
   stampAside,
   meta,
-  pane = false,
   className,
 }: {
-  /**
-   * A tabbed record or a space in its fixed pane (`ListPage from="xl"`): at
-   * `xl` the head never folds; below it, where the page scrolls, it does.
-   */
-  pane?: boolean | undefined
-  /** The page's one stamp, alone on the row above the name. */
+  /** The page's one stamp, after the name. */
   stamp: StampProps
   suffix?: RecordSuffix | undefined
   actions?: ReactNode
+  /** The record's mark, drawn at 16px. */
   mark?: ReactNode
   name: ReactNode
   /**
-   * Rename in place: drawn where the title is, and free to wrap; the folded
-   * bar keeps `name`.
+   * Rename in place: drawn where the name is, on the same line at the same
+   * step, and sizing itself to what is typed.
    */
   nameField?: ReactNode
   /** An archived record: the name goes graphite. */
@@ -101,112 +96,138 @@ export function RecordHeader({
   badges?: ReactNode
   /** An outlined state stamp beside the kind's: a private note's. */
   stampAside?: ReactNode
-  /** The one mono line under the name: who wrote it, when, from where. */
+  /** The one mono line after the rest: who wrote it, when, from where. */
   meta?: ReactNode
   /** The head's left edge, where the page's body holds a wider one. */
   className?: string | undefined
 }) {
-  const wide = useXlPane()
-  const folds = !(pane && wide)
-  const head = useHeadFold(folds)
-  const fold = folds ? head.fold : OPEN
-  const { titleRef, actionsRef } = head
   return (
-    <>
-      {folds ? (
-        <HeadBar
-          fold={fold}
-          title={name}
-          mark={mark}
-          // Before hydration learns the width, CSS keeps the pane bar-less.
-          className={pane ? 'xl:hidden' : undefined}
-        />
-      ) : null}
-      <header
-        className={cn(
-          'flex shrink-0 flex-col gap-3 border-b border-hairline bg-paper px-6 pt-5 pb-4',
-          className,
-        )}
-      >
-        <div data-stamp-row className="flex">
-          <Stamp {...stamp} />
-          {stampAside}
-        </div>
-        {/* The name keeps a floor: where the verbs would squeeze it out, they
-            wrap under it, still at the right edge the folded bar lifts from. */}
-        <div className="flex flex-wrap items-end justify-end gap-x-2 gap-y-3">
-          <div className="flex min-w-40 flex-1 items-center gap-3.5">
-            {mark}
-            <h1
-              ref={titleRef}
-              className={cn(
-                'min-w-0 title-serif',
-                nameField === undefined ? 'truncate' : 'flex-1',
-                archived && 'text-graphite',
-              )}
-            >
-              {nameField ?? name}
-            </h1>
-            {suffix === undefined ? null : (
-              <span
-                data-suffix
-                className={cn(
-                  'min-w-0 shrink truncate text-graphite',
-                  'path' in suffix ? 'mono text-micro' : 'text-ui',
-                )}
-              >
-                {'path' in suffix ? suffix.path : suffix.role}
-              </span>
+    <header className={cn(BAR_HEAD, PAGE_EDGE, className)}>
+      <HeadLine
+        mark={mark}
+        stamp={
+          <>
+            <Stamp {...stamp} />
+            {stampAside}
+          </>
+        }
+        heading={
+          <h1
+            {...(typeof name === 'string' && nameField === undefined
+              ? { title: name }
+              : {})}
+            className={cn(
+              'min-w-0',
+              BAR_HEAD_TITLE,
+              nameField === undefined && 'truncate',
+              archived && 'text-graphite',
             )}
-            {badges}
-          </div>
-          {actions ? (
-            <HeadActions fold={fold} slotRef={actionsRef}>
-              {actions}
-            </HeadActions>
-          ) : null}
-        </div>
-        {meta === undefined ? null : (
-          <div data-head-meta className="-mt-2 mono text-micro text-graphite">
-            {meta}
-          </div>
+          >
+            {nameField ?? name}
+          </h1>
+        }
+      >
+        {suffix === undefined ? null : (
+          <span
+            data-suffix
+            className={cn(
+              'min-w-0 truncate text-graphite',
+              'path' in suffix ? 'mono text-micro' : 'text-ui',
+            )}
+          >
+            {'path' in suffix ? suffix.path : suffix.role}
+          </span>
         )}
-      </header>
-    </>
+        {badges === undefined || badges === null ? null : (
+          <span data-head-badges className="flex shrink-0 items-center gap-2">
+            {badges}
+          </span>
+        )}
+        {meta === undefined ? null : (
+          <span
+            data-head-meta
+            className={cn('min-w-0 flex-1 truncate', BAR_HEAD_READOUT)}
+          >
+            {meta}
+          </span>
+        )}
+      </HeadLine>
+      {actions ? <BarHeadActions>{actions}</BarHeadActions> : null}
+    </header>
+  )
+}
+
+/**
+ * A record head's one line: the mark, the name, the stamps, then the rest.
+ * What gives way when the verbs leave too little room is settled by flex
+ * alone, in order: the rest takes only the room the name and the stamps
+ * leave (a zero basis), and in it the mono line is last to claim room, then
+ * the suffix truncates while the badges hold. The name truncates only once
+ * the rest is gone and it still does not fit.
+ */
+function HeadLine({
+  mark,
+  heading,
+  stamp,
+  children,
+}: {
+  mark?: ReactNode
+  heading: ReactNode
+  stamp: ReactNode
+  children?: ReactNode
+}) {
+  return (
+    <div className="flex min-w-0 flex-1 items-baseline gap-3">
+      {mark === undefined || mark === null ? null : (
+        <span
+          data-head-mark
+          className="flex size-4 shrink-0 items-center justify-center self-center"
+        >
+          {mark}
+        </span>
+      )}
+      {heading}
+      <span data-head-stamps className="flex shrink-0 gap-2 self-center">
+        {stamp}
+      </span>
+      {/* Clipped sideways only, so a focus ring above or below still shows. */}
+      <span className="flex min-w-0 flex-1 items-baseline gap-3 overflow-x-clip">
+        {children}
+      </span>
+    </div>
   )
 }
 
 /**
  * A record head while its page loads, for a route's `pendingComponent`: the
- * stamp, the mark twinkling, the title graphite, and no verbs.
+ * same 48px bar, the mark twinkling, the title graphite, the stamp, and no
+ * verbs.
  */
 export function RecordHeadPending({ kind }: { kind: string }) {
   return (
     <div className="flex min-h-full flex-col">
-      <header
-        data-record-pending
-        className="flex shrink-0 flex-col gap-3 border-b border-hairline bg-paper px-6 pt-5 pb-4"
-      >
-        <div data-stamp-row className="flex">
-          <Stamp kind={kind} />
-        </div>
-        <div className="flex min-w-0 items-center gap-3.5">
-          <span className="flex size-7 shrink-0 items-center justify-center border border-hairline bg-paper">
-            <Twinkle label={`Loading the ${kind.toLowerCase()}`} />
-          </span>
-          <h1 className="min-w-0 truncate title-serif text-graphite">
-            Loading…
-          </h1>
-        </div>
+      <header data-record-pending className={cn(BAR_HEAD, PAGE_EDGE)}>
+        <HeadLine
+          mark={<Twinkle label={`Loading the ${kind.toLowerCase()}`} />}
+          heading={
+            <h1
+              className={cn('min-w-0 truncate text-graphite', BAR_HEAD_TITLE)}
+            >
+              Loading…
+            </h1>
+          }
+          stamp={<Stamp kind={kind} />}
+        />
       </header>
     </div>
   )
 }
 
 /**
- * A record head with no record under it: the stamp, when the route names its
- * kind, and the state in graphite where the name would stand. With no stamp
- * it keeps the page head's 104px, so the rule lands where every page's does.
+ * A record head with no record under it: the state in graphite where the
+ * name would stand and the stamp after it, when the route names its kind, on
+ * the record's 48px bar. With no stamp it is the app-wide fallback, which
+ * keeps the page head's 104px, so the rule lands where Today's does.
  */
 function RecordStateHead({
   stamp,
@@ -216,24 +237,20 @@ function RecordStateHead({
   title: string
 }) {
   const heading = (
-    <h1 className="min-w-0 truncate title-serif text-graphite">{title}</h1>
+    <h1 className={cn('min-w-0 truncate text-graphite', BAR_HEAD_TITLE)}>
+      {title}
+    </h1>
   )
   return stamp === null ? (
     <header
       data-record-state
       className="flex min-h-26 shrink-0 items-start border-b border-hairline bg-paper px-6 pt-7 pb-4"
     >
-      {heading}
+      <h1 className="min-w-0 truncate title-serif text-graphite">{title}</h1>
     </header>
   ) : (
-    <header
-      data-record-state
-      className="flex shrink-0 flex-col gap-3 border-b border-hairline bg-paper px-6 pt-5 pb-4"
-    >
-      <div data-stamp-row className="flex">
-        {stamp}
-      </div>
-      <div className="flex min-h-7 min-w-0 items-center">{heading}</div>
+    <header data-record-state className={cn(BAR_HEAD, PAGE_EDGE)}>
+      <HeadLine heading={heading} stamp={stamp} />
     </header>
   )
 }

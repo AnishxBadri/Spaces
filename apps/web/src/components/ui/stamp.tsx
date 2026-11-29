@@ -4,8 +4,8 @@ import { useClock } from '#/components/clock'
 
 /**
  * The ink stamp: what the page is, the kind alone in mono caps on a plain
- * ink rectangle — `COMPANY`, `SPACE`. One per page, on its own row above the
- * title; `RecordHeader` takes exactly one.
+ * ink rectangle — `COMPANY`, `SPACE`. One per page, after the name on a
+ * record's head; `RecordHeader` takes exactly one.
  * - `sensitive` appends a lock and `SENSITIVE`.
  * - `archived` is the outline: 1px ink on paper, `ARCHIVED` and the day.
  * - `tone: 'destructive'` prints it in crimson, for a thing that is off

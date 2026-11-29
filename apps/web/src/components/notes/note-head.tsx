@@ -1,10 +1,11 @@
 import { Link } from '@tanstack/react-router'
-import { useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { formatDay, formatTime } from '@spaces/core/format'
 import { useClock } from '#/components/clock'
 import { ViaMark } from '#/components/open-in'
+import { BAR_HEAD_TITLE } from '#/components/page-header'
 import { RecordHeader } from '#/components/record/record-parts'
+import { cn } from '#/lib/utils'
 import type { getNote } from '#/lib/server-fns'
 
 /** A note as its page loads it. */
@@ -25,7 +26,7 @@ function dayAndTime(at: string, today: string): string {
 }
 
 /**
- * The one mono line under the title, shaped by the note's state:
+ * The one mono line on the title's line, shaped by the note's state:
  * - written here, `Anish · 13 Oct 14:02`;
  * - landed from a tool, `via Granola · Priya Raman · 13 Oct · Open in Granola ↗`;
  * - private, `■ Only you · 13 Oct 14:02`;
@@ -75,7 +76,7 @@ export function NoteMeta({ note }: { note: NoteData }) {
     )
   }
   return (
-    <p
+    <span
       data-note-meta={
         replaced !== null
           ? 'replaced'
@@ -85,7 +86,6 @@ export function NoteMeta({ note }: { note: NoteData }) {
               ? 'private'
               : 'written'
       }
-      className="break-words"
     >
       {lead}
       {replaced === null ? null : (
@@ -100,7 +100,7 @@ export function NoteMeta({ note }: { note: NoteData }) {
           </Link>
         </>
       )}
-    </p>
+    </span>
   )
 }
 
@@ -154,8 +154,8 @@ export function SaveWord({
 }
 
 /**
- * The title as the head's name field: serif, and it wraps instead of
- * clipping. One line of text — a return or a pasted newline is a space.
+ * The title as the head's name field: serif at the head's step, on the
+ * head's one line, as wide as what is typed. A pasted newline is a space.
  */
 export function NoteTitleField({
   value,
@@ -164,35 +164,27 @@ export function NoteTitleField({
   value: string
   onChange: (next: string) => void
 }) {
-  const ref = useRef<HTMLTextAreaElement>(null)
-  // `field-sizing: content` sizes it where the browser has it; this is for
-  // the ones that do not.
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${String(el.scrollHeight)}px`
-  }, [value])
   return (
-    <textarea
-      ref={ref}
-      rows={1}
+    <input
       value={value}
       placeholder="Untitled"
       aria-label="Note title"
+      // `field-sizing: content` sizes it where the browser has it; `size` is
+      // the character count for the ones that do not.
+      size={Math.max(value.length, 'Untitled'.length)}
       onChange={(e) => onChange(e.target.value.replace(/\s*\n\s*/g, ' '))}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') e.preventDefault()
-      }}
-      className="block field-sizing-content w-full resize-none overflow-hidden bg-transparent title-serif outline-none placeholder:text-graphite"
+      className={cn(
+        'block field-sizing-content max-w-full min-w-0 bg-transparent outline-none placeholder:text-graphite',
+        BAR_HEAD_TITLE,
+      )}
     />
   )
 }
 
 /**
- * The note's record head: the kind stamp (and an outlined `PRIVATE` beside
- * it), the title as its name field, the meta line, and at the right only the
- * save word and the `···`. The sidebar is the way back, so there is no back
+ * The note's record head, one line: the title as its name field, the kind
+ * stamp (and an outlined `PRIVATE` beside it), the meta line, and at the
+ * right only the save word and the `···`. The sidebar is the way back, so there is no back
  * link.
  * - On the page's 24px edge like every head, so the title holds its place
  *   from the Notes list; the prose keeps its own margin inside the card.
@@ -218,7 +210,7 @@ export function NoteHead({
       stamp={{ kind: STAMPS[note.kind] }}
       stampAside={
         note.isPrivate ? (
-          <span data-stamp="private" className="ml-2 stamp stamp-outline">
+          <span data-stamp="private" className="stamp stamp-outline">
             Private
           </span>
         ) : undefined

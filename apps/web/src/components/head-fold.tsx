@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode, Ref } from 'react'
 import { cn } from '#/lib/utils'
 
 /**
- * The sticky head: once a page or record head's title scrolls out, the head
- * folds to a 48px bar — a record's mark, the title in serif at the title
- * step, an optional mono meta, and the head's own actions at 26px.
- * `PageHeader` and `RecordHeader` own it.
+ * The sticky head: once a tall page head's title scrolls out (Today,
+ * Mandate, a settings page), the head folds to a 48px bar — the title in
+ * serif at the title step, an optional mono meta, and the head's own actions
+ * at 26px. `PageHeader` owns it; an index head and a record head are the
+ * 48px bar already and never fold.
  * - Nothing below moves: the bar hangs from a zero-height sticky anchor and
  *   enters on transform and opacity only.
  * - The actions are never rendered twice. The head's own element turns
@@ -18,45 +19,13 @@ import { cn } from '#/lib/utils'
 
 /**
  * Pins an element directly under the folded 48px bar (and the mobile top
- * bar): a record's tab head, a page head's tabs. One line for every page,
- * so nothing hangs across the bar's rule.
+ * bar): a tall page head's tabs. One line for every page, so nothing hangs
+ * across the bar's rule.
  */
 export const PIN_UNDER_HEAD_BAR = 'sticky top-24 z-sticky md:top-12'
 
-/**
- * `PIN_UNDER_HEAD_BAR` below `xl` only: a tabbed record's bar, which pins
- * while the page scrolls as one and simply never moves in the fixed pane.
- */
-export const PIN_UNDER_HEAD_BAR_NARROW =
-  'max-xl:sticky max-xl:top-24 max-xl:z-sticky md:max-xl:top-12'
-
 /** The title folds once it passes under this line: the mobile top bar. */
 const FOLD_LINE_PX = 48
-
-/** Tailwind's `xl`: from here a tabbed record is a fixed pane. */
-const PANE_QUERY = '(min-width: 80rem)'
-
-function subscribePane(onChange: () => void) {
-  if (typeof window.matchMedia !== 'function') return () => {}
-  const query = window.matchMedia(PANE_QUERY)
-  query.addEventListener('change', onChange)
-  return () => query.removeEventListener('change', onChange)
-}
-
-/**
- * True at `xl` and up, where a tabbed record's head never folds. The server
- * render and hydration read false, which draws the same unfolded head, so
- * nothing flashes when the browser's answer arrives.
- */
-export function useXlPane(): boolean {
-  return useSyncExternalStore(
-    subscribePane,
-    () =>
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia(PANE_QUERY).matches,
-    () => false,
-  )
-}
 
 export type HeadFold =
   | { folded: false }
@@ -68,8 +37,8 @@ export type HeadFold =
       right: number
     }
 
-/** The head as drawn, unfolded: a list page's head always is. */
-export const OPEN: HeadFold = { folded: false }
+/** The head as drawn, unfolded. */
+const OPEN: HeadFold = { folded: false }
 
 /** The 24px every head keeps from the page's edge: the fallback when unmeasured. */
 const EDGE_PX = 24
@@ -88,7 +57,7 @@ function rightOf(slot: HTMLElement | null): number {
 
 /**
  * Watch the head's title; measure the actions slot at the moment it folds.
- * Off (`enabled` false, a list page) it watches nothing.
+ * Off (`enabled` false, an index page) it watches nothing.
  */
 export function useHeadFold(enabled = true) {
   const titleRef = useRef<HTMLHeadingElement>(null)
@@ -149,31 +118,21 @@ export function useHeadFold(enabled = true) {
  * The 48px bar, the sidebar head's height, so the two lines run as one. Always mounted, decorative to assistive tech (the head's h1
  * and its real actions stay the accessible ones), on `z-sticky`, isolated.
  * Enter 180ms, exit 120ms; reduced motion just shows or hides it.
- * - `mark` is a record's head mark, drawn at 16px in a hairline box. It is a
- *   second copy of the head's, so it is `inert`: nothing in it takes focus
- *   or a pointer.
  */
 export function HeadBar({
   fold,
   title,
-  mark,
   meta,
-  className,
 }: {
   fold: HeadFold
   title: ReactNode
-  mark?: ReactNode
   /** Mono beside the title, on its baseline. */
   meta?: ReactNode
-  className?: string | undefined
 }) {
   return (
     <div
       data-head-anchor
-      className={cn(
-        'pointer-events-none sticky top-12 z-sticky h-0 md:top-0',
-        className,
-      )}
+      className="pointer-events-none sticky top-12 z-sticky h-0 md:top-0"
     >
       <div
         aria-hidden
@@ -186,15 +145,6 @@ export function HeadBar({
             : undefined
         }
       >
-        {mark === undefined || mark === null ? null : (
-          <span
-            inert
-            data-head-bar-mark
-            className="pointer-events-none flex size-4 shrink-0 items-center justify-center overflow-hidden border border-hairline"
-          >
-            <span className="flex shrink-0 scale-50">{mark}</span>
-          </span>
-        )}
         <span className="flex min-w-0 items-baseline gap-2.5">
           <span className="min-w-0 truncate font-serif text-title font-semibold">
             {title}

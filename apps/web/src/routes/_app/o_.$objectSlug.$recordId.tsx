@@ -20,11 +20,12 @@ import {
   RecordHeader,
   RailReadout,
 } from '#/components/record/record-parts'
-import { ListPage } from '#/components/page-header'
+import { BAR_HEAD_TITLE, ListPage } from '#/components/page-header'
 import { RecordHeadActions } from '#/components/record/record-heads'
 import { RecordNotices } from '#/components/record/record-notices'
 import { recordStamp } from '#/components/record/record-archive'
 import { linksPeople } from '#/lib/records/head'
+import { cn } from '#/lib/utils'
 import { PropertyFold } from '#/components/record/property-fold'
 import {
   RelationSections,
@@ -226,7 +227,6 @@ function ObjectRecordPage() {
   return (
     <ListPage from="xl">
       <RecordHeader
-        pane
         stamp={recordStamp(record.object.singular, sensitivity, archive)}
         archived={archive !== null}
         actions={
@@ -243,9 +243,9 @@ function ObjectRecordPage() {
           />
         }
         mark={
-          <span className="flex size-7 shrink-0 items-center justify-center border border-hairline bg-paper">
-            <Icon className="size-4 text-foreground" />
-          </span>
+          // The object's glyph alone at the head's 16px: an icon never draws
+          // below 16px, so there is no room for its tile.
+          <Icon aria-hidden className="size-4 shrink-0 text-foreground" />
         }
         name={
           <RecordName
@@ -487,6 +487,9 @@ function RecordName({
     <input
       value={draft}
       aria-label="Record name"
+      // `field-sizing: content` fits it to the name where the browser has
+      // it; `size` is the character count for the ones that do not.
+      size={Math.max(draft.length, 1)}
       spellCheck={false}
       autoComplete="off"
       onChange={(e) => setDraft(e.target.value)}
@@ -508,7 +511,10 @@ function RecordName({
           ;(e.target as HTMLInputElement).blur()
         }
       }}
-      className="focus-ring block w-full truncate bg-transparent title-serif"
+      className={cn(
+        'focus-ring block field-sizing-content max-w-full min-w-0 truncate bg-transparent',
+        BAR_HEAD_TITLE,
+      )}
     />
   )
 }

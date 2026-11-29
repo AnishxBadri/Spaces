@@ -288,17 +288,14 @@ describe('the fixed pane at xl', () => {
     expect(pane.filter((c) => !c.startsWith('xl:') && /h-/.test(c))).toEqual([])
   })
 
-  it('hides the folded head bar at xl, and keeps it below for the page scroll', () => {
-    const head = render(
-      <RecordHeader pane stamp={{ kind: 'Company' }} name="Vayu Orbital" />,
+  it('draws no folded bar, and pins the 48px head at the top from md', () => {
+    const doc = render(
+      <RecordHeader stamp={{ kind: 'Company' }} name="Vayu Orbital" />,
     )
-    const anchor = classes(head.querySelector('[data-head-anchor]'))
-    expect(anchor).toEqual(expect.arrayContaining(['sticky', 'xl:hidden']))
-    const document = render(
-      <RecordHeader stamp={{ kind: 'Note' }} name="Memo" />,
-    )
-    expect(classes(document.querySelector('[data-head-anchor]'))).not.toContain(
-      'xl:hidden',
+    expect(doc.querySelector('[data-head-anchor]')).toBeNull()
+    expect(doc.querySelector('[data-head-bar]')).toBeNull()
+    expect(classes(doc.querySelector('header'))).toEqual(
+      expect.arrayContaining(['h-12', 'md:sticky', 'md:top-0']),
     )
   })
 })
@@ -323,18 +320,18 @@ describe('the tab head', () => {
     // The record's bar folds, so its line is the tablist's row with `More`.
     const line = doc.querySelector('[role="tablist"]')?.parentElement ?? null
     expect(classes(line)).toContain('h-11')
-    // Pinned under the folded head only below `xl`; in the pane it never moves.
+    // Pinned under the 48px head only below `xl`; in the pane it never moves.
     const bar = line?.parentElement ?? null
     expect(classes(bar)).toEqual(
       expect.arrayContaining([
         'bg-bone',
         'shrink-0',
         'max-xl:sticky',
-        'md:max-xl:top-12',
+        'max-xl:top-12',
       ]),
     )
     expect(classes(bar)).not.toContain('sticky')
-    expect(classes(bar)).not.toContain('md:top-12')
+    expect(classes(bar)).not.toContain('top-12')
   })
 
   it('draws an empty tab graphite with no count, a closed tab with content in ink', () => {

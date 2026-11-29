@@ -269,7 +269,6 @@ function PersonRecordPage() {
   return (
     <ListPage from="xl">
       <RecordHeader
-        pane
         stamp={recordStamp('Person', sensitivity, archive)}
         archived={archive !== null}
         actions={
@@ -294,7 +293,8 @@ function PersonRecordPage() {
           <RecordPicture
             entityId={person.id}
             picture={person.picture}
-            fallback={<InitialsMark name={person.name} size="lg" />}
+            size={16}
+            fallback={<InitialsMark name={person.name} size="xs" />}
           />
         }
         name={person.name}

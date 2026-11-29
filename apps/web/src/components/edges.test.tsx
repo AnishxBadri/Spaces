@@ -115,7 +115,7 @@ describe('E1 · the 24px edge', () => {
       renderToStaticMarkup(
         <RecordHeader stamp={{ kind: 'Company' }} name="Flent" />,
       ),
-      'pt-5',
+      'h-12',
     )
     expect(padPx(record, 'px')).toBe(24)
   })
@@ -281,7 +281,7 @@ describe('E9 · the ground is bone, the sheets are paper', () => {
         renderToStaticMarkup(
           <RecordHeader stamp={{ kind: 'Company' }} name="Flent" />,
         ),
-        'pt-5',
+        'h-12',
       ),
     ).toContain('bg-paper')
     const body = classesAt(

@@ -318,7 +318,6 @@ function DealRecordPage() {
       ) : null}
 
       <RecordHeader
-        pane
         stamp={recordStamp('Deal', sensitivity, archive)}
         archived={archive !== null}
         actions={
@@ -335,7 +334,7 @@ function DealRecordPage() {
             pluginActions={pluginActions}
           />
         }
-        mark={<DitherMark />}
+        mark={<DitherMark size={16} />}
         name={deal.name}
         badges={
           <>

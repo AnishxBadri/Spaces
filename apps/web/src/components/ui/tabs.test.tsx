@@ -258,11 +258,14 @@ describe('an empty tab', () => {
 })
 
 describe('a pinned head', () => {
-  it('sticks directly under the 48px folded bar, above the body', () => {
+  it('sticks directly under the 48px head, above the body', () => {
     const bar = render('notes', true).querySelector('[data-tab-scroll]')
+    // The head scrolls away below `md`, so the bar sits under the top bar
+    // there: 48px down at every width.
     expect(classes(bar)).toEqual(
-      expect.arrayContaining(['sticky', 'md:top-12', 'top-24', 'z-sticky']),
+      expect.arrayContaining(['sticky', 'top-12', 'z-sticky']),
     )
+    expect(classes(bar)).not.toContain('top-24')
     // Opaque bone, so rows scrolling under it never show through.
     expect(classes(bar)).toContain('bg-bone')
   })

@@ -380,11 +380,11 @@ const buttonNamed = (name: RegExp) => {
 const CLOCK_NOW = '2026-10-26T12:00:00.000Z'
 
 describe('the space head', () => {
-  it('draws the stamp alone, the path of ancestors after the name, one rule under', async () => {
+  it('draws the stamp after the name, then the path of ancestors, one rule under', async () => {
     await mount('notes')
     const head = header()
     expect(text(head.querySelector('[data-stamp]'))).toBe('Space')
-    expect(head.querySelector('[data-stamp-row]')?.children).toHaveLength(1)
+    expect(head.querySelector('[data-head-stamps]')?.children).toHaveLength(1)
     const path = head.querySelector(
       '[data-suffix] nav[aria-label="Breadcrumb"]',
     )
@@ -1533,7 +1533,8 @@ describe('Rename from ···', () => {
     expect(input).not.toBeNull()
     expect(document.activeElement).toBe(input)
     expect(input?.className).toContain('border-hairline')
-    expect(input?.className).toContain('h-10')
+    // On the head's line: the 28px box inside the 48px bar.
+    expect(input?.className).toContain('h-7')
     expect(text(input?.nextElementSibling ?? null)).toBe('↵ save')
     expect(text(header())).not.toContain('esc')
   })

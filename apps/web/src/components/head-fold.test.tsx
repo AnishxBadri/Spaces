@@ -154,15 +154,11 @@ function headStill(): string {
     .replace(/ style="[^"]*"/g, '')
 }
 
-const record = (
+/** A page with no name of its own: the 104px head that folds. */
+const tall = (
   <div className="flex min-h-full flex-col">
-    <RecordHeader
-      stamp={{ kind: 'Company' }}
-      mark={<span data-mark>F</span>}
-      name="Flent"
-      actions={<LogButton />}
-    />
-    <main data-body>Interactions</main>
+    <PageHeader title="Today" action={<LogButton />} />
+    <main data-body>Needs you</main>
   </div>
 )
 
@@ -182,13 +178,13 @@ afterEach(() => {
 
 describe('the folded head', () => {
   it('watches the title, under the mobile bar’s line', () => {
-    mount(record)
+    mount(tall)
     expect(StubObserver.last?.observed).toEqual([q('h1')])
     expect(StubObserver.last?.options.rootMargin).toBe('-48px 0px 0px 0px')
   })
 
   it('shows the 48px bar when the title scrolls out and hides it when it returns', () => {
-    mount(record)
+    mount(tall)
     const bar = q('[data-head-bar]')
     expect(bar.dataset.folded).toBe('false')
     measureSlot()
@@ -198,15 +194,8 @@ describe('the folded head', () => {
     expect(bar.className.split(' ')).toEqual(
       expect.arrayContaining(['h-12', 'px-6']),
     )
-    expect(bar.textContent).toContain('Flent')
-    // The record's mark at 16px in a hairline box, inert; never the stamp.
+    expect(bar.textContent).toContain('Today')
     expect(bar.querySelector('[data-stamp]')).toBeNull()
-    const box = bar.querySelector('[data-head-bar-mark]')
-    expect(box?.hasAttribute('inert')).toBe(true)
-    expect(box?.className.split(' ')).toEqual(
-      expect.arrayContaining(['size-4', 'border', 'border-hairline']),
-    )
-    expect(box?.querySelector('[data-mark]')?.textContent).toBe('F')
     // The title in serif at the title step.
     expect(bar.querySelector('.font-serif')?.className.split(' ')).toContain(
       'text-title',
@@ -217,7 +206,7 @@ describe('the folded head', () => {
   })
 
   it('moves nothing below it: the body keeps its offset and the head its box', () => {
-    mount(record)
+    mount(tall)
     const body = q('[data-body]')
     const offset = body.offsetTop
     const head = headStill()
@@ -243,7 +232,7 @@ describe('the folded head', () => {
   })
 
   it('carries the head’s own actions: one element, one hotkey binding', () => {
-    mount(record)
+    mount(tall)
     measureSlot()
     const actions = q('[data-head-actions]')
     titleVisible(false)
@@ -257,7 +246,7 @@ describe('the folded head', () => {
     expect(actions.className).toContain('data-[folded=true]:fixed')
     expect(actions.className).toContain('data-[folded=true]:h-12')
     expect(actions.className).toContain('data-[folded=true]:z-sticky')
-    // Its right edge where the slot's was: 24px in on a record.
+    // Its right edge where the slot's was: 24px in on a page head.
     expect(actions.style.right).toBe('24px')
     expect(q('[data-head-bar]').style.paddingRight).toBe(
       'calc(0.75rem + 336px)',
@@ -297,7 +286,7 @@ describe('the folded head', () => {
   })
 
   it('animates transform and opacity only, and not at all under reduced motion', () => {
-    mount(record)
+    mount(tall)
     const bar = q('[data-head-bar]').className.split(' ')
     expect(bar).toContain('transition-[transform,opacity]')
     expect(bar).toContain('motion-reduce:transition-none')
@@ -346,7 +335,7 @@ describe('the folded head', () => {
     expect(document.querySelector('[data-head-bar]')).toBeNull()
     // The observer has nothing to watch, so nothing can fold the head.
     expect(StubObserver.last).toBeNull()
-    expect(q('[data-head-actions]').dataset.folded).toBe('false')
+    expect(q('[data-head-actions]').hasAttribute('data-folded')).toBe(false)
     press('l')
     expect(logged).toHaveBeenCalledTimes(1)
   })
@@ -434,69 +423,23 @@ describe('a settings head, folded', () => {
   })
 })
 
-/**
- * The window's width against `xl`, as `matchMedia` answers it; the returned
- * function resizes across the line and tells the listeners.
- */
-function viewAt(wide: boolean) {
-  const listeners = new Set<() => void>()
-  const state = { matches: wide }
-  Object.defineProperty(win, 'matchMedia', {
-    configurable: true,
-    value: (query: string) => ({
-      media: query,
-      get matches() {
-        return state.matches
-      },
-      addEventListener: (_: string, l: () => void) => listeners.add(l),
-      removeEventListener: (_: string, l: () => void) => listeners.delete(l),
-    }),
-  })
-  return (next: boolean) =>
-    act(() => {
-      state.matches = next
-      for (const l of listeners) l()
-    })
-}
-
-const pane = (
-  <div className="flex flex-col">
-    <RecordHeader
-      pane
-      stamp={{ kind: 'Company' }}
-      name="Flent"
-      actions={<LogButton />}
-    />
-    <main data-body>Overview</main>
-  </div>
-)
-
-describe('a record in its fixed pane', () => {
-  afterEach(() => {
-    Reflect.deleteProperty(win, 'matchMedia')
-  })
-
-  it('never folds at xl: no bar, no watched title, the actions in place', () => {
-    viewAt(true)
-    mount(pane)
+describe('a record head', () => {
+  it('never folds: no bar, no watched title, the actions in place', () => {
+    mount(
+      <div className="flex flex-col">
+        <RecordHeader
+          stamp={{ kind: 'Company' }}
+          name="Flent"
+          actions={<LogButton />}
+        />
+        <main data-body>Overview</main>
+      </div>,
+    )
     expect(document.querySelector('[data-head-bar]')).toBeNull()
     expect(StubObserver.last).toBeNull()
-    expect(q('[data-head-actions]').dataset.folded).toBe('false')
+    expect(document.querySelector('[data-head-actions-slot]')).toBeNull()
+    expect(q('[data-head-actions]').hasAttribute('data-folded')).toBe(false)
     press('l')
     expect(logged).toHaveBeenCalledTimes(1)
-  })
-
-  it('folds below xl, where the page scrolls as one, and unfolds on widening', () => {
-    const resize = viewAt(false)
-    mount(pane)
-    measureSlot()
-    titleVisible(false)
-    expect(q('[data-head-bar]').dataset.folded).toBe('true')
-    expect(q('[data-head-actions]').dataset.folded).toBe('true')
-
-    resize(true)
-    expect(document.querySelector('[data-head-bar]')).toBeNull()
-    expect(q('[data-head-actions]').dataset.folded).toBe('false')
-    expect(q('[data-head-actions-slot]').getAttribute('style')).toBeNull()
   })
 })

@@ -1,9 +1,9 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 import {
-  PIN_UNDER_HEAD_BAR,
-  PIN_UNDER_HEAD_BAR_NARROW,
-} from '#/components/head-fold'
+  PIN_UNDER_INDEX_HEAD,
+  PIN_UNDER_INDEX_HEAD_NARROW,
+} from '#/components/page-header'
 import { ChevronDown } from '#/components/icons'
 import {
   DropdownMenu,
@@ -34,7 +34,7 @@ import { cn } from '#/lib/utils'
  * - A nested switch under the bar is a `Segmented`, never a second tab row.
  * - Tabs wider than the bar, a space's six on a phone, scroll sideways
  *   inside it, never the page; the open tab is kept in view.
- * - `pinned` keeps the bar under the folded `HeadBar` while its body
+ * - `pinned` keeps the bar under a record's 48px head while its body
  *   scrolls, on bone so nothing shows through it.
  * - `pane` is a tabbed record's fixed pane: at `xl` the body takes the
  *   height left under the bar and scrolls inside it (`data-folder-scroll`),
@@ -164,7 +164,7 @@ export function Tabs<T extends string>({
   /** Names the tablist for screen readers. */
   label: string
   disabled?: boolean | undefined
-  /** Stick under the folded head bar while the page scrolls. */
+  /** Stick under the 48px head while the page scrolls. */
   pinned?: boolean | undefined
   /** The inner bar of a page that has a folder already: rule, not ink. */
   plain?: boolean | undefined
@@ -280,7 +280,7 @@ export function Tabs<T extends string>({
   )
   const pin = cn(
     pinned &&
-      cn('bg-bone', pane ? PIN_UNDER_HEAD_BAR_NARROW : PIN_UNDER_HEAD_BAR),
+      cn('bg-bone', pane ? PIN_UNDER_INDEX_HEAD_NARROW : PIN_UNDER_INDEX_HEAD),
     pane && 'shrink-0',
   )
   const list = (

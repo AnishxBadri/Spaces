@@ -80,7 +80,7 @@ function TermPage() {
             onWriteNote={() => void writeNote()}
           />
         }
-        mark={<DitherMark />}
+        mark={<DitherMark size={16} />}
         name={term.name}
       />
 

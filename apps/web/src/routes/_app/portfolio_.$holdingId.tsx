@@ -145,7 +145,7 @@ function HoldingPage() {
             ]}
           />
         }
-        mark={<DitherMark />}
+        mark={<DitherMark size={16} />}
         name={
           // The holding is the company's position: its title is the way
           // to the company.

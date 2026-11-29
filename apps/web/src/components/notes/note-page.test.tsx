@@ -223,7 +223,7 @@ describe('the head', () => {
       expect(text(b)).not.toMatch(/^(Edit|Share|Delete)/)
     expect(html).not.toContain('radiogroup')
     // Right of the title: the save word and the ···, nothing else.
-    const actions = header?.querySelector('[data-head-actions-slot]')
+    const actions = header?.querySelector('[data-head-actions]')
     expect(actions?.querySelector('[role="status"]')).not.toBeNull()
     expect(
       actions?.querySelectorAll('button').length,
@@ -232,9 +232,9 @@ describe('the head', () => {
     expect(
       actions?.querySelector('[aria-label="More for this note"]'),
     ).not.toBeNull()
-    // The title is the editable name field.
+    // The title is the editable name field, on the head's one line.
     expect(
-      header?.querySelector('h1 textarea[aria-label="Note title"]'),
+      header?.querySelector('h1 input[aria-label="Note title"]'),
     ).not.toBeNull()
     return root
   }
@@ -265,8 +265,8 @@ describe('the head', () => {
     expect(second?.className.split(' ')).toEqual(
       expect.arrayContaining(['stamp', 'stamp-outline']),
     )
-    // Both stamps share the stamp row above the name.
-    expect(second?.parentElement?.hasAttribute('data-stamp-row')).toBe(true)
+    // Both stamps share one place, after the name.
+    expect(second?.parentElement?.hasAttribute('data-head-stamps')).toBe(true)
     const meta = root.querySelector('[data-note-meta]')
     expect(meta?.getAttribute('data-note-meta')).toBe('private')
     expect(text(meta)).toBe('■ Only you · 13 Oct 14:02')

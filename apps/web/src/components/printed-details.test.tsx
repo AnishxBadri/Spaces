@@ -40,7 +40,7 @@ function count(html: string, re: RegExp): number {
   return html.match(re)?.length ?? 0
 }
 
-/** The `<header>` itself, without the folded bar that hangs before it. */
+/** The `<header>` itself and what follows it. */
 function headOf(html: string): string {
   return html.slice(html.indexOf('<header'))
 }
@@ -199,7 +199,7 @@ describe('the ink stamp', () => {
     expect(html).toMatch(/Archived<span class="normal-case">8 Oct</)
   })
 
-  it('stamps a record head once, alone on the row above the name', () => {
+  it('stamps a record head once, after the name on its one line', () => {
     const html = renderToStaticMarkup(
       <RecordHeader
         stamp={companyStamp}
@@ -209,13 +209,15 @@ describe('the ink stamp', () => {
     )
     const head = headOf(html)
     expect(count(head, /data-stamp=/g)).toBe(1)
-    // The stamp row holds the stamp and nothing else, before the h1's row.
+    // The stamp follows the name, then the suffix: no row of its own.
     expect(head).toMatch(
-      /<div data-stamp-row="true" class="flex"><span data-stamp="live" class="stamp">Company<\/span><\/div><div/,
+      /<\/h1><span data-head-stamps="true" class="[^"]*"><span data-stamp="live" class="stamp">Company<\/span><\/span>/,
     )
-    expect(head.indexOf('data-stamp-row')).toBeLessThan(head.indexOf('<h1'))
-    // No heading in the stamp row: the h1 is the head's first heading.
-    expect(head.slice(0, head.indexOf('<h1'))).not.toMatch(/<h[1-6]/)
+    expect(head).not.toContain('data-stamp-row')
+    expect(head.indexOf('<h1')).toBeLessThan(head.indexOf('data-stamp='))
+    expect(head.indexOf('data-stamp=')).toBeLessThan(
+      head.indexOf('data-suffix'),
+    )
   })
 
   it('prints a parent path in mono and a role in sans after the name', () => {
@@ -229,7 +231,7 @@ describe('the ink stamp', () => {
       ),
     )
     expect(path).toMatch(
-      /<\/h1><span data-suffix="true" class="[^"]*\bmono text-micro\b[^"]*">Spaces \/ Fintech</,
+      /<\/h1><span data-head-stamps[^]*?<span data-suffix="true" class="[^"]*\bmono text-micro\b[^"]*">Spaces \/ Fintech</,
     )
     const role = headOf(
       renderToStaticMarkup(
@@ -244,7 +246,7 @@ describe('the ink stamp', () => {
     expect(role).not.toMatch(/data-suffix[^>]*mono/)
   })
 
-  it('draws no readout strip and no crumb, and bottom-aligns the actions with the name', () => {
+  it('draws no readout strip and no crumb, and keeps the verbs on the name’s 48px line', () => {
     const html = renderToStaticMarkup(
       <RecordHeader
         stamp={companyStamp}
@@ -253,9 +255,16 @@ describe('the ink stamp', () => {
       />,
     )
     expect(html).not.toContain('data-readouts')
-    expect(headOf(html)).toMatch(
-      /class="flex flex-wrap items-end justify-end gap-x-2 gap-y-3"><div[^]*<h1[^]*data-head-actions-slot/,
+    const head = headOf(html)
+    expect(classesOf(head, 'h-12')).toEqual(
+      expect.arrayContaining(['flex', 'items-center', 'justify-between']),
     )
+    // One line, the verbs its last child at the bar's size; nothing wraps
+    // and nothing folds.
+    expect(head).toMatch(/<h1[^]*<\/div><div data-head-actions[^]*<\/header>/)
+    expect(classesOf(head, 'items-baseline')).not.toContain('flex-wrap')
+    expect(head).not.toContain('data-head-actions-slot')
+    expect(html).not.toContain('data-head-bar')
   })
 
   it('stamps a space head SPACE, with no depth', () => {

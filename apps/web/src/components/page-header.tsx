@@ -2,7 +2,6 @@ import type { ReactNode } from 'react'
 import {
   HeadActions,
   HeadBar,
-  OPEN,
   PIN_UNDER_HEAD_BAR,
   useHeadFold,
 } from './head-fold'
@@ -17,10 +16,9 @@ import { cn } from '#/lib/utils'
  * the content under it; one ink line under, 104px tall at least, so every
  * page's title and line land on the same lines. Scrolled past its title, it
  * folds to `HeadBar`.
- * - `index`: a page of many things. The head is the 48px bar itself, level
- *   with the sidebar head, and never folds: the title and any readout on one
- *   line, no eyebrow. From `md` it pins at the top; below it scrolls away
- *   under the phone top bar.
+ * - `index`: a page of many things. The head is the 48px bar itself
+ *   (`BAR_HEAD`), which a record's head shares: the title and any readout on
+ *   one line, no eyebrow.
  * - `tabs` is the page's folder bar, set on the bone ground under the line
  *   (`FolderGround`); scrolled, it pins under the head rather than riding
  *   into it. A list's count is on its All tab; a page with no tab bar puts
@@ -54,41 +52,21 @@ export function PageHeader({
   className?: string
 }) {
   const head = useHeadFold(!index)
-  const fold = index ? OPEN : head.fold
   if (index) {
     return (
       <>
-        <header
-          data-index-head
-          className={cn(
-            'flex h-12 shrink-0 items-center justify-between gap-4 border-b border-hairline bg-paper md:sticky md:top-0 md:z-sticky',
-            PAGE_EDGE,
-            className,
-          )}
-        >
+        <header data-index-head className={cn(BAR_HEAD, PAGE_EDGE, className)}>
           <div className="flex min-w-0 items-baseline gap-5">
-            <h1
-              id={titleId}
-              className="shrink-0 font-serif text-head font-semibold"
-            >
+            <h1 id={titleId} className={cn('shrink-0', BAR_HEAD_TITLE)}>
               {title}
             </h1>
             {description ? (
-              <div className="min-w-0 truncate mono text-label text-graphite">
+              <div className={cn('min-w-0 truncate', BAR_HEAD_READOUT)}>
                 {description}
               </div>
             ) : null}
           </div>
-          {action ? (
-            <div
-              data-head-actions
-              data-folded={false}
-              // The folded bar's sizing: every 48px bar's buttons are 26px.
-              className="flex shrink-0 items-center gap-2 [&_[data-size=icon]]:w-6.5 [&_[data-slot=button]]:h-6.5"
-            >
-              {action}
-            </div>
-          ) : null}
+          {action ? <BarHeadActions>{action}</BarHeadActions> : null}
         </header>
         {tabs ? (
           <FolderGround pinned="index" data-head-tabs>
@@ -100,7 +78,7 @@ export function PageHeader({
   }
   return (
     <>
-      <HeadBar fold={fold} title={title} meta={foldMeta} />
+      <HeadBar fold={head.fold} title={title} meta={foldMeta} />
       <header
         className={cn(
           // One height on every page, the title on one line from the top:
@@ -126,7 +104,7 @@ export function PageHeader({
           ) : null}
         </div>
         {action ? (
-          <HeadActions fold={fold} slotRef={head.actionsRef}>
+          <HeadActions fold={head.fold} slotRef={head.actionsRef}>
             {action}
           </HeadActions>
         ) : null}
@@ -141,10 +119,47 @@ export function PageHeader({
 }
 
 /**
- * Pins a folder bar under an index head: below `md` the head has scrolled
- * away, so the bar sits under the phone top bar; from `md`, under the head.
+ * The 48px head of an index page and of a record: the sidebar head's height,
+ * so the ink line under it runs level with the sidebar's. It never folds;
+ * from `md` it pins at the top, below it scrolls away under the phone top
+ * bar.
  */
-const PIN_UNDER_INDEX_HEAD = 'sticky top-12 z-sticky'
+export const BAR_HEAD =
+  'flex h-12 shrink-0 items-center justify-between gap-4 border-b border-hairline bg-paper md:sticky md:top-0 md:z-sticky'
+
+/** The title or a record's name on the 48px head: serif at the head step. */
+export const BAR_HEAD_TITLE = 'font-serif text-head font-semibold'
+
+/** The mono readout on the 48px head's baseline: a list's notice, a note's line. */
+export const BAR_HEAD_READOUT = 'mono text-label text-graphite'
+
+/**
+ * The 48px head's verbs at the right, rendered once: every button steps down
+ * to the bar's 26px.
+ */
+export function BarHeadActions({ children }: { children: ReactNode }) {
+  return (
+    <div
+      data-head-actions
+      className="flex shrink-0 items-center gap-2 [&_[data-size=icon]]:w-6.5 [&_[data-slot=button]]:h-6.5"
+    >
+      {children}
+    </div>
+  )
+}
+
+/**
+ * Pins a bar under a 48px head: below `md` the head has scrolled away, so
+ * the bar sits under the phone top bar; from `md`, under the head.
+ */
+export const PIN_UNDER_INDEX_HEAD = 'sticky top-12 z-sticky'
+
+/**
+ * `PIN_UNDER_INDEX_HEAD` below `xl` only: a tabbed record's bar, which pins
+ * while the page scrolls as one and simply never moves in the fixed pane.
+ */
+export const PIN_UNDER_INDEX_HEAD_NARROW =
+  'max-xl:sticky max-xl:top-12 max-xl:z-sticky'
 
 /** The page edge: the title, and every card's content, sit 24px in. */
 export const PAGE_EDGE = 'px-6'
