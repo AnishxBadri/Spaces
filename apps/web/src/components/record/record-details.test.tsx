@@ -543,8 +543,8 @@ describe('the empty attributes fold', () => {
     pressed.focus()
     await click(pressed)
     expect(labels(el)).toEqual(['Location', 'Description', 'Industry', 'ARR'])
-    expect(el.textContent).toContain('Set description')
-    expect(resting(el)).toEqual(['Set industry', 'Set ARR'])
+    expect(el.textContent).toContain('Set Description')
+    expect(resting(el)).toEqual(['Set Industry', 'Set ARR'])
     expect(document.querySelector('[data-radix-popper-content-wrapper]')).toBe(
       null,
     )
@@ -553,7 +553,7 @@ describe('the empty attributes fold', () => {
     expect(pressed.getAttribute('aria-expanded')).toBe('true')
     expect(document.activeElement).toBe(pressed)
     // The long text edits in Overview: the click opens nothing in the rail.
-    await click(named(el, 'Set description'))
+    await click(named(el, 'Set Description'))
     expect(picked).toEqual(['description'])
     expect(el.querySelector('textarea[aria-label="Description"]')).toBeNull()
   })
@@ -593,7 +593,7 @@ describe('the empty attributes fold', () => {
     if (created === null) throw new Error('no create window')
     await click(created)
     expect(labels(el)).toEqual(['Location', 'Industry', 'Thesis fit'])
-    expect(resting(el)).toEqual(['Set industry', 'Set thesis fit'])
+    expect(resting(el)).toEqual(['Set Industry', 'Set Thesis fit'])
     expect(foot(el).textContent).toBe('Fewer')
     act(() => root?.unmount())
     // Nothing empty: New attribute… alone, never a 0 empty; without

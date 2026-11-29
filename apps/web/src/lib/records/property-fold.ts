@@ -10,12 +10,10 @@ export function isEmptyValue(value: unknown): boolean {
 }
 
 /**
- * An empty row's resting words in the open fold: `Set ` and the name with
- * its first letter lowered, unless the first word is an acronym or carries
- * an inner capital (`Set ARR`, `Set LinkedIn`), which stays as written.
+ * An empty row's resting words in the open fold: `Set ` and the name as the
+ * attribute has it, since no rule can tell a proper noun (`Twitter`) from a
+ * common one.
  */
 export function setLabel(name: string): string {
-  const first = name.split(/\s/, 1).at(0) ?? ''
-  const kept = /\p{Lu}/u.test(first.slice(1))
-  return `Set ${kept ? name : name.charAt(0).toLowerCase() + name.slice(1)}`
+  return `Set ${name}`
 }
