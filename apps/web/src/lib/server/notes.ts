@@ -1,4 +1,3 @@
-import { excerpt } from '@spaces/core/context/excerpt'
 import { createServerFn } from '@tanstack/react-start'
 import { Effect, Schema } from 'effect'
 import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm'
@@ -16,6 +15,7 @@ import { noteWidenedSql } from '@spaces/core/writes/read/can-read-sql'
 import { canRead, requireUser } from './shared'
 import { liveSpaceSql } from '#/lib/spaces/live'
 import { noteKindInput } from '#/lib/notes/kind-input'
+import { notePreview } from '#/lib/notes/excerpt'
 import { jsonValue } from '@spaces/core/json'
 import { uuidString } from '@spaces/core/attributes/registry'
 import { input } from './input'
@@ -101,7 +101,7 @@ const listNotesProgram = Effect.fn('listNotesProgram')(function* (
   return rows.map((r) => ({
     id: r.id,
     title: r.title || 'Untitled',
-    snippet: excerpt(r.bodyMd, { noteBody: true, max: 140 }),
+    snippet: notePreview(r.bodyMd, 140),
     kind: r.kind,
     updatedAt: r.updatedAt.toISOString(),
     isPrivate: r.visibility === 'private',

@@ -3,12 +3,12 @@ import { and, desc, eq, sql } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { attributeEvent } from '@spaces/db/schema'
 import { parseRef } from '@spaces/core/context/ref'
-import { excerpt } from '@spaces/core/context/excerpt'
 import { renderWikiLinks } from '@spaces/core/context/wiki-link'
 import { canReadNoteSql } from '@spaces/core/writes/read/search'
 import { getRecordProgram } from '@spaces/core/writes/read/record'
 import { passageDaySql } from '#/lib/search/passages'
 import { documentParentsProgram } from '#/lib/search/query'
+import { notePreview } from '#/lib/notes/excerpt'
 import { AskQueryFailed, askQuery } from './query'
 
 /**
@@ -41,8 +41,7 @@ export type AskRefPreview = {
 /** How much of a body a preview prints before it is cut. */
 const BODY_MAX = 600
 
-const flat = (text: string) =>
-  excerpt(text.replace(/[«»]/g, ''), { noteBody: true, max: BODY_MAX })
+const flat = (text: string) => notePreview(text.replace(/[«»]/g, ''), BODY_MAX)
 
 const parentName = Effect.fn('ask.refParent')(function* (id: string) {
   const parents = yield* documentParentsProgram([id]).pipe(

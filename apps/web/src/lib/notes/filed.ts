@@ -1,8 +1,8 @@
-import { excerpt } from '@spaces/core/context/excerpt'
 import { Effect, Schema } from 'effect'
 import { and, desc, eq, isNull, or } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { entity, entitySpace, note } from '@spaces/db/schema'
+import { notePreview } from './excerpt'
 import { byMemoThenRecent } from './ordering'
 import type { NoteKind } from './ordering'
 
@@ -67,7 +67,7 @@ export const filedNotesProgram = Effect.fn('filedNotesProgram')(function* (
       id: r.id,
       title: r.title,
       kind: r.kind,
-      snippet: excerpt(r.bodyMd, { noteBody: true, max: SNIPPET_CHARS }),
+      snippet: notePreview(r.bodyMd, SNIPPET_CHARS),
       updatedAt: r.updatedAt.toISOString(),
     }))
     .sort(byMemoThenRecent)
