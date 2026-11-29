@@ -158,9 +158,15 @@ export const tasksSearch = searchValidator(
   }),
 )
 
-/** `/join` and `/reset`: the raw token the link carries; none reads as `''`. */
+/**
+ * `/join` and `/reset`: the raw token the link carries. None, a blank one or
+ * one longer than the preview fns accept reads as `''`, which the page draws
+ * as its invalid link rather than asking the server or hitting an error.
+ */
 export const tokenSearch = searchValidator(
-  Schema.Struct({ token: fallback(Schema.String, '') }),
+  Schema.Struct({
+    token: fallback(Schema.Trim.check(Schema.isMaxLength(200)), ''),
+  }),
 )
 
 /** `/login`: where the reader came from (`reset=done`, `from=setup`). */
