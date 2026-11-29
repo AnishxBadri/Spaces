@@ -228,6 +228,7 @@ function CompanyRecordPage() {
     [
       { id: 'log', label: 'Log interaction', key: 'L', run: runBinding('L') },
       emailRecordAction(company.name, () => composeHere()),
+      { id: 'note', label: 'New note', key: 'N', run: runBinding('N') },
       { id: 'task', label: 'New task', key: 'T', run: runBinding('T') },
       fileInSpaceAction({
         id: company.id,

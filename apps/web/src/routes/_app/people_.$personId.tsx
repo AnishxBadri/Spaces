@@ -243,6 +243,7 @@ function PersonRecordPage() {
     [
       { id: 'log', label: 'Log interaction', key: 'L', run: runBinding('L') },
       emailRecordAction(person.name, () => composeHere()),
+      { id: 'note', label: 'New note', key: 'N', run: runBinding('N') },
       { id: 'task', label: 'New task', key: 'T', run: runBinding('T') },
       fileInSpaceAction({
         id: person.id,

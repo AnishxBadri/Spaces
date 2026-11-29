@@ -198,6 +198,7 @@ function ObjectRecordPage() {
           ]
         : []),
       emailRecordAction(record.name, () => composeHere()),
+      { id: 'note', label: 'New note', key: 'N', run: runBinding('N') },
       { id: 'task', label: 'New task', key: 'T', run: runBinding('T') },
       fileInSpaceAction({
         id: record.id,

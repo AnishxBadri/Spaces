@@ -267,6 +267,7 @@ function DealRecordPage() {
         : []),
       { id: 'log', label: 'Log interaction', key: 'L', run: runBinding('L') },
       emailRecordAction(deal.name, () => composeHere()),
+      { id: 'note', label: 'New note', key: 'N', run: runBinding('N') },
       { id: 'task', label: 'New task', key: 'T', run: runBinding('T') },
     ],
     deal.name,
