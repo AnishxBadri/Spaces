@@ -204,8 +204,12 @@ export function TallTaskRow(props: RowProps) {
 /** Every other task: 40px, the 14px box, the words in sans, a lane of records, the end lane. */
 export function SmallTaskRow(
   props: RowProps & {
-    /** Off where the list's own place says what the task is about. */
-    records?: boolean | undefined
+    /**
+     * Off where the list's own place says what the task is about. `fit`
+     * is for a narrow list with no column to hold: the lane is as wide as
+     * its records and absent with none, so the words keep the room.
+     */
+    records?: boolean | 'fit' | undefined
   },
 ) {
   const { task, done = false, phase, menu, who, omit, end, wash } = props
@@ -239,8 +243,15 @@ export function SmallTaskRow(
         onOpen={props.onOpen}
         className="flex-1 text-body"
       />
-      {props.records === false ? null : (
-        <span className="hidden w-80 shrink-0 items-center gap-3.5 overflow-hidden md:flex">
+      {props.records === false ||
+      (props.records === 'fit' &&
+        task.entities.every((e) => e.id === omit)) ? null : (
+        <span
+          className={cn(
+            'hidden shrink-0 items-center gap-3.5 overflow-hidden md:flex',
+            props.records === 'fit' ? 'max-w-60' : 'w-80',
+          )}
+        >
           <Records task={task} omit={omit} />
         </span>
       )}

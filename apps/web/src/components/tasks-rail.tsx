@@ -138,6 +138,7 @@ export function TasksBand({
               menu={menuFor(t)}
               who={t.assigneeId === read.readerId ? null : t.assigneeName}
               omit={entityId}
+              records="fit"
               end={
                 late === null ? (
                   <DueDayButton
