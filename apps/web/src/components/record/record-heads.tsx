@@ -1,12 +1,16 @@
 import { useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
+import { CheckboxChecked, Page } from '#/components/icons'
 import { LogInteractionDialog } from '#/components/log-interaction-dialog'
+import { useNewRecordNote } from '#/components/notes/new-record-note'
 import { Button } from '#/components/ui/button'
 import type { MoreMenuEntry } from '#/components/ui/more-menu'
 import type { SensitivityState } from '#/components/sensitive-toggle'
 import { jobToast } from '#/lib/integrations/job-status-view'
+import { openNewTask } from '#/lib/tasks/window'
 import { useLogKindFor } from '#/lib/timeline/log-state'
+import { useHotkey } from '#/lib/use-hotkey'
 import type { LastRun, RecordAction } from '#/lib/server-fns'
 import {
   ENRICH_QUEUE,
@@ -22,23 +26,27 @@ import { RecordMoreMenu } from './record-more-menu'
 import type { TemplateKind } from './record-more-menu'
 
 /**
- * The verbs at the right of a record head: `[verb] [verb] [···]` on every
- * kind (A4), outlined, keys in tooltips. Everything else a head once
- * carried — Sensitive, Save as template, the plugins' actions — is in the
- * `···`.
+ * The verbs at the right of a record head: `[note] [task] [verb] [verb]
+ * [···]` on every kind (A4), outlined, keys in tooltips. Everything else a
+ * head once carried — Sensitive, Save as template, the plugins' actions — is
+ * in the `···`.
  */
 
 export type HeadRecord = {
   id: string
   name: string
   kind: 'company' | 'person' | 'deal' | 'custom'
+  /** A custom record's object, which its note and task chips route through. */
+  objectSlug?: string | undefined
 }
 
 /**
- * A company's, person's, deal's or custom record's verbs: Log interaction
- * (`L`) where people are logged with it, then Enrich or the kind's own
- * verb, then the `···`.
+ * A company's, person's, deal's or custom record's verbs: the New note
+ * (`N`) and New task (`T`) icons, Log interaction (`L`) where people are
+ * logged with it, then Enrich or the kind's own verb, then the `···`.
  * - An archived record's head is the `···` alone, which carries Restore.
+ * - `N` is bound here on every tab, archived too, so the Notes tab's
+ *   printed key holds wherever it shows.
  * - One status stream feeds Enrich's label and the plugins' toasts.
  * - A finished Enrich toasts the line its reload brings back.
  */
@@ -68,6 +76,15 @@ export function RecordHeadActions({
   more?: ReadonlyArray<MoreMenuEntry> | undefined
 }) {
   const navigate = useNavigate()
+  const { newNote } = useNewRecordNote({
+    entityId: record.id,
+    label: record.name,
+    kind: record.kind,
+    ...(record.objectSlug === undefined
+      ? {}
+      : { objectSlug: record.objectSlug }),
+  })
+  useHotkey('n', () => void newNote())
   // Opened while the Interactions tab shows Calls or Meetings, it logs that.
   const logKind = useLogKindFor(record.id)
   const offered = offeredActions(pluginActions, enrich !== undefined)
@@ -125,6 +142,25 @@ export function RecordHeadActions({
   if (archived) return more
   return (
     <>
+      <Button
+        variant="outline"
+        size="icon"
+        shortcut="N"
+        aria-label="New note"
+        onClick={() => void newNote()}
+      >
+        <Page />
+      </Button>
+      {/* `T` is the shell's, on every page. */}
+      <Button
+        variant="outline"
+        size="icon"
+        shortcut="T"
+        aria-label="New task"
+        onClick={() => openNewTask([record])}
+      >
+        <CheckboxChecked />
+      </Button>
       {log ? (
         <LogInteractionDialog
           seed={{ id: record.id, name: record.name, kind: record.kind }}

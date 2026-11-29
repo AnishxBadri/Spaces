@@ -158,11 +158,11 @@ async function mount(node: ReactNode) {
 
 const text = (el: Element | null) => (el?.textContent ?? '').trim()
 
-/** The head's verbs, in order: every button but the `···`. */
+/** The head's verbs, in order: every button but the `···`, by its name. */
 const verbs = () =>
   [...document.querySelectorAll('header button')]
     .filter((b) => !(b.getAttribute('aria-label') ?? '').startsWith('More for'))
-    .map(text)
+    .map((b) => b.getAttribute('aria-label') ?? text(b))
 
 const more = (name: string) =>
   document.querySelector(`header [aria-label="More for ${name}"]`)
@@ -249,7 +249,12 @@ describe('the record heads, all seven kinds', () => {
         pluginActions={[apolloEnrich, exa]}
       />,
     )
-    expect(verbs()).toEqual(['Log interaction', 'Enrich'])
+    expect(verbs()).toEqual([
+      'New note',
+      'New task',
+      'Log interaction',
+      'Enrich',
+    ])
     expect(more('Flent')).not.toBeNull()
     expectQuietHead()
   })
@@ -263,7 +268,12 @@ describe('the record heads, all seven kinds', () => {
         template="person"
       />,
     )
-    expect(verbs()).toEqual(['Log interaction', 'Enrich'])
+    expect(verbs()).toEqual([
+      'New note',
+      'New task',
+      'Log interaction',
+      'Enrich',
+    ])
     expect(more('Priya Rao')).not.toBeNull()
     expectQuietHead()
   })
@@ -277,7 +287,12 @@ describe('the record heads, all seven kinds', () => {
         template="deal"
       />,
     )
-    expect(verbs()).toEqual(['Log interaction', 'Move stage'])
+    expect(verbs()).toEqual([
+      'New note',
+      'New task',
+      'Log interaction',
+      'Move stage',
+    ])
     expect(more('Flent seed')).not.toBeNull()
     expectQuietHead()
   })
@@ -295,14 +310,14 @@ describe('the record heads, all seven kinds', () => {
     expectQuietHead()
   })
 
-  it('custom object: Log interaction · ··· when it links people, else ··· alone', async () => {
+  it('custom object: Log interaction · ··· when it links people, else the quick icons · ···', async () => {
     await mount(
       <heads.RecordHeadActions
         record={{ id: ID, name: 'Harbour Fund', kind: 'custom' }}
         sensitivity={normal}
       />,
     )
-    expect(verbs()).toEqual(['Log interaction'])
+    expect(verbs()).toEqual(['New note', 'New task', 'Log interaction'])
     expect(more('Harbour Fund')).not.toBeNull()
     expectQuietHead()
     act(() => root?.unmount())
@@ -315,7 +330,7 @@ describe('the record heads, all seven kinds', () => {
         sensitivity={normal}
       />,
     )
-    expect(verbs()).toEqual([])
+    expect(verbs()).toEqual(['New note', 'New task'])
     expect(more('Harbour Fund')).not.toBeNull()
   })
 
@@ -546,7 +561,12 @@ describe('the status stream on a record head', () => {
           event({ queue: 'enrichment.run', integrationId: null }),
         )
     })
-    expect(verbs()).toEqual(['Log interaction', 'Enriching…'])
+    expect(verbs()).toEqual([
+      'New note',
+      'New task',
+      'Log interaction',
+      'Enriching…',
+    ])
     const button = document.querySelector('[data-enrich="running"]')
     expect(button?.className).toContain('text-graphite')
   })

@@ -1,16 +1,12 @@
-import { Link, useNavigate, useRouter, useSearch } from '@tanstack/react-router'
+import { Link, useSearch } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
-import { toast } from 'sonner'
 import { Band, Day, FoldRow } from '#/components/ledger-section'
 import { SplitNewButton } from '#/components/new-button'
 import { NoteMark } from '#/components/notes/note-mark'
+import { useNewRecordNote } from '#/components/notes/new-record-note'
+import type { NoteAbout } from '#/components/notes/new-record-note'
 import { TemplatePicker } from '#/components/templates'
 import { Segmented } from '#/components/ui/segmented'
-import {
-  createNote,
-  createNoteFromTemplate,
-  fileNoteAgainst,
-} from '#/lib/server-fns'
 import { openModalId } from '#/lib/modal-search'
 import {
   NOTE_FILTERS,
@@ -20,7 +16,6 @@ import {
 } from '#/lib/notes/record-groups'
 import type { NoteFilter, NoteLanes } from '#/lib/notes/record-groups'
 import type { NoteVia } from '#/lib/notes/via-mark'
-import { useHotkey } from '#/lib/use-hotkey'
 import { cn } from '#/lib/utils'
 
 /**
@@ -48,14 +43,6 @@ export type RecordNoteRow = {
   supersededBy: string | null
 }
 
-/** The record a new note is born about, as `createNote` takes it. */
-export type NoteAbout = {
-  entityId: string
-  label: string
-  kind: string
-  objectSlug?: string
-}
-
 /** The people lane: a meeting's attendees, else the author. */
 export function notePeople(n: RecordNoteRow): string {
   return n.attendees.length > 0 ? n.attendees.join(' · ') : (n.author ?? '')
@@ -75,47 +62,11 @@ export function RecordNotes({
   notes: NoteLanes<RecordNoteRow>
   about: NoteAbout
 }) {
-  const navigate = useNavigate()
-  const router = useRouter()
+  // `N` is the record head's, on every tab, so one press makes one note.
+  const { newNote, fromTemplate } = useNewRecordNote(about, 'notes')
   const opened = openModalId(useSearch({ strict: false }), 'note')
   const [filter, setFilter] = useState<NoteFilter>('all')
   const [unfolded, setUnfolded] = useState(false)
-
-  function open(id: string) {
-    void navigate({
-      to: '.',
-      search: (prev) => ({
-        ...prev,
-        tab: 'notes' as const,
-        modal: 'note' as const,
-        id,
-      }),
-      resetScroll: false,
-    })
-    void router.invalidate()
-  }
-
-  async function newNote() {
-    try {
-      const { id } = await createNote({ data: { about } })
-      open(id)
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not create note')
-    }
-  }
-
-  async function fromTemplate(templateId: string) {
-    try {
-      const { id } = await createNoteFromTemplate({ data: { templateId } })
-      // A template's note is born about nothing; this one is filed here.
-      await fileNoteAgainst({ data: { id, targetId: about.entityId } })
-      open(id)
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not create note')
-    }
-  }
-
-  useHotkey('n', () => void newNote())
   const groups = recordNoteGroups(notes)
   const counts = noteFilterCounts(groups)
   const shown = filterNoteGroups(groups, filter)

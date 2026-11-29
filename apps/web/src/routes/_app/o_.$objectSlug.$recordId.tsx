@@ -224,7 +224,12 @@ function ObjectRecordPage() {
         archived={archive !== null}
         actions={
           <RecordHeadActions
-            record={{ id: record.id, name: record.name, kind: 'custom' }}
+            record={{
+              id: record.id,
+              name: record.name,
+              kind: 'custom',
+              objectSlug: record.object.slug,
+            }}
             archived={archive !== null}
             log={logs}
             sensitivity={sensitivity}
