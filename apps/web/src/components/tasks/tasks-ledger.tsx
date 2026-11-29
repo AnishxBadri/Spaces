@@ -27,11 +27,12 @@ import {
 import type { RowTask } from './task-rows'
 
 /**
- * The Tasks folder's body: the applied chips, then the rows scrolling under
- * the bar, then the foot holding the bottom (`8 tasks`, and Done's
- * `Load 50 more`). Open is the urgency bands, with a slot above the first
- * for what runs over them; Done is the log of closes. Loading, a failed
- * read and a tab that matches nothing draw in the rows' place.
+ * The Tasks folder's body: the applied chips, then what holds still over
+ * Open's rows (the ruler), then the rows scrolling under the bar, then the
+ * foot holding the bottom (`8 tasks`, and Done's `Load 50 more`). Open is
+ * the urgency bands, with a slot above the first that scrolls with them;
+ * Done is the log of closes. Loading, a failed read and a tab that matches
+ * nothing draw in the rows' place.
  */
 
 /** A row as the list read hands it: a task, and when it closed. */
@@ -52,6 +53,8 @@ export type TaskRowActions = {
   onOpen: (task: ListedTask) => void
   /** A day picked from the row's day. */
   onMove: (task: ListedTask, day: string | null) => void
+  /** The pointer entered or left an open row: the ruler marks its square. */
+  onPoint?: ((id: string, on: boolean) => void) | undefined
 }
 
 export type TasksLedgerState =
@@ -72,6 +75,7 @@ export function TasksLedger({
   today,
   actions,
   head,
+  fixed,
   top,
   onShowDone,
 }: {
@@ -82,7 +86,9 @@ export function TasksLedger({
   actions: TaskRowActions
   /** Heads the pane: the applied chips. */
   head?: ReactNode
-  /** Above Open's first band: the ruler, the `Action items` band. */
+  /** Over Open's rows, held still while they scroll: the ruler. */
+  fixed?: ReactNode
+  /** Above Open's first band, scrolling with it: the `Action items` band. */
   top?: ReactNode
   onShowDone: () => void
 }) {
@@ -90,6 +96,7 @@ export function TasksLedger({
   return (
     <>
       {head}
+      {tab === 'open' ? fixed : null}
       <div
         data-task-scroll
         className="flex min-h-0 flex-1 flex-col overflow-y-auto"
@@ -180,6 +187,7 @@ export function OpenBands({
             who: t.assigneeId === a.readerId ? null : t.assigneeName,
             focused: t.id === a.focus,
             wash: a.washes(t.id),
+            onPoint: (on: boolean) => a.onPoint?.(t.id, on),
           }
           return isDueNow(t.dueDate, today) ? (
             <TallTaskRow

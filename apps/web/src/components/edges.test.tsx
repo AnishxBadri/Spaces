@@ -866,6 +866,7 @@ describe('E7 · one icon list, one brand mark', () => {
       'components/record/record-parts.tsx',
       'components/space-overview.tsx',
       'components/tasks/task-box.tsx',
+      'components/tasks/task-ruler.tsx',
       'components/today/day-strip.tsx',
       'components/twinkle.tsx',
       'components/ui/ask-control.tsx',

@@ -10,6 +10,7 @@ import { ListPage, PageBody, PageHeader } from '#/components/page-header'
 import { useFinishTask } from '#/components/tasks/finish-task'
 import { useMoveTask } from '#/components/tasks/move-task'
 import { useTaskMenu } from '#/components/tasks/task-menu'
+import { TaskRuler, useRulerPointer } from '#/components/tasks/task-ruler'
 import { TasksLedger } from '#/components/tasks/tasks-ledger'
 import type {
   TaskRowActions,
@@ -160,6 +161,7 @@ function TasksPage() {
   const { washes, bear } = useBornRows()
   const finisher = useFinishTask({ reload: reread })
   const move = useMoveTask()
+  const pointer = useRulerPointer()
   // Rows a confirmed delete is fading out, until the re-read drops them.
   const [deleting, setDeleting] = useState<ReadonlySet<string>>(new Set())
   const { menuFor, windows } = useTaskMenu({
@@ -248,6 +250,7 @@ function TasksPage() {
       clearFocus()
       void move(t, day)
     },
+    onPoint: pointer.point,
   }
 
   const filterBy = (next: TasksFilters) =>
@@ -321,6 +324,14 @@ function TasksPage() {
               today={today}
               actions={actions}
               onShowDone={() => switchTab('done')}
+              fixed={
+                <TaskRuler
+                  rows={rows}
+                  today={today}
+                  readerId={me.id}
+                  pointer={pointer}
+                />
+              }
               head={
                 <FilterChips
                   filters={

@@ -60,6 +60,8 @@ type RowProps = {
   focused?: boolean | undefined
   /** Made while the list was up: it lands on the bone wash. */
   wash?: boolean | undefined
+  /** The pointer entered (`true`) or left the row: Tasks marks it on its ruler. */
+  onPoint?: ((on: boolean) => void) | undefined
 }
 
 /** The box's look for a row's state: pressing a done box shows it open. */
@@ -161,6 +163,8 @@ export function TallTaskRow(props: RowProps) {
       data-row
       data-task-row="tall"
       data-task={task.id}
+      onPointerEnter={() => props.onPoint?.(true)}
+      onPointerLeave={() => props.onPoint?.(false)}
       className={cn(
         ROW,
         'h-15',
@@ -211,6 +215,8 @@ export function SmallTaskRow(
       data-row
       data-task-row="small"
       data-task={task.id}
+      onPointerEnter={() => props.onPoint?.(true)}
+      onPointerLeave={() => props.onPoint?.(false)}
       className={cn(
         ROW,
         'h-ledger-row',
