@@ -3,11 +3,12 @@ import { fileURLToPath } from 'node:url'
 import { toast } from 'sonner'
 import { describe, expect, it } from 'vitest'
 
-import { TOAST_MS } from './sonner'
+import { ERROR_TOAST_MS, TOAST_MS } from './sonner'
 
 /**
  * The toast: ink, no icon, an underlined action whose line drains over the
- * hold, and an error that stays, crimson, until its `×` is pressed.
+ * hold, and an error, crimson, that holds longer, or stays until its `×` is
+ * pressed when the caller marks it sticky.
  */
 
 const source = readFileSync(
@@ -26,13 +27,24 @@ function last() {
 }
 
 describe('toast.error', () => {
-  it('stays until it is dismissed, by its ×', () => {
+  it('closes after ten seconds, with its ×', () => {
     toast.error('Could not save')
+    expect(ERROR_TOAST_MS).toBe(10_000)
+    expect(last()).toMatchObject({
+      type: 'error',
+      duration: ERROR_TOAST_MS,
+      closeButton: true,
+    })
+  })
+
+  it('stays until it is dismissed when marked sticky', () => {
+    toast.error('Could not undo', { sticky: true })
     expect(last()).toMatchObject({
       type: 'error',
       duration: Number.POSITIVE_INFINITY,
       closeButton: true,
     })
+    expect(last()).not.toHaveProperty('sticky')
   })
 
   it("keeps a caller's own hold", () => {

@@ -261,6 +261,7 @@ export function MeetingSheet({
               .catch((err: unknown) => {
                 toast.error(
                   err instanceof Error ? err.message : 'Could not undo it',
+                  { sticky: true },
                 )
               }),
         },

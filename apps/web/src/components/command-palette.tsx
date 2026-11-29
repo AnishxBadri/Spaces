@@ -546,6 +546,7 @@ export function MoveStageWindow({
           .catch((err: unknown) => {
             toast.error(
               err instanceof Error ? err.message : 'Could not move it',
+              { sticky: true },
             )
           })
       }}

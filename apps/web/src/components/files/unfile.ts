@@ -34,6 +34,7 @@ export async function unfileWithUndo(input: {
           .catch((err: unknown) => {
             toast.error(
               err instanceof Error ? err.message : 'Could not file it',
+              { sticky: true },
             )
           }),
     },

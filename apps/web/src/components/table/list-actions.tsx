@@ -94,7 +94,7 @@ export function useListActions<T extends { id: string; name: string }>({
         onClick: () =>
           void restoreRecord({ data: { id: row.id } })
             .then(refresh)
-            .catch(() => toast.error('Could not undo')),
+            .catch(() => toast.error('Could not undo', { sticky: true })),
       },
     })
   }

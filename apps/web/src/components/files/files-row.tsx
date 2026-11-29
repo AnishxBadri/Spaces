@@ -325,6 +325,7 @@ function GuessButton({
             .catch((err: unknown) => {
               toast.error(
                 err instanceof Error ? err.message : 'Could not unfile it',
+                { sticky: true },
               )
             }),
       },

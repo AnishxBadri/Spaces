@@ -7,13 +7,44 @@ import { Twinkle } from '#/components/twinkle'
 export const TOAST_MS = 4000
 
 /**
- * An error stays until it is dismissed, by its `×`. Every caller reaches
- * sonner's one shared `toast`, so the default is set on it here, once, where
- * the Toaster is defined; a caller's own `duration` or `closeButton` wins.
+ * How long an error holds: long enough to read, and to press its `Retry`.
+ * Hovering pauses it, as it pauses every toast.
+ */
+export const ERROR_TOAST_MS = 10_000
+
+declare module 'sonner' {
+  interface ToastT {
+    /**
+     * An error that stays until its `×` is pressed, for a failure nothing
+     * else on the page shows: an Undo that did not land, a write that failed
+     * after its window closed.
+     */
+    sticky?: boolean
+  }
+}
+
+type DrainStyle = React.CSSProperties & Record<'--toast-duration', string>
+
+// The action's line drains over the error's hold; a sticky error counts
+// nothing down, so its line is gone at once.
+const errorDrain: DrainStyle = { '--toast-duration': `${ERROR_TOAST_MS}ms` }
+const stickyDrain: DrainStyle = { '--toast-duration': '0ms' }
+
+/**
+ * Every caller reaches sonner's one shared `toast`, so the error's hold is set
+ * on it here, once, where the Toaster is defined; a caller's own `duration`,
+ * `closeButton` or `style` wins. `sticky` is read here and not passed on.
  */
 const sonnerError = toast.error
-toast.error = (message, data) =>
-  sonnerError(message, { duration: Infinity, closeButton: true, ...data })
+toast.error = (message, data = {}) => {
+  const { sticky = false, ...rest } = data
+  return sonnerError(message, {
+    duration: sticky ? Infinity : ERROR_TOAST_MS,
+    closeButton: true,
+    style: sticky ? stickyDrain : errorDrain,
+    ...rest,
+  })
+}
 
 const Toaster = ({ ...props }: ToasterProps) => {
   return (

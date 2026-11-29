@@ -103,7 +103,7 @@ export function useFolderLink(entityId: string) {
       setPolling(null)
       if (refusal !== null) {
         // Closed meanwhile: the refusal has no window to stay in.
-        if (!openRef.current) toast.error(refusal)
+        if (!openRef.current) toast.error(refusal, { sticky: true })
         setLinking((l) =>
           l === null ? l : { ...l, busy: false, bindId: null, refusal },
         )

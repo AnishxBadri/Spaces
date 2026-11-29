@@ -268,7 +268,7 @@ function CompaniesTab({ spc, into }: { spc: Space; into: string | null }) {
       await tagIntoSpace({ data: { entityId: c.id, spaceId: spc.id } })
       void router.invalidate()
     } catch {
-      toast.error(`Could not re-tag ${c.name}`)
+      toast.error(`Could not re-tag ${c.name}`, { sticky: true })
     }
   }
 

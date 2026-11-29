@@ -109,7 +109,7 @@ export function useRelationEdit({
               label: 'Undo',
               onClick: () =>
                 void write(row.id, 'link').catch(() =>
-                  toast.error('Could not undo'),
+                  toast.error('Could not undo', { sticky: true }),
                 ),
             },
           }),

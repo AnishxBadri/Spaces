@@ -105,7 +105,7 @@ export function AddToSpaceDialog({
                 ),
               )
                 .then(onAdded)
-                .catch(() => toast.error('Could not undo')),
+                .catch(() => toast.error('Could not undo', { sticky: true })),
           },
         },
       )

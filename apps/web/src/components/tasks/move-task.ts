@@ -42,7 +42,9 @@ export function useMoveTask(): (
           action: {
             label: 'Undo',
             onClick: () => {
-              write(before).catch(() => toast.error('Could not move it back'))
+              write(before).catch(() =>
+                toast.error('Could not move it back', { sticky: true }),
+              )
             },
           },
         },
