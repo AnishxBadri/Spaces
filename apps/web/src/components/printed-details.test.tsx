@@ -254,7 +254,7 @@ describe('the ink stamp', () => {
     )
     expect(html).not.toContain('data-readouts')
     expect(headOf(html)).toMatch(
-      /class="flex items-end justify-between gap-2"><div[^]*<h1[^]*data-head-actions-slot/,
+      /class="flex flex-wrap items-end justify-end gap-x-2 gap-y-3"><div[^]*<h1[^]*data-head-actions-slot/,
     )
   })
 
