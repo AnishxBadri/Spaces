@@ -5,7 +5,7 @@ import {
   createRouter,
 } from '@tanstack/react-router'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { Calendar, User } from '#/components/icons'
 import { NeedsYou } from './needs-you'
 import type { NeedsYouRow, ProposalActions } from './needs-you'
@@ -24,11 +24,6 @@ import type {
  * action, who, figure, `···` — and Review as one row per proposal, whose
  * verbs take the who and figure lanes on hover.
  */
-
-// The composer reads the session from the app route; it is not under test.
-vi.mock('#/components/task-composer', () => ({
-  TaskComposer: () => null,
-}))
 
 const task = (
   over: Partial<Extract<NeedsYouRow, { kind: 'task' }>> = {},

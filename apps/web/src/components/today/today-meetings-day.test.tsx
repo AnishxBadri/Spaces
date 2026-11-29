@@ -25,10 +25,6 @@ import type * as RouterModule from '@tanstack/react-router'
  * browser day.
  */
 
-// The composer reads the session from the app route; it is not under test.
-vi.mock('#/components/task-composer', () => ({
-  TaskComposer: () => null,
-}))
 vi.mock('sonner', () => ({
   toast: Object.assign(() => {}, { error: () => {}, success: () => {} }),
 }))

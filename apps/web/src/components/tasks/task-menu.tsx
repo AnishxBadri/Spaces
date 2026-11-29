@@ -1,119 +1,78 @@
 import { useRouter } from '@tanstack/react-router'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
-import { toast } from 'sonner'
-import { Calendar, icon, User } from '#/components/icons'
+import { Calendar, icon } from '#/components/icons'
 import { KindIcon } from '#/components/kind-icon'
-import { DueField, MemberList } from '#/components/task-composer'
-import { Button } from '#/components/ui/button'
-import { useConfirm } from '#/components/ui/confirm-dialog'
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '#/components/ui/dialog'
+import { Popover, PopoverAnchor, PopoverContent } from '#/components/ui/popover'
 import { MENU_RULE } from '#/components/ui/more-menu'
 import type { MoreMenuEntry } from '#/components/ui/more-menu'
 import { recordPath } from '#/lib/record-path'
-import { deleteTask, setTaskAssignee, setTaskDue } from '#/lib/server-fns'
+import type { EditableTask } from '#/lib/tasks/window'
+import { formatWeekday } from '@spaces/core/format'
+import { DaySheet } from './day-sheet'
+import { useDeleteTask } from './delete-task'
+import type { DeleteTaskSteps } from './delete-task'
+import { useMoveTask } from './move-task'
 
 /** What a task row's `···` reads off its task. */
-export type MenuTask = {
-  id: string
-  content: string
-  dueDate: string | null
-  assigneeId: string
-  entities: ReadonlyArray<{
-    id: string
-    name: string
-    kind: string
-    objectSlug: string | null
+export type MenuTask = Omit<EditableTask, 'entities'> & {
+  readonly entities: ReadonlyArray<{
+    readonly id: string
+    readonly name: string
+    readonly kind: string
+    readonly objectSlug: string | null
   }>
 }
 
-/** Which window a row's `···` opened, and on which task. */
-type Editing = { kind: 'due' | 'assign'; task: MenuTask } | null
+/** The task `Move to` opened on, and the trigger its day sheet hangs from. */
+type Moving = { task: MenuTask; anchor: HTMLElement } | null
 
 /**
- * A task row's `···`, wherever a task is a row: `Open <record>` · `Due
- * date…` · `Assign…` · `Copy link` · rule · `Delete task`. Returns the
- * entries for a row and the windows they open, which the caller mounts once.
- * - Delete confirms first; `onDelete` takes over after the yes (a list that
- *   fades the row out first), else the task is deleted at once.
+ * A task row's `···`, wherever a task is a row: `Open <record>` for each
+ * record it is about · rule · `Move to` with its day · `Copy link` · rule ·
+ * `Delete…`. Returns the entries for a row and what they open (the day
+ * sheet, the delete confirm), which the caller mounts once.
+ * - `deleteSteps` lets a list fade the row out around the delete.
  */
 export function useTaskMenu({
-  me,
   today,
-  onDelete,
+  deleteSteps,
 }: {
-  me: { id: string; name: string }
   today: string
-  onDelete?: ((task: MenuTask) => void) | undefined
+  deleteSteps?: ((task: MenuTask) => DeleteTaskSteps) | undefined
 }): {
   menuFor: (task: MenuTask) => Array<MoreMenuEntry>
   windows: ReactNode
 } {
   const router = useRouter()
-  const { confirm, confirmDialog } = useConfirm()
-  const [editing, setEditing] = useState<Editing>(null)
-
-  async function erase(t: MenuTask) {
-    try {
-      await deleteTask({ data: { id: t.id } })
-      void router.invalidate()
-    } catch {
-      toast.error('Could not delete the task')
-    }
-  }
-
-  async function remove(t: MenuTask) {
-    const ok = await confirm({
-      title: 'Delete this task?',
-      body: `"${t.content}" leaves the workspace. This cannot be undone.`,
-      action: 'Delete',
-    })
-    if (!ok) return
-    if (onDelete) onDelete(t)
-    else void erase(t)
-  }
-
-  async function edit(run: () => Promise<unknown>, failed: string) {
-    setEditing(null)
-    try {
-      await run()
-      void router.invalidate()
-    } catch (err) {
-      toast.error(err instanceof Error && err.message ? err.message : failed)
-    }
-  }
+  const { deleteTask, deleteDialog } = useDeleteTask()
+  const move = useMoveTask()
+  const [moving, setMoving] = useState<Moving>(null)
 
   function menuFor(t: MenuTask): Array<MoreMenuEntry> {
-    const first = t.entities.at(0)
-    const path = first === undefined ? null : recordPath(first)
-    return [
-      ...(first !== undefined && path !== null
-        ? [
+    const opens: Array<MoreMenuEntry> = t.entities.flatMap((e) => {
+      const path = recordPath(e)
+      return path === null
+        ? []
+        : [
             {
-              label: `Open ${first.name}`,
-              icon: <KindIcon of={first} />,
+              label: `Open ${e.name}`,
+              icon: <KindIcon of={e} />,
               onSelect: () => void router.navigate({ to: path }),
             },
           ]
-        : []),
+    })
+    return [
+      ...opens,
+      MENU_RULE,
       {
-        label: 'Due date…',
+        label: 'Move to',
         icon: <Calendar />,
+        hint: `${t.dueDate === null ? 'No date' : formatWeekday(t.dueDate, today)} ›`,
         opens: true,
-        onSelect: () => setEditing({ kind: 'due', task: t }),
-      },
-      {
-        label: 'Assign…',
-        icon: <User />,
-        opens: true,
-        onSelect: () => setEditing({ kind: 'assign', task: t }),
+        onSelect: (anchor) => {
+          if (anchor !== undefined) setMoving({ task: t, anchor })
+        },
       },
       {
         label: 'Copy link',
@@ -122,91 +81,42 @@ export function useTaskMenu({
       },
       MENU_RULE,
       {
-        label: 'Delete task',
+        label: 'Delete…',
         icon: <icon.delete />,
         destructive: true,
         opens: true,
-        onSelect: () => void remove(t),
+        onSelect: () => void deleteTask(t, deleteSteps?.(t)),
       },
     ]
   }
 
   const windows = (
     <>
-      <EditWindow
-        editing={editing}
-        today={today}
-        me={me}
-        onClose={() => setEditing(null)}
-        onDue={(t, dueDate) =>
-          void edit(
-            () => setTaskDue({ data: { id: t.id, dueDate } }),
-            'Could not set the due date',
-          )
-        }
-        onAssign={(t, assigneeId) =>
-          void edit(
-            () => setTaskAssignee({ data: { id: t.id, assigneeId } }),
-            'Could not assign the task',
-          )
-        }
-      />
-      {confirmDialog}
+      <Popover
+        open={moving !== null}
+        onOpenChange={(open) => {
+          if (!open) setMoving(null)
+        }}
+      >
+        {moving === null ? null : (
+          <PopoverAnchor virtualRef={{ current: moving.anchor }} />
+        )}
+        <PopoverContent align="end" className="w-60 p-0">
+          {moving === null ? null : (
+            <DaySheet
+              today={today}
+              due={moving.task.dueDate}
+              onPick={(day) => {
+                const { task } = moving
+                setMoving(null)
+                void move(task, day)
+              }}
+            />
+          )}
+        </PopoverContent>
+      </Popover>
+      {deleteDialog}
     </>
   )
   return { menuFor, windows }
-}
-
-/** A row's `Due date…` and `Assign…` windows. */
-function EditWindow({
-  editing,
-  today,
-  me,
-  onClose,
-  onDue,
-  onAssign,
-}: {
-  editing: Editing
-  today: string
-  me: { id: string; name: string }
-  onClose: () => void
-  onDue: (t: MenuTask, dueDate: string | null) => void
-  onAssign: (t: MenuTask, assigneeId: string) => void
-}) {
-  return (
-    <Dialog
-      open={editing !== null}
-      onOpenChange={(open) => {
-        if (!open) onClose()
-      }}
-    >
-      <DialogContent size="s" aria-describedby={undefined}>
-        <DialogHeader>
-          <DialogTitle>
-            {editing?.kind === 'assign' ? 'Assign' : 'Due date'}
-          </DialogTitle>
-        </DialogHeader>
-        {editing === null ? null : editing.kind === 'due' ? (
-          <DueField
-            due={editing.task.dueDate}
-            today={today}
-            onPick={(d) => onDue(editing.task, d)}
-          />
-        ) : (
-          <MemberList
-            selected={editing.task.assigneeId}
-            me={me}
-            onPick={(u) => onAssign(editing.task, u.id)}
-          />
-        )}
-        <DialogFooter>
-          <DialogClose asChild>
-            <Button type="button" variant="outline">
-              Cancel
-            </Button>
-          </DialogClose>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  )
 }

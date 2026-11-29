@@ -46,7 +46,7 @@ export function KeyboardHelp({
           </div>
           <div className="flex min-w-0 flex-1 flex-col">
             <Group label="Create">
-              <Row label="New task · Today, Tasks" keys="T" />
+              <Row label="New task" keys="T" />
               <Row label="Due · Fri, in 2w, next month" keys="↵" />
               <Row label="New note · Notes, a space" keys="N" />
               <Row label="New space · Spaces" keys="S" />
@@ -60,7 +60,6 @@ export function KeyboardHelp({
             </Group>
             <Group label="In a window" top>
               <Row label="Submit" keys={`${mod}↵`} />
-              <Row label="Add and keep it open" keys="⇧↵" />
               <Row label="Close · revert a cell" keys="esc" />
             </Group>
           </div>

@@ -4,8 +4,8 @@ import { Fragment, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactElement, ReactNode } from 'react'
 import { ReferenceBar } from '#/components/ledger-section'
 import { WriteUpButton } from '#/components/meetings/write-up-button'
-import { TaskComposer } from '#/components/task-composer'
 import type { MenuTask } from '#/components/tasks/task-menu'
+import { openNewTask, useTasksChanged } from '#/lib/tasks/window'
 import { Twinkle } from '#/components/twinkle'
 import { Button } from '#/components/ui/button'
 import { Checkbox } from '#/components/ui/checkbox'
@@ -701,11 +701,15 @@ export function NeedsYou({
   /** Opens a meeting, a mark or an action item's meeting in place; links open the rest. */
   onOpen: (row: NeedsYouRow) => void
   taskMenu: (task: MenuTask) => Array<MoreMenuEntry>
+  /** A task was made, from this row or any other door: its id, for the wash. */
   onCreated: (id: string) => void
   washes: (id: string) => boolean
   actions: ProposalActions
 }) {
   const router = useRouter()
+  useTasksChanged((change) => {
+    if (change.kind === 'created') onCreated(change.id)
+  })
   const [open, setOpen] = useState(false)
   // Groups showing their children, by row key.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
@@ -961,31 +965,24 @@ export function NeedsYou({
             </li>
           ) : null}
           <li>
-            <TaskComposer
-              hotkey="t"
-              onCreated={onCreated}
-              trigger={
-                <button
-                  type="button"
-                  data-composer-row
-                  className="focus-ring-inset flex h-ledger-row w-full items-center gap-3 px-(--inset) text-left transition-colors duration-150 ease-out-quart hover:bg-bone"
-                >
-                  <span
-                    aria-hidden
-                    className="w-16 shrink-0 mono text-ui text-graphite"
-                  >
-                    +
-                  </span>
-                  <span className={LANE.mark} />
-                  <span className="min-w-0 flex-1 truncate text-body text-graphite">
-                    Add a task…
-                  </span>
-                  <kbd className="shrink-0 mono text-micro text-graphite">
-                    T
-                  </kbd>
-                </button>
-              }
-            />
+            <button
+              type="button"
+              data-composer-row
+              onClick={() => openNewTask()}
+              className="focus-ring-inset flex h-ledger-row w-full items-center gap-3 px-(--inset) text-left transition-colors duration-150 ease-out-quart hover:bg-bone"
+            >
+              <span
+                aria-hidden
+                className="w-16 shrink-0 mono text-ui text-graphite"
+              >
+                +
+              </span>
+              <span className={LANE.mark} />
+              <span className="min-w-0 flex-1 truncate text-body text-graphite">
+                New task
+              </span>
+              <kbd className="shrink-0 mono text-micro text-graphite">T</kbd>
+            </button>
           </li>
         </ol>
       </Tabs>

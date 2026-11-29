@@ -49,6 +49,7 @@ import { recordPath } from '#/lib/record-path'
 import { readoutDay } from '#/lib/records/readout-format'
 import { fileInSpaceAction } from '#/lib/file-in-space'
 import { runBinding, usePageActions } from '#/lib/page-actions'
+import { useTaskSubject } from '#/lib/tasks/window'
 import { emailRecordAction, useComposeHere } from '#/lib/email/compose'
 import {
   linkedRecordTab,
@@ -183,7 +184,7 @@ function ObjectRecordPage() {
           ]
         : []),
       emailRecordAction(record.name, () => composeHere()),
-      { id: 'task', label: 'Add task', key: 'T', run: runBinding('T') },
+      { id: 'task', label: 'New task', key: 'T', run: runBinding('T') },
       fileInSpaceAction({
         id: record.id,
         name: record.name,
@@ -192,6 +193,12 @@ function ObjectRecordPage() {
     ],
     record.name,
   )
+  useTaskSubject({
+    id: record.id,
+    name: record.name,
+    kind: 'custom',
+    objectSlug: record.object.slug,
+  })
 
   const readoutSplit = splitReadouts([
     {

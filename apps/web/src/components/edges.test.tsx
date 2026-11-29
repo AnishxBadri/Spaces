@@ -644,7 +644,6 @@ describe('E6 · every create is + New x, in pine', () => {
       ['components/create-person-dialog.tsx', '"person"'],
       ['components/create-deal-dialog.tsx', '"deal"'],
       ['components/create-record-dialog.tsx', '{singular}'],
-      ['components/task-composer.tsx', '"task"'],
     ]) {
       expect(read(file), file).toContain(`<NewButton noun=${noun}`)
     }
@@ -663,10 +662,11 @@ describe('E6 · every create is + New x, in pine', () => {
     )
   })
 
-  it('keeps Tasks’ head button, which hands off to the composer row', () => {
+  it('keeps Tasks’ head button, which opens the one task window', () => {
     const tasks = read('routes/_app/tasks.tsx')
-    expect(tasks).toMatch(/<NewButton\s+noun="task"/)
-    expect(tasks).toContain("'[data-composer-row]'")
+    expect(tasks).toMatch(
+      /<NewButton\s+noun="task"[^>]*onClick=\{\(\) => openNewTask\(\)\}/,
+    )
   })
 })
 

@@ -59,6 +59,7 @@ import { collisionToast } from '#/lib/attributes/collision-toast'
 import { jsonString } from '@spaces/core/json'
 import { fileInSpaceAction } from '#/lib/file-in-space'
 import { runBinding, usePageActions } from '#/lib/page-actions'
+import { useTaskSubject } from '#/lib/tasks/window'
 import { emailRecordAction, useComposeHere } from '#/lib/email/compose'
 import {
   linkedRecordTab,
@@ -214,7 +215,7 @@ function PersonRecordPage() {
     [
       { id: 'log', label: 'Log interaction', key: 'L', run: runBinding('L') },
       emailRecordAction(person.name, () => composeHere()),
-      { id: 'task', label: 'Add task', key: 'T', run: runBinding('T') },
+      { id: 'task', label: 'New task', key: 'T', run: runBinding('T') },
       fileInSpaceAction({
         id: person.id,
         name: person.name,
@@ -223,6 +224,7 @@ function PersonRecordPage() {
     ],
     person.name,
   )
+  useTaskSubject({ id: person.id, name: person.name, kind: 'person' })
 
   const readoutSplit = splitReadouts([
     {

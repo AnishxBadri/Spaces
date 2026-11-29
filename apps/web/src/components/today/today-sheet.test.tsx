@@ -9,7 +9,7 @@ import {
 } from '@tanstack/react-router'
 import { readFileSync } from 'node:fs'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { Route as TodayRoute } from '#/routes/_app/today'
 import { DayStrip, nowLabel, windowPercent } from './day-strip'
 import type { DayStripMeeting } from './day-strip'
@@ -20,11 +20,6 @@ import { todayReadouts } from './readouts'
  * calendar, non-zero readouts that filter Needs you, the body in order —
  * notices, Needs you, Meetings — and the rail's Portfolio and What's moving.
  */
-
-// The composer reads the session from the app route; it is not under test.
-vi.mock('#/components/task-composer', () => ({
-  TaskComposer: () => null,
-}))
 
 const ME = 'u-me'
 
@@ -156,7 +151,7 @@ describe('Today', () => {
     )
     expect(date).toBeGreaterThan(-1)
     expect(date).toBeGreaterThan(header.indexOf('<h1'))
-    expect(html).not.toMatch(/>New task</)
+    expect(header).not.toMatch(/>New task</)
     expect(html).not.toMatch(/>Log interaction</)
   })
 

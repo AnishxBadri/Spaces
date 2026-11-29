@@ -306,19 +306,18 @@ describe('Tasks', () => {
     const last = Array.from(document.querySelectorAll('section ol')).at(
       -1,
     )?.lastElementChild
-    expect(last?.textContent).toBe('+Add a task…T')
+    expect(last?.textContent).toBe('+New taskT')
   })
 
-  it('a row’s ··· opens its record, edits, copies, and deletes last', async () => {
+  it('a row’s ··· opens its records, moves, copies, and deletes last', async () => {
     fns.listTasks.mockResolvedValue(TASKS)
     await mount('tasks', '/tasks')
     await until('the rows', () => title() === 'Tasks')
     expect(await menuItems('More for Chase the data room')).toEqual([
       'Open Flent',
-      'Due date…',
-      'Assign…',
+      'Move toTue 13 Oct ›',
       'Copy link',
-      'Delete task',
+      'Delete…',
     ])
   })
 

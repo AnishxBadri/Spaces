@@ -5,9 +5,10 @@ import { describe, expect, it } from 'vitest'
 
 /**
  * A window's width is its `size`, never one the caller spells: no
- * `max-w-` on a `DialogContent` call. Two exceptions are kept, each with a
+ * `max-w-` on a `DialogContent` call. Three exceptions are kept, each with a
  * comment naming itself one: the attribute window (one fixed height for
- * every type) and Cmd-K (it owns its size and widens for its preview).
+ * every type), Cmd-K (it owns its size and widens for its preview) and the
+ * task window (640px, between a form and a reading window).
  */
 
 const SRC = fileURLToPath(new URL('../..', import.meta.url))
@@ -15,6 +16,7 @@ const SRC = fileURLToPath(new URL('../..', import.meta.url))
 const EXCEPTIONS = new Set([
   'components/attributes/attribute-dialog.tsx',
   'components/ui/command.tsx',
+  'components/tasks/task-window.tsx',
 ])
 
 function sources(dir: string): Array<string> {
@@ -63,7 +65,7 @@ describe('window widths', () => {
     expect(unsized.map((c) => c.file)).toEqual([])
   })
 
-  it('no DialogContent call spells a width, outside the two exceptions', () => {
+  it('no DialogContent call spells a width, outside the three exceptions', () => {
     const spelled = calls.filter(
       (c) => /max-w-/.test(c.tag) && !EXCEPTIONS.has(c.file),
     )

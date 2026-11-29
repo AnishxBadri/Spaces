@@ -189,6 +189,7 @@ export function PickPopover<THit extends PickHit>({
   eager = false,
   open: held,
   onOpenChange,
+  align = 'end',
 }: {
   trigger: ReactElement
   placeholder: string
@@ -202,6 +203,8 @@ export function PickPopover<THit extends PickHit>({
   eager?: boolean | undefined
   open?: boolean | undefined
   onOpenChange?: ((open: boolean) => void) | undefined
+  /** Which edge of the trigger the sheet lines up with. */
+  align?: 'start' | 'end' | undefined
 }) {
   const [own, setOwn] = useState(false)
   const open = held ?? own
@@ -265,7 +268,7 @@ export function PickPopover<THit extends PickHit>({
       onOpenChange={(next) => (next ? setOpen(true) : close())}
     >
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent align="end" className="flex w-72 flex-col p-0">
+      <PopoverContent align={align} className="flex w-72 flex-col p-0">
         <input
           autoFocus
           value={q}

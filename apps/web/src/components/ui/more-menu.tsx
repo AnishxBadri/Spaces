@@ -54,7 +54,11 @@ type Marked = { icon: ReactElement }
 
 export type MoreMenuAction = ItemBase &
   Marked & {
-    onSelect: () => void
+    /**
+     * `trigger` is the `···` the menu opened from, for a sheet that hangs
+     * where the menu was (a task's `Move to`).
+     */
+    onSelect: (trigger?: HTMLElement) => void
     /** Opens a window or a field: runs after the menu closes. */
     opens?: boolean | undefined
     destructive?: boolean | undefined
@@ -187,6 +191,7 @@ export function MoreMenu({
   className?: string | undefined
 }) {
   const afterClose = useRef<(() => void) | null>(null)
+  const trigger = useRef<HTMLButtonElement | null>(null)
   const [copied, copy] = useCopied()
   const live = items.filter(isItem)
   if (!live.some(enabled)) return null
@@ -233,7 +238,9 @@ export function MoreMenu({
       <Button
         {...look}
         type="button"
-        onClick={() => ('copy' in only ? copy(only.copy()) : only.onSelect())}
+        onClick={(e) =>
+          'copy' in only ? copy(only.copy()) : only.onSelect(e.currentTarget)
+        }
       >
         {only.icon}
         {'copy' in only && copied ? 'Copied' : only.label}
@@ -304,8 +311,10 @@ export function MoreMenu({
         {...(item.destructive === true ? { variant: 'destructive' } : {})}
         icon={item.icon}
         onSelect={() => {
-          if (item.opens === true) afterClose.current = item.onSelect
-          else item.onSelect()
+          if (item.opens === true)
+            afterClose.current = () =>
+              item.onSelect(trigger.current ?? undefined)
+          else item.onSelect(trigger.current ?? undefined)
         }}
       >
         {item.label}
@@ -318,6 +327,7 @@ export function MoreMenu({
     <DropdownMenu {...(modal === undefined ? {} : { modal })}>
       <DropdownMenuTrigger asChild>
         <Button
+          ref={trigger}
           variant={row ? 'ghost' : 'outline'}
           size={row ? 'icon-xs' : 'icon'}
           aria-label={`More for ${label}`}

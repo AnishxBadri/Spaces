@@ -61,6 +61,7 @@ import { fmtMoney } from '@spaces/core/portfolio/format'
 import { readoutDay, readoutRound } from '#/lib/records/readout-format'
 import { useHotkey } from '#/lib/use-hotkey'
 import { runBinding, usePageActions } from '#/lib/page-actions'
+import { useTaskSubject } from '#/lib/tasks/window'
 import { emailRecordAction, useComposeHere } from '#/lib/email/compose'
 import {
   linkedRecordTab,
@@ -244,10 +245,11 @@ function DealRecordPage() {
         : []),
       { id: 'log', label: 'Log interaction', key: 'L', run: runBinding('L') },
       emailRecordAction(deal.name, () => composeHere()),
-      { id: 'task', label: 'Add task', key: 'T', run: runBinding('T') },
+      { id: 'task', label: 'New task', key: 'T', run: runBinding('T') },
     ],
     deal.name,
   )
+  useTaskSubject({ id: deal.id, name: deal.name, kind: 'deal' })
 
   const readoutSplit = splitReadouts([
     {

@@ -41,8 +41,8 @@ export type ConfirmOptions = {
    * it on paper, with no head band.
    */
   drawing?: ReactNode
-  /** Under the title: the thing's name, then its one facts line. */
-  subject?: { name: string; facts: string }
+  /** Under the title: the thing's name, then its one facts line if it has one. */
+  subject?: { name: string; facts?: string | undefined }
   /**
    * One choice before acting, as radios on a rule border above the ledger
    * (`This meeting` · `The whole series`). The first is chosen when it opens;
@@ -136,9 +136,11 @@ export function ConfirmDialog({
                   <span className="truncate text-ui leading-5 font-medium text-foreground">
                     {options.subject.name}
                   </span>
-                  <span className="text-label text-graphite">
-                    {options.subject.facts}
-                  </span>
+                  {options.subject.facts === undefined ? null : (
+                    <span className="text-label text-graphite">
+                      {options.subject.facts}
+                    </span>
+                  )}
                 </DialogDescription>
               )}
               {options.body ? (

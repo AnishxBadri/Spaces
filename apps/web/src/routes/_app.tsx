@@ -19,6 +19,7 @@ import { toggleAsk } from '#/lib/ask/dock-store'
 import { AddFilesInput } from '#/components/files/add-files-input'
 import { ComposeWindows } from '#/components/email/compose-windows'
 import { FileWindow } from '#/components/files/file-window'
+import { TaskWindow } from '#/components/tasks/task-window'
 import { Wordmark } from '#/components/wordmark'
 import { Toaster } from '#/components/ui/sonner'
 import { useHeldDecisionsHost } from '#/lib/held-decisions'
@@ -30,6 +31,7 @@ import {
   listObjects,
 } from '#/lib/server-fns'
 import { dueCount, overdueCount } from '#/lib/tasks/due'
+import { openNewTask } from '#/lib/tasks/window'
 import { dayKey } from '@spaces/core/format'
 import { ClockProvider } from '#/components/clock'
 import { useHotkeys } from '#/lib/use-hotkey'
@@ -92,6 +94,9 @@ function AppShell() {
     ['mod+\\', () => setChassisCollapsed(!collapsed)],
     // Ask, docked: opens empty or closes, from anywhere.
     ['mod+j', toggleAsk],
+    // New task on every page, bound once here so the key never fires twice;
+    // a page about a record hands its record to the window itself.
+    ['t', () => openNewTask()],
     ['?', () => setKeyboardOpen(true)],
   ])
 
@@ -196,6 +201,7 @@ function AppShell() {
         <AddFilesInput />
         <ComposeWindows />
         <FileWindow />
+        <TaskWindow />
         <KeyboardHelp open={keyboardOpen} onOpenChange={setKeyboardOpen} />
         <Toaster position="bottom-right" />
       </div>

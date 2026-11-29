@@ -91,10 +91,6 @@ vi.mock('#/components/document-preview', () => ({
 vi.mock('#/components/files/viewer-sidebar', () => ({
   FileViewerSidebar: () => null,
 }))
-vi.mock('#/components/task-composer', () => ({
-  TaskComposer: ({ trigger }: { trigger: ReactNode }) => trigger,
-}))
-
 let root: Root | null = null
 let host: HTMLElement | null = null
 
@@ -440,7 +436,7 @@ describe('the three bands', () => {
     expect(cls(task?.querySelector('[data-due]'))).toEqual(
       expect.arrayContaining(['w-22', 'mono', 'text-destructive']),
     )
-    expect(el.textContent).toContain('Add a task…')
+    expect(el.textContent).toContain('New task')
 
     // Thread T1 is its newest message with a count of two.
     const threads = [...el.querySelectorAll('[data-thread]')]

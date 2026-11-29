@@ -13,15 +13,21 @@ import { LabelHead, LedgerFigure } from '#/components/ledger-section'
 import { PageBody, PageHeader } from '#/components/page-header'
 import { NewButton } from '#/components/new-button'
 import { useTaskMenu } from '#/components/tasks/task-menu'
-import { TaskComposer, TaskComposerRow } from '#/components/task-composer'
+import { TaskComposerRow } from '#/components/tasks/task-window'
 import { Checkbox } from '#/components/ui/checkbox'
 import { MoreMenu } from '#/components/ui/more-menu'
 import type { MoreMenuEntry } from '#/components/ui/more-menu'
 import { FolderBody, Tabs } from '#/components/ui/tabs'
 import { useBornRows } from '#/lib/born-rows'
 import { recordPath } from '#/lib/record-path'
-import { deleteTask, listTasks, setTaskDone } from '#/lib/server-fns'
+import { listTasks, setTaskDone } from '#/lib/server-fns'
 import { focusTab } from '#/lib/tasks/focus'
+import {
+  openNewTask,
+  openTask,
+  useTaskSubject,
+  useTasksChanged,
+} from '#/lib/tasks/window'
 import {
   dayKey,
   formatDay,
@@ -158,8 +164,7 @@ function TasksPage() {
   // Rows mid-exit. The write waits for the transition so completing a task
   // reads as the row leaving, not as the list flinching.
   const [leaving, setLeaving] = useState<ReadonlySet<string>>(new Set())
-  const body = useRef<HTMLDivElement>(null)
-  // Rows this page's composer created — the only ones the wash touches.
+  // Rows made while this page is up — the only ones the wash touches.
   const { washes, bear } = useBornRows()
   const { today } = useClock()
 
@@ -200,47 +205,36 @@ function TasksPage() {
     }, EXIT_MS)
   }
 
-  async function erase(id: string) {
-    try {
-      await deleteTask({ data: { id } })
-      void router.invalidate()
-    } catch {
-      toast.error('Could not delete the task')
-    } finally {
-      settle(id)
-    }
-  }
-
   // The row's `···`, shared with Today; a confirmed delete fades the row
   // out before the write, as completing one does.
   const { menuFor, windows } = useTaskMenu({
-    me,
     today,
-    onDelete: (t) => {
-      clearFocus()
-      setLeaving((s) => new Set(s).add(t.id))
-      window.setTimeout(() => void erase(t.id), EXIT_MS)
-    },
+    deleteSteps: (t) => ({
+      leave: () =>
+        new Promise<void>((done) => {
+          clearFocus()
+          setLeaving((s) => new Set(s).add(t.id))
+          window.setTimeout(done, EXIT_MS)
+        }),
+      settle: () => settle(t.id),
+    }),
   })
 
   const scope = data.record
   const empty =
     scope === null && data.open.length === 0 && data.done.length === 0
 
-  // The composer is the list's last row; on a narrowed list it links the
-  // record. Adding from the Done log returns to Open, where the task is.
-  const composer = (
-    <TaskComposer
-      hotkey="t"
-      {...(scope === null ? {} : { presetEntity: scope })}
-      onCreated={(id) => {
-        clearFocus()
-        bear(id)
-        setView('open')
-      }}
-      trigger={<TaskComposerRow />}
-    />
-  )
+  // A narrowed list is about its record: a new task made here starts on it.
+  useTaskSubject(scope)
+  // A task made anywhere while this page is up lands washed, on Open.
+  useTasksChanged((change) => {
+    if (change.kind !== 'created') return
+    clearFocus()
+    bear(change.id)
+    setView('open')
+  })
+
+  const composer = <TaskComposerRow />
 
   return (
     <div className="flex min-h-full flex-col">
@@ -249,19 +243,7 @@ function TasksPage() {
         title="Tasks"
         action={
           empty ? undefined : (
-            // The head's create hands off to the list's own composer row,
-            // so there is one way in and focus comes back to the row.
-            <NewButton
-              noun="task"
-              shortcut="T"
-              onClick={() => {
-                const row = body.current?.querySelector<HTMLButtonElement>(
-                  '[data-composer-row]',
-                )
-                row?.focus()
-                row?.click()
-              }}
-            />
+            <NewButton noun="task" shortcut="T" onClick={() => openNewTask()} />
           )
         }
         tabs={
@@ -301,13 +283,13 @@ function TasksPage() {
         <EmptyState
           kind="tasks"
           title="No tasks yet"
-          action={<TaskComposer hotkey="t" />}
+          action={<NewButton noun="task" onClick={() => openNewTask()} />}
         />
       ) : (
         <>
           <PageBody className="pt-0">
             <FolderBody label="Tasks">
-              <div ref={body} className="contents">
+              <div className="contents">
                 {groups.length === 0 ? (
                   <ol>
                     <li>{composer}</li>
@@ -450,14 +432,17 @@ function TaskItem({
         onCheckedChange={onToggle}
         aria-label={done ? 'Reopen task' : 'Complete task'}
       />
-      <span
+      {/* The words open the task's window, where everything is changed. */}
+      <button
+        type="button"
+        onClick={() => openTask(t)}
         className={cn(
-          'min-w-0 truncate text-body transition-colors duration-150',
+          'focus-ring min-w-0 truncate text-left text-body transition-colors duration-150 hover:underline',
           (done || leaving) && 'text-graphite line-through',
         )}
       >
         {t.content}
-      </span>
+      </button>
       {t.entities.map((e) => (
         <RecordName key={e.id} entity={e} />
       ))}

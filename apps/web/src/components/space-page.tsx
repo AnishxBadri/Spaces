@@ -47,6 +47,7 @@ import {
 import type { SpaceTab } from '#/lib/spaces/page'
 import { useHotkey } from '#/lib/use-hotkey'
 import { runBinding, usePageActions } from '#/lib/page-actions'
+import { useTaskSubject } from '#/lib/tasks/window'
 import { openAsk } from '#/lib/ask/dock-store'
 import { findQuestion } from '#/lib/ask/find-view'
 import { useWebSources } from '#/lib/ask/web-sources'
@@ -146,10 +147,11 @@ export function SpacePageView({
   usePageActions(
     [
       { id: 'note', label: 'Note here', key: 'N', run: runBinding('N') },
-      { id: 'task', label: 'Add a task', key: 'T', run: runBinding('T') },
+      { id: 'task', label: 'New task', key: 'T', run: runBinding('T') },
     ],
     spc.name,
   )
+  useTaskSubject({ id: spc.id, name: spc.name, kind: 'space' })
 
   return (
     <ListPage from="xl">

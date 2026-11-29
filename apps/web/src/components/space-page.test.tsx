@@ -93,11 +93,6 @@ const toasts = vi.hoisted(() => {
 
 vi.mock('sonner', () => ({ toast: toasts.toast }))
 
-// The composer reads the session from the app route; the trigger is the test.
-vi.mock('./task-composer', () => ({
-  TaskComposer: ({ trigger }: { trigger: React.ReactNode }) => trigger,
-}))
-
 const win = new Window({ url: 'http://localhost/' })
 let createRoot: typeof CreateRoot
 let page: typeof PageModule

@@ -91,7 +91,7 @@ function Harness() {
   return (
     <div>
       {item === null ? null : (
-        <button type="button" onClick={item.onSelect}>
+        <button type="button" onClick={() => item.onSelect()}>
           {item.label}
         </button>
       )}

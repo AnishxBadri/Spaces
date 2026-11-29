@@ -203,7 +203,7 @@ function TodayLedger({
   const attention = useSettled(data.attention)
   // The composer row reports what it made; the wash is for arrivals only.
   const { washes, bear } = useBornRows()
-  const taskMenu = useTaskMenu({ me, today })
+  const taskMenu = useTaskMenu({ today })
 
   // The window opens from the URL, so a row and `?modal=meeting&id=` agree.
   const search = Route.useSearch()

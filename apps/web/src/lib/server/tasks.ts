@@ -136,7 +136,7 @@ export const setTaskDone = createServerFn({ method: 'POST' })
     return effectFn(setTaskDoneProgram)(data.id, data.done)
   })
 
-/** A task's due day, set or cleared from its row's `···`. */
+/** A task's due day, moved from its row's `···` or its day. */
 export const setTaskDue = createServerFn({ method: 'POST' })
   .validator(
     input(Schema.Struct({ id: uuid, dueDate: Schema.NullOr(isoDate) })),
@@ -148,22 +148,39 @@ export const setTaskDue = createServerFn({ method: 'POST' })
     return effectFn(setTaskDueProgram)(data.id, data.dueDate)
   })
 
-/** Hand a task to another member, from its row's `···`. */
-export const setTaskAssignee = createServerFn({ method: 'POST' })
+/**
+ * The task window's Save: words, day, assignee and the records it is about,
+ * in one write. `entityIds` is the whole set; a link it leaves out goes.
+ */
+export const editTask = createServerFn({ method: 'POST' })
   .validator(
     input(
       Schema.Struct({
         id: uuid,
+        content: Schema.Trim.check(
+          Schema.isMinLength(1),
+          Schema.isMaxLength(500),
+        ),
+        dueDate: Schema.NullOr(isoDate),
         assigneeId: Schema.String.check(Schema.isMinLength(1)),
+        entityIds: Schema.Array(uuid).check(Schema.isMaxLength(10)),
       }),
     ),
   )
   .handler(async ({ data }) => {
     await requireUser()
-    const { setTaskAssigneeProgram } = await import('#/lib/tasks/edit')
+    const { editTaskProgram } = await import('#/lib/tasks/edit')
     const { effectFn } = await import('./effect')
-    return effectFn(setTaskAssigneeProgram)(data.id, data.assigneeId)
+    return effectFn(editTaskProgram)(data)
   })
+
+/** What the task window's `About` sheet offers before a word is typed. */
+export const listLikelyTaskRecords = createServerFn().handler(async () => {
+  await requireUser()
+  const { likelyTaskRecordsProgram } = await import('#/lib/tasks/likely')
+  const { effectFn } = await import('./effect')
+  return effectFn(likelyTaskRecordsProgram)()
+})
 
 const deleteTaskProgram = Effect.fn('deleteTaskProgram')(function* (
   id: string,

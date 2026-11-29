@@ -24,10 +24,6 @@ import { flattenInbox } from '#/lib/today/proposals'
  * `D` dismisses.
  */
 
-vi.mock('#/components/task-composer', () => ({
-  TaskComposer: () => null,
-}))
-
 const win = new Window({ url: 'http://localhost/' })
 let createRoot: typeof CreateRoot
 let view: typeof NeedsYouModule
