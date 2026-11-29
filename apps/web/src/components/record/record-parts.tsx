@@ -132,8 +132,10 @@ export function RecordHeader({
           <Stamp {...stamp} />
           {stampAside}
         </div>
-        <div className="flex items-end justify-between gap-2">
-          <div className="flex min-w-0 flex-1 items-center gap-3.5">
+        {/* The name keeps a floor: where the verbs would squeeze it out, they
+            wrap under it, still at the right edge the folded bar lifts from. */}
+        <div className="flex flex-wrap items-end justify-end gap-x-2 gap-y-3">
+          <div className="flex min-w-40 flex-1 items-center gap-3.5">
             {mark}
             <h1
               ref={titleRef}
