@@ -31,6 +31,7 @@ import {
   spaceWatchDismissal,
   storageBinding,
   suggestion,
+  task,
   taskEntity,
   term,
 } from './schema'
@@ -356,6 +357,20 @@ export const ENTITY_REFS: ReadonlyArray<EntityRef> = [
     merge: { kind: 'repoint-or-drop', uniqueWith: [taskEntity.taskId] },
     del: { kind: 'cascade' },
     context: { role: 'item', kind: 'task', hop: 1 },
+  },
+  {
+    // The write-up an action item was read from.
+    key: 'task.source_note',
+    table: task,
+    column: task.sourceNoteId,
+    merge: { kind: 'none', why: 'note kind is not mergeable' },
+    del: {
+      kind: 'orphan',
+      why: 'a task is a promise with a day on it, not a quote from the note: it outlives the write-up it was read from, which only stops being offered',
+    },
+    // The task reaches the walk through its records; the write-up reaches
+    // it through its own filing, so this edge would read the note twice.
+    context: null,
   },
 
   // --- portfolio ledger --------------------------------------------------

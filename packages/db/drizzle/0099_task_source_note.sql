@@ -1,0 +1,2 @@
+ALTER TABLE "task" ADD COLUMN "source_note_id" uuid;--> statement-breakpoint
+ALTER TABLE "task" ADD CONSTRAINT "task_source_note_id_entity_id_fk" FOREIGN KEY ("source_note_id") REFERENCES "public"."entity"("id") ON DELETE set null ON UPDATE no action;

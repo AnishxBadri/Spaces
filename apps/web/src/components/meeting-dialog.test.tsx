@@ -141,6 +141,7 @@ const DETAIL: MeetingDetail = {
     },
   ],
   suggestions: [],
+  writeUpTasks: [],
   nothingToNote: false,
 }
 
@@ -490,10 +491,14 @@ describe('the meeting window', () => {
     await open()
     const items = dialog()?.querySelector('[aria-label="Action items"]')
     expect(items?.querySelector('[data-card-head]')?.textContent).toBe(
-      'Action items1',
+      'Action items',
     )
     expect(items?.textContent).toContain('Send the deck')
     await act(async () => buttons('Add task')[0].click())
+    // Held for its Undo: nothing is written until the hold runs out.
+    expect(fns.acceptSuggestion).not.toHaveBeenCalled()
+    const { heldDecisions } = await import('#/lib/held-decisions')
+    await act(() => heldDecisions.flush())
     await settle()
     expect(fns.acceptSuggestion).toHaveBeenCalledWith({ data: { id: 's1' } })
   })

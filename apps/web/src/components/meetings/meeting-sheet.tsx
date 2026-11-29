@@ -41,6 +41,7 @@ import { SheetHead } from './sheet-head'
 import type { SheetFrame } from './sheet-head'
 import { PeopleGroup, RecordsGroup, WhereGroup } from './sheet-rail'
 import { WriteUpCard } from './write-up-card'
+import { closedLane } from '#/lib/tasks/bands'
 
 export { applyPrepEvent }
 export type { PrepState, SheetFrame }
@@ -421,7 +422,18 @@ export function MeetingSheet({
                 onOpenNote={onOpenNote}
               />
             ) : null}
-            <ActionItemsCard items={tasks} today={today} onDecided={changed} />
+            <ActionItemsCard
+              items={tasks}
+              tasks={meeting.writeUpTasks}
+              writeUp={
+                note === null || note.title === null
+                  ? null
+                  : `${note.title} · ${closedLane(meeting.startsAt, today)}`
+              }
+              today={today}
+              onDecided={changed}
+              reload={load}
+            />
             <CarriedCard
               label="Private to you"
               notes={privateNotes}

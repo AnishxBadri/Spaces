@@ -3,7 +3,11 @@ import { and, asc, count, eq, isNull } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { task, taskEntity } from '@spaces/db/schema/tasks'
 import { user } from '@spaces/db/schema/auth'
-import { TaskQueryFailed, linkedEntitiesProgram } from './list'
+import {
+  TaskQueryFailed,
+  linkedEntitiesProgram,
+  taskWriteUpsProgram,
+} from './list'
 
 /**
  * The Tasks section on a record's or a space's Overview: everyone's open
@@ -24,6 +28,8 @@ const query = <T>(run: () => Promise<T>) =>
 
 export const entityTasksProgram = Effect.fn('entityTasksProgram')(function* (
   entityId: string,
+  /** The reader: a task names its write-up only to someone who may read it. */
+  readerId?: string,
 ) {
   const open = and(eq(taskEntity.entityId, entityId), isNull(task.doneAt))
   const [rows, counted] = yield* Effect.all([
@@ -36,6 +42,7 @@ export const entityTasksProgram = Effect.fn('entityTasksProgram')(function* (
           assigneeId: task.assigneeId,
           assigneeName: user.name,
           createdAt: task.createdAt,
+          sourceNoteId: task.sourceNoteId,
         })
         .from(taskEntity)
         .innerJoin(task, eq(task.id, taskEntity.taskId))
@@ -53,7 +60,10 @@ export const entityTasksProgram = Effect.fn('entityTasksProgram')(function* (
         .where(open),
     ),
   ])
-  const links = yield* linkedEntitiesProgram(rows.map((t) => t.id))
+  const [links, writeUps] = yield* Effect.all([
+    linkedEntitiesProgram(rows.map((t) => t.id)),
+    taskWriteUpsProgram(rows, readerId),
+  ])
   return {
     rows: rows.map((t) => ({
       id: t.id,
@@ -64,6 +74,7 @@ export const entityTasksProgram = Effect.fn('entityTasksProgram')(function* (
       doneAt: null,
       createdAt: t.createdAt.toISOString(),
       entities: links.get(t.id) ?? [],
+      writeUp: writeUps.get(t.id) ?? null,
     })),
     /** Every open task about the record, the shown ones included. */
     total: counted.at(0)?.n ?? 0,

@@ -1,17 +1,21 @@
 import { Effect, Predicate, Result, SchemaIssue, SchemaParser } from 'effect'
 import type { Schema } from 'effect'
-import { and, asc, eq, isNull, notInArray, or, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import {
   activity,
   document,
   entity,
+  interaction,
+  interactionNote,
   link,
+  note,
   space,
   spaceWatchDismissal,
   suggestion,
 } from '@spaces/db/schema'
 import { user } from '@spaces/db/schema/auth'
+import { parseRef } from '@spaces/core/context/ref'
 import { jsonRecord } from '@spaces/core/json'
 import type { Json } from '@spaces/core/json'
 import { toPatch, validateProposal } from '@spaces/core/ai/schema'
@@ -817,10 +821,42 @@ async function acceptSpaceTagInTx(
 // ---------- task ----------
 
 /**
+ * The write-up an action item was read from: a note the suggestion cites
+ * that is still the write-up or a carried note of a meeting it also cites.
+ * Null for a task proposed any other way, or once the note is gone.
+ */
+async function writeUpOf(
+  tx: Tx,
+  refs: ReadonlyArray<string>,
+): Promise<string | null> {
+  const parsed = refs.map(parseRef)
+  const notes = parsed.flatMap((r) => (r?.kind === 'note' ? [r.entityId] : []))
+  const meetings = parsed.flatMap((r) =>
+    r?.kind === 'interaction' ? [r.id] : [],
+  )
+  if (notes.length === 0 || meetings.length === 0) return null
+  const rows = await tx
+    .select({ id: note.entityId })
+    .from(note)
+    .where(
+      and(
+        inArray(note.entityId, notes),
+        or(
+          sql`exists (select 1 from ${interaction} where ${inArray(interaction.id, meetings)} and ${interaction.noteId} = ${note.entityId})`,
+          sql`exists (select 1 from ${interactionNote} where ${inArray(interactionNote.interactionId, meetings)} and ${interactionNote.noteId} = ${note.entityId})`,
+        ),
+      ),
+    )
+  // The citation order is the extractor's: the note it read comes first.
+  return notes.find((id) => rows.some((r) => r.id === id)) ?? null
+}
+
+/**
  * Accept a task: one `task` row through the task writer, created by the
  * accepter and assigned to the payload's assignee (a write-up's author),
  * else the accepter, linked to the payload's record — its survivor when it
- * was merged since. A record gone since refuses, and the row stays open.
+ * was merged since — and keeping the write-up it was read from. A record
+ * gone since refuses, and the row stays open.
  * An assignee who has since left the workspace falls back to the accepter.
  */
 async function acceptTaskInTx(
@@ -854,6 +890,7 @@ async function acceptTaskInTx(
     assigneeId: assignee?.id ?? actor.id,
     createdBy: actor.id,
     entityIds: [recordId],
+    sourceNoteId: await writeUpOf(tx, row.refs),
   })
   return { taskId: id }
 }

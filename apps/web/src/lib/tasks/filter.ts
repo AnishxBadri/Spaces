@@ -70,6 +70,8 @@ export type TasksFilters = {
   readonly due: ReadonlyArray<TaskDue>
   /** The member who made the task. */
   readonly madeBy: string | null
+  /** The tasks made from a write-up's action item; ORed with `madeBy`. */
+  readonly fromWriteUp: boolean
 }
 
 export const NO_TASK_FILTERS: TasksFilters = {
@@ -78,6 +80,7 @@ export const NO_TASK_FILTERS: TasksFilters = {
   assignedTo: null,
   due: [],
   madeBy: null,
+  fromWriteUp: false,
 }
 
 /** The filters the open tab reads: `Due` is Open's alone. */
@@ -93,7 +96,8 @@ export function taskFiltersOn(f: TasksFilters, tab: TasksTab): number {
     (on.noRecord ? 1 : 0) +
     (on.assignedTo === null ? 0 : 1) +
     on.due.length +
-    (on.madeBy === null ? 0 : 1)
+    (on.madeBy === null ? 0 : 1) +
+    (on.fromWriteUp ? 1 : 0)
   )
 }
 
@@ -135,6 +139,7 @@ export const taskListFields = {
     Schema.Array(Schema.Literals(TASK_DUE)).check(Schema.isMaxLength(4)),
   ),
   madeBy: Schema.optional(memberId),
+  fromWriteUp: Schema.optional(Schema.Boolean),
   q: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
   sort: Schema.optional(Schema.Literals(TASK_SORTS)),
   today: Schema.optional(
@@ -151,6 +156,7 @@ export type TaskListInput = {
   readonly assignedTo?: string | undefined
   readonly due?: ReadonlyArray<TaskDue> | undefined
   readonly madeBy?: string | undefined
+  readonly fromWriteUp?: boolean | undefined
   readonly q?: string | undefined
   readonly sort?: TaskSort | undefined
   readonly today?: string | undefined
@@ -172,6 +178,7 @@ export function taskReadOf(data: TaskListInput | undefined, reader: string) {
     assignedTo,
     due: data?.due,
     madeBy: data?.madeBy,
+    fromWriteUp: data?.fromWriteUp,
     q: data?.q,
     sort: data?.sort,
     today: data?.today,

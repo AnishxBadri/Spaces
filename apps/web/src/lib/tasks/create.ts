@@ -15,6 +15,8 @@ export type NewTask = {
   assigneeId: string
   createdBy: string
   entityIds: ReadonlyArray<string>
+  /** The write-up an accepted action item came from. */
+  sourceNoteId?: string | null
 }
 
 export class TaskInsertFailed extends Schema.TaggedError<TaskInsertFailed>()(
@@ -46,6 +48,7 @@ export const insertTaskProgram = Effect.fn('insertTaskProgram')(function* (
         dueDate: input.dueDate,
         assigneeId: input.assigneeId,
         createdBy: input.createdBy,
+        sourceNoteId: input.sourceNoteId ?? null,
       })
       .returning({ id: task.id }),
   )).at(0)

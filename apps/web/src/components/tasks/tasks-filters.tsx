@@ -79,6 +79,7 @@ export function taskReadFields(read: Omit<TaskFacetsRead, 'team'>) {
     ...(f.assignedTo === null ? {} : { assignedTo: f.assignedTo }),
     ...(f.due.length === 0 ? {} : { due: f.due }),
     ...(f.madeBy === null ? {} : { madeBy: f.madeBy }),
+    ...(f.fromWriteUp ? { fromWriteUp: true } : {}),
     ...(read.q === '' ? {} : { q: read.q }),
   }
 }
@@ -185,8 +186,13 @@ export function TasksFilter({
           onChange={(madeBy) => onChange({ ...filters, madeBy })}
         />
       ),
-      // `From a write-up` joins this row once a task keeps its write-up.
-      chips: [],
+      chips: [
+        {
+          id: 'writeup',
+          label: 'From a write-up',
+          count: n(facets?.fromWriteUp),
+        },
+      ],
     },
   ]
   return (
@@ -195,6 +201,7 @@ export function TasksFilter({
       on={{
         about: filters.noRecord ? ['none'] : [],
         due: tab === 'open' ? filters.due : [],
+        madeBy: filters.fromWriteUp ? ['writeup'] : [],
       }}
       onToggle={(facet, chip) => onChange(toggledFilter(filters, facet, chip))}
       onClear={() => onChange(NO_TASK_FILTERS)}
@@ -217,6 +224,8 @@ function toggledFilter(
   switch (facet) {
     case 'about':
       return { ...f, noRecord: !f.noRecord }
+    case 'madeBy':
+      return { ...f, fromWriteUp: !f.fromWriteUp }
     case 'due': {
       const value = TASK_DUE.find((v) => v === chip)
       return value === undefined ? f : { ...f, due: toggledDue(f.due, value) }
@@ -272,6 +281,12 @@ export function tasksAppliedFilters(
       key: `by:${f.madeBy}`,
       label: `Made by ${named.madeBy ?? 'a member'}`,
       onRemove: () => onChange({ ...f, madeBy: null }),
+    })
+  if (f.fromWriteUp)
+    out.push({
+      key: 'by:writeup',
+      label: 'From a write-up',
+      onRemove: () => onChange({ ...f, fromWriteUp: false }),
     })
   return out
 }

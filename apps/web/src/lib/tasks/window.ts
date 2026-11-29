@@ -1,4 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
+import type { TaskWriteUp } from './write-up'
 
 /**
  * The one task window, mounted once by the app shell, and every door into
@@ -27,6 +28,8 @@ export type EditableTask = {
   /** Shown until the member list loads; the list's name wins after. */
   readonly assigneeName?: string | undefined
   readonly entities: ReadonlyArray<TaskRecord>
+  /** The write-up it was made from, when the reader may read it. */
+  readonly writeUp?: TaskWriteUp | null | undefined
 }
 
 export type TaskWindowState =

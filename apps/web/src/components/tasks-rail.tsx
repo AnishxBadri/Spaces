@@ -1,3 +1,4 @@
+import { useNavigate } from '@tanstack/react-router'
 import { useCallback, useEffect, useState } from 'react'
 import { Band, EmptyRow } from './ledger-section'
 import { listEntityTasks } from '#/lib/server-fns'
@@ -77,10 +78,26 @@ export function TasksBand({
   const { today } = useClock()
   const finisher = useFinishTask({ reload: load })
   const move = useMoveTask()
+  const navigate = useNavigate()
   // Rows a confirmed delete is fading out, until the re-read drops them.
   const [deleting, setDeleting] = useState<ReadonlySet<string>>(new Set())
   const { menuFor, windows } = useTaskMenu({
     today,
+    // A record opens the write-up over its Overview, where the row was; a
+    // space holds no note window, so its rows go to the note's page.
+    openWriteUp: (noteId) =>
+      void (entityKind === 'space'
+        ? navigate({ to: '/notes/$noteId', params: { noteId } })
+        : navigate({
+            to: '.',
+            search: (prev) => ({
+              ...prev,
+              tab: 'overview' as const,
+              modal: 'note' as const,
+              id: noteId,
+            }),
+            resetScroll: false,
+          })),
     deleteSteps: (t) => ({
       leave: () => {
         setDeleting((s) => new Set(s).add(t.id))

@@ -3,6 +3,8 @@ import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { Calendar, icon } from '#/components/icons'
 import { KindIcon } from '#/components/kind-icon'
+import { NoteKindIcon } from '#/components/note-kind-icon'
+import { useOpenNoteWindow } from '#/components/notes/note-window-nav'
 import { Popover, PopoverAnchor, PopoverContent } from '#/components/ui/popover'
 import { MENU_RULE } from '#/components/ui/more-menu'
 import type { MoreMenuEntry } from '#/components/ui/more-menu'
@@ -29,17 +31,22 @@ type Moving = { task: MenuTask; anchor: HTMLElement } | null
 
 /**
  * A task row's `···`, wherever a task is a row: `Open <record>` for each
- * record it is about · rule · `Move to` with its day · `Copy link` · rule ·
- * `Delete…`. Returns the entries for a row and what they open (the day
- * sheet, the delete confirm), which the caller mounts once.
+ * record it is about, then `Open write-up` for a task made from one · rule
+ * · `Move to` with its day · `Copy link` · rule · `Delete…`. Returns the
+ * entries for a row and what they open (the day sheet, the delete
+ * confirm), which the caller mounts once.
  * - `deleteSteps` lets a list fade the row out around the delete.
+ * - `openWriteUp` opens the note; the note window over this page unless a
+ *   page that cannot hold it names another way.
  */
 export function useTaskMenu({
   today,
   deleteSteps,
+  openWriteUp,
 }: {
   today: string
   deleteSteps?: ((task: MenuTask) => DeleteTaskSteps) | undefined
+  openWriteUp?: ((noteId: string) => void) | undefined
 }): {
   menuFor: (task: MenuTask) => Array<MoreMenuEntry>
   windows: ReactNode
@@ -47,6 +54,8 @@ export function useTaskMenu({
   const router = useRouter()
   const { deleteTask, deleteDialog } = useDeleteTask()
   const move = useMoveTask()
+  const openNoteWindow = useOpenNoteWindow()
+  const openNote = openWriteUp ?? openNoteWindow
   const [moving, setMoving] = useState<Moving>(null)
 
   function menuFor(t: MenuTask): Array<MoreMenuEntry> {
@@ -62,6 +71,13 @@ export function useTaskMenu({
             },
           ]
     })
+    const writeUp = t.writeUp ?? null
+    if (writeUp !== null)
+      opens.push({
+        label: 'Open write-up',
+        icon: <NoteKindIcon kind="note" />,
+        onSelect: () => openNote(writeUp.id),
+      })
     return [
       ...opens,
       MENU_RULE,

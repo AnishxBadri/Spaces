@@ -28,6 +28,7 @@ import {
   note,
   objectDef,
   suggestion,
+  task,
 } from '@spaces/db/schema'
 import { activity } from '@spaces/db/schema/activity'
 import { user as member } from '@spaces/db/schema/auth'
@@ -85,6 +86,7 @@ import {
 } from './meeting-filter-sql'
 import type { MeetingsFacet } from './meeting-filter-sql'
 import { recorderLinksProgram } from './recorder-links'
+import { linkedEntitiesProgram } from '../tasks/list'
 import { notesViaProgram } from '../notes/via'
 import type { NoteVia } from '../notes/via-mark'
 import type { RecorderLink } from './recorder-links'
@@ -1119,6 +1121,25 @@ export type MeetingSuggestion = {
   due: string | null
 }
 
+/** A task made from the write-up's action item: a row of its card. */
+export type MeetingWriteUpTask = {
+  id: string
+  content: string
+  dueDate: string | null
+  assigneeId: string
+  assigneeName: string
+  /** The assignee's name as the row prints it: null when it is the reader. */
+  who: string | null
+  /** ISO instant it was finished; null while open. */
+  doneAt: string | null
+  entities: Array<{
+    id: string
+    name: string
+    kind: string
+    objectSlug: string | null
+  }>
+}
+
 /** A note the meeting carries beyond its write-up, readable by the viewer. */
 export type MeetingCarriedNote = {
   id: string
@@ -1159,6 +1180,11 @@ export type MeetingDetail = {
   notes: Array<MeetingCarriedNote>
   artifacts: Array<MeetingArtifact>
   suggestions: Array<MeetingSuggestion>
+  /**
+   * The tasks made from the write-up's action items, oldest first; none
+   * for a reader who may not read the write-up.
+   */
+  writeUpTasks: Array<MeetingWriteUpTask>
   /**
    * Marked `Nothing to note`; null when the row cannot hold the mark (a
    * logged call or meeting carries no calendar metadata).
@@ -1215,8 +1241,8 @@ const SUGGESTION_WORD: Record<string, string> = {
 /** A suggestion's one line, read from its payload. */
 export function suggestionSummary(kind: string, payload: unknown): string {
   if (kind === 'task') {
-    const task = readTaskPayload(payload)
-    if (task) return task.title
+    const item = readTaskPayload(payload)
+    if (item) return item.title
   }
   if (kind === 'note') {
     const n = readNotePayload(payload)
@@ -1328,6 +1354,27 @@ export const meetingDetailProgram = Effect.fn('meetingDetailProgram')(
     const body = written.at(0)
     const readableBody = body !== undefined && canRead(user, body)
     const readableNotes = carried.filter((n) => canRead(user, n))
+    const made =
+      noteId === null || !readableBody
+        ? []
+        : yield* query(() =>
+            db
+              .select({
+                id: task.id,
+                content: task.content,
+                dueDate: task.dueDate,
+                assigneeId: task.assigneeId,
+                assigneeName: member.name,
+                doneAt: task.doneAt,
+              })
+              .from(task)
+              .innerJoin(member, eq(member.id, task.assigneeId))
+              .where(eq(task.sourceNoteId, noteId))
+              .orderBy(asc(task.createdAt), asc(task.id)),
+          )
+    const madeLinks = yield* linkedEntitiesProgram(made.map((t) => t.id)).pipe(
+      Effect.mapError((cause) => new MeetingReadFailed({ cause })),
+    )
     const deals = yield* openDealsOf(
       linked.filter((r) => r.kind === 'company').map((r) => r.id),
     )
@@ -1398,6 +1445,17 @@ export const meetingDetailProgram = Effect.fn('meetingDetailProgram')(
               ? (readTaskPayload(s.payload)?.due ?? null)
               : null,
         })),
+      writeUpTasks: made.map((t) => ({
+        ...t,
+        who: t.assigneeId === user.id ? null : t.assigneeName,
+        doneAt: t.doneAt?.toISOString() ?? null,
+        entities: (madeLinks.get(t.id) ?? []).map((e) => ({
+          id: e.id,
+          name: e.name,
+          kind: e.kind,
+          objectSlug: e.objectSlug,
+        })),
+      })),
       nothingToNote: meta === null ? null : meta.nothing_to_note === true,
     }
   },

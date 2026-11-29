@@ -8,6 +8,8 @@ import { input } from './input'
 import { serverQuery } from './query'
 import { taskListFields, taskReadOf } from '#/lib/tasks/filter'
 
+export type { ActionItem } from '#/lib/tasks/action-items'
+
 /**
  * Tasks. Any member sees and completes any task — a
  * two-person fund has no private to-do lists; personal filtering is the
@@ -79,9 +81,29 @@ export const listTasks = createServerFn()
     const { effectFn } = await import('./effect')
     return effectFn(listTasksProgram)({
       ...taskReadOf(data, u.id),
+      reader: u.id,
       cursor: data?.cursor,
       focus: data?.focus,
     })
+  })
+
+/**
+ * The `Action items` band over Tasks › Open: the pending action items whose
+ * task would be the reader's under `mine`, else everyone's. The session
+ * names the reader; the client never does.
+ */
+export const listActionItems = createServerFn()
+  .validator(
+    input(Schema.Struct({ whose: Schema.Literals(['mine', 'everyone']) })),
+  )
+  .handler(async ({ data }) => {
+    const u = await requireUser()
+    const { actionItemsProgram } = await import('#/lib/tasks/action-items')
+    const { effectFn } = await import('./effect')
+    return effectFn(actionItemsProgram)(
+      u.id,
+      data.whose === 'mine' ? u.id : undefined,
+    )
   })
 
 /**
@@ -105,7 +127,7 @@ export const listEntityTasks = createServerFn()
     const u = await requireUser()
     const { entityTasksProgram } = await import('#/lib/tasks/entity-tasks')
     const { effectFn } = await import('./effect')
-    const read = await effectFn(entityTasksProgram)(data.entityId)
+    const read = await effectFn(entityTasksProgram)(data.entityId, u.id)
     return { ...read, readerId: u.id }
   })
 

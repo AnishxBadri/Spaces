@@ -8,6 +8,7 @@ import { TASK_DUE } from './filter'
 import type { TaskDue } from './filter'
 import {
   dueSql,
+  fromWriteUpSql,
   noRecordSql,
   tabSql,
   taskFilterConditions,
@@ -41,6 +42,8 @@ export type TaskFacets = {
   readonly assignees: ReadonlyArray<TaskFacetMember>
   /** Every member, with the tasks they made: `Made by`'s rows. */
   readonly makers: ReadonlyArray<TaskFacetMember>
+  /** The `From a write-up` chip's. */
+  readonly fromWriteUp: number
   /** The foot's `12 of 12`: what the filters leave, of the tab and search. */
   readonly shown: number
   readonly total: number
@@ -80,9 +83,10 @@ export const taskFacetsProgram = Effect.fn('taskFacetsProgram')(function* (
         .where(where(except))
         .groupBy(sql`1`),
     )
-  const [noRecord, due, assigned, made, members, shown, total] =
+  const [noRecord, fromWriteUp, due, assigned, made, members, shown, total] =
     yield* Effect.all([
       counted(where('about', noRecordSql)),
+      counted(where('madeBy', fromWriteUpSql)),
       tab === 'open'
         ? Effect.all(
             TASK_DUE.map((d) =>
@@ -123,6 +127,7 @@ export const taskFacetsProgram = Effect.fn('taskFacetsProgram')(function* (
     due: dueCounts,
     assignees: withCounts(assigned),
     makers: withCounts(made),
+    fromWriteUp,
     shown,
     total,
   }

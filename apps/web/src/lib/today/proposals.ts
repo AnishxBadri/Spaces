@@ -18,6 +18,7 @@ import { formatDay, formatNumber } from '@spaces/core/format'
 import type { Json } from '@spaces/core/json'
 import { fmtMoney } from '@spaces/core/portfolio/format'
 import { decisionWords } from '#/lib/inbox/decision-words'
+import { ITEM_SKIPPED, taskAddedLabel } from '#/lib/tasks/write-up'
 import type {
   CapturedPage,
   ColumnRunRow,
@@ -342,6 +343,8 @@ function recordLeaf(
 ): ProposalLeaf {
   const option = optionOf(item)
   const words = decisionWords(item, page)
+  // An action item says what it became, as it does in the meeting and on Tasks.
+  const task = item.kind === 'task' ? readTaskPayload(item.payload) : null
   const subject =
     item.kind === 'identity' && page === null
       ? (readIdentityPayload(item.payload)?.name ?? record.name)
@@ -367,10 +370,12 @@ function recordLeaf(
       item,
       option,
       accepted:
-        option === null
-          ? `Accepted on ${record.name}`
-          : `${JSON.stringify(option.label)} added to ${option.name}`,
-      dismissed: `Dismissed on ${record.name}`,
+        task !== null
+          ? taskAddedLabel(task.due, today)
+          : option === null
+            ? `Accepted on ${record.name}`
+            : `${JSON.stringify(option.label)} added to ${option.name}`,
+      dismissed: task !== null ? ITEM_SKIPPED : `Dismissed on ${record.name}`,
     },
   }
 }

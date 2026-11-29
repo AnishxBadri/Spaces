@@ -11,8 +11,10 @@ import {
   sql,
 } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
 import { db } from '@spaces/db'
-import { entity, objectDef } from '@spaces/db/schema'
+import { entity, note, objectDef } from '@spaces/db/schema'
+import { canReadNoteSql } from '@spaces/core/writes/read/search'
 import { task, taskEntity } from '@spaces/db/schema/tasks'
 import { user } from '@spaces/db/schema/auth'
 import { DONE_WINDOW } from './bands'
@@ -21,6 +23,7 @@ import type { DueDay } from './due'
 import type { TaskDue, TaskSort, TasksFilters } from './filter'
 import { tabSql, taskFilterConditions, taskSearchSql } from './filter-sql'
 import { TASK_RECORD_KINDS } from './kinds'
+import type { TaskWriteUp } from './write-up'
 
 /**
  * The /tasks read, outside the server-fn barrel so a test can run it without
@@ -68,6 +71,7 @@ const taskColumns = {
   assigneeName: user.name,
   doneAt: task.doneAt,
   createdAt: task.createdAt,
+  sourceNoteId: task.sourceNoteId,
   // Postgres's own print of the instant: a cursor built from it loses no
   // precision on the way back, which a JS `Date` would.
   doneAtText: sql<string | null>`${task.doneAt}::text`,
@@ -86,8 +90,12 @@ export type TasksQuery = {
   assignedTo?: string | undefined
   /** `Due`, on Open only: any of these, against `today`. */
   due?: ReadonlyArray<TaskDue> | undefined
+  /** The reader: a task names its write-up only to someone who may read it. */
+  reader?: string | undefined
   /** `Made by`: the member who made the task. */
   madeBy?: string | undefined
+  /** `From a write-up`: the tasks made from an action item; ORed with `madeBy`. */
+  fromWriteUp?: boolean | undefined
   /** The search over the tasks' words. */
   q?: string | undefined
   /** Open's order; Done is always newest closed first. */
@@ -110,6 +118,7 @@ export const tasksFiltersOfQuery = (params: TasksQuery): TasksFilters => ({
   assignedTo: params.assignedTo ?? null,
   due: params.due ?? [],
   madeBy: params.madeBy ?? null,
+  fromWriteUp: params.fromWriteUp === true,
 })
 
 /** Open's order under a sort; ties fall to the task made first. */
@@ -168,6 +177,59 @@ const linkedEntitiesProgram = Effect.fn('linkedEntitiesProgram')(function* (
 
 /** A record's Tasks section builds its rows' records the same way. */
 export { linkedEntitiesProgram }
+
+/** The note's entity, aliased `e` because `canReadNoteSql` reads `e`. */
+const noteEntity = alias(entity, 'e')
+
+/**
+ * The write-ups among `noteIds` the reader may read, by id. A note made
+ * private since, or deleted, is absent: nothing names it or opens it.
+ */
+export const readableWriteUpsProgram = Effect.fn('readableWriteUpsProgram')(
+  function* (
+    noteIds: ReadonlyArray<string>,
+    readerId: string,
+  ): Effect.fn.Return<Map<string, TaskWriteUp>, TaskQueryFailed> {
+    const ids = [...new Set(noteIds)]
+    if (ids.length === 0) return new Map<string, TaskWriteUp>()
+    const rows = yield* query(() =>
+      db
+        .select({ id: note.entityId, title: note.title })
+        .from(note)
+        .innerJoin(noteEntity, eq(noteEntity.id, note.entityId))
+        .where(and(inArray(note.entityId, ids), canReadNoteSql(readerId))),
+    )
+    return new Map(
+      rows.map((r) => [r.id, { id: r.id, title: r.title || 'Untitled' }]),
+    )
+  },
+)
+
+/**
+ * Each task's write-up as `readerId` may see it, by task id: null for a
+ * task made any other way and for one the reader may not read. Without a
+ * reader, none is named.
+ */
+export const taskWriteUpsProgram = Effect.fn('taskWriteUpsProgram')(function* (
+  rows: ReadonlyArray<{ id: string; sourceNoteId: string | null }>,
+  readerId: string | undefined,
+): Effect.fn.Return<Map<string, TaskWriteUp | null>, TaskQueryFailed> {
+  const notes =
+    readerId === undefined
+      ? new Map<string, TaskWriteUp>()
+      : yield* readableWriteUpsProgram(
+          rows.flatMap((r) =>
+            r.sourceNoteId === null ? [] : [r.sourceNoteId],
+          ),
+          readerId,
+        )
+  return new Map(
+    rows.map((r) => [
+      r.id,
+      r.sourceNoteId === null ? null : (notes.get(r.sourceNoteId) ?? null),
+    ]),
+  )
+})
 
 /** Every read here selects the same row, with the assignee's name. */
 const selectTasks = () =>
@@ -346,7 +408,10 @@ export const listTasksProgram = Effect.fn('listTasksProgram')(function* (
             .limit(1),
         )).at(0) ?? null)
 
-  const links = yield* linkedEntitiesProgram(all.map((t) => t.id))
+  const [links, writeUps] = yield* Effect.all([
+    linkedEntitiesProgram(all.map((t) => t.id)),
+    taskWriteUpsProgram(all, params.reader),
+  ])
   return {
     /** The tab read: the focused task's when one was asked for. */
     tab,
@@ -361,6 +426,7 @@ export const listTasksProgram = Effect.fn('listTasksProgram')(function* (
       doneAt: t.doneAt?.toISOString() ?? null,
       createdAt: t.createdAt.toISOString(),
       entities: links.get(t.id) ?? [],
+      writeUp: writeUps.get(t.id) ?? null,
     })),
     nextCursor,
     /** What the `Open n` tab prints: the filters, not the search. */

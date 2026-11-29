@@ -17,6 +17,7 @@ export type {
   MeetingCarriedNote,
   MeetingDetail,
   MeetingSuggestion,
+  MeetingWriteUpTask,
   UnwrittenMeeting,
 } from '../interactions/meeting-read'
 export type { RecorderLink } from '../interactions/recorder-links'

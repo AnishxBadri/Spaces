@@ -149,8 +149,12 @@ export const tasksSearch = searchValidator(
     assigned: caught(Schema.String.check(Schema.isMaxLength(100))),
     due: caught(Schema.String.check(Schema.isMaxLength(100))),
     by: caught(Schema.String.check(Schema.isMaxLength(100))),
+    writeup: caught(Schema.Boolean),
     group: caught(Schema.Literals(TASK_GROUPS)),
     sort: caught(Schema.Literals(TASK_SORTS)),
+    // A task's write-up, opened in the note window over the list.
+    modal: caught(Schema.Literal('note')),
+    id: caught(uuidString),
   }),
 )
 

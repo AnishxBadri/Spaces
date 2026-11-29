@@ -35,6 +35,11 @@ export const task = pgTable(
     createdBy: text('created_by')
       .notNull()
       .references(() => user.id),
+    // The write-up an action item came from, while the note lives. A note's
+    // hard delete nulls it: the task outlives the prose it was read from.
+    sourceNoteId: uuid('source_note_id').references(() => entity.id, {
+      onDelete: 'set null',
+    }),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),

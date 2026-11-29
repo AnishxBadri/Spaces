@@ -121,11 +121,14 @@ function Records({ task, omit }: { task: RowTask; omit?: string | undefined }) {
 function Words({
   task,
   struck,
+  quiet = false,
   onOpen,
   className,
 }: {
   task: RowTask
   struck: boolean
+  /** In graphite, not struck: a finished task kept where it was made. */
+  quiet?: boolean | undefined
   onOpen: () => void
   className: string
 }) {
@@ -136,7 +139,11 @@ function Words({
       className={cn(
         'focus-ring min-w-0 truncate text-left hover:underline',
         className,
-        struck ? 'text-graphite line-through' : 'text-foreground',
+        struck
+          ? 'text-graphite line-through'
+          : quiet
+            ? 'text-graphite'
+            : 'text-foreground',
       )}
     >
       {task.content}
@@ -222,6 +229,8 @@ export function SmallTaskRow(
     records?: boolean | 'fit' | undefined
     /** Set where the row sits in a ledger of other kinds: Today's Needs you. */
     frame?: RowFrame | undefined
+    /** A done task's words in graphite: a write-up's list keeps it there. */
+    quietWhenDone?: boolean | undefined
   },
 ) {
   const { task, done = false, phase, menu, who, omit, end, wash, frame } = props
@@ -255,6 +264,7 @@ export function SmallTaskRow(
       <Words
         task={task}
         struck={!done && phase !== undefined}
+        quiet={done && props.quietWhenDone === true}
         onOpen={props.onOpen}
         className="flex-1 text-body"
       />

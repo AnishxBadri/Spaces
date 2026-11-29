@@ -12,6 +12,8 @@ export type DeletableTask = {
     readonly name: string
     readonly kind: string
   }>
+  /** The write-up it was made from, when the reader may read it. */
+  readonly writeUp?: { readonly title: string } | null | undefined
 }
 
 const KIND_WORDS: Readonly<Partial<Record<string, string>>> = {
@@ -22,14 +24,22 @@ const KIND_WORDS: Readonly<Partial<Record<string, string>>> = {
   custom: 'Record',
 }
 
-/** What the delete leaves: each record it is about, with its kind (`Ohm Grid · Company`). */
+/**
+ * What the delete leaves: each record it is about, with its kind
+ * (`Ohm Grid · Company`), then the write-up it was made from
+ * (`Ohm Grid — first call · Write-up stays`).
+ */
 export function deleteTaskRows(
   task: DeletableTask,
 ): Array<{ name: string; meta: string }> {
-  return task.entities.map((e) => ({
+  const records = task.entities.map((e) => ({
     name: e.name,
     meta: KIND_WORDS[e.kind] ?? 'Record',
   }))
+  const writeUp = task.writeUp ?? null
+  return writeUp === null
+    ? records
+    : [...records, { name: writeUp.title, meta: 'Write-up stays' }]
 }
 
 /** The longest run of a task's words a toast prints before it cuts. */

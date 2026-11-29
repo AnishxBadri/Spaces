@@ -20,6 +20,9 @@ export const aboutRecordSql = (id: string): SQL =>
 /** The tasks linked to no record at all. */
 export const noRecordSql = sql`not exists (select 1 from ${taskEntity} where ${taskEntity.taskId} = ${task.id})`
 
+/** The tasks made from a write-up's action item, while the write-up lives. */
+export const fromWriteUpSql = sql`(${task.sourceNoteId} is not null)`
+
 /**
  * One `Due` chip against the reader's day. `This week` is the days after
  * today through Sunday, as the `This week` band holds them.
@@ -67,15 +70,17 @@ export function taskFilterConditions(
   ]
   const due =
     scope.tab === 'open' ? f.due.map((d) => dueSql(d, scope.today)) : []
+  const made = [
+    ...(f.madeBy === null ? [] : [eq(task.createdBy, f.madeBy)]),
+    ...(f.fromWriteUp ? [fromWriteUpSql] : []),
+  ]
   return [
     except === 'about' || about.length === 0 ? undefined : or(...about),
     except === 'assignedTo' || f.assignedTo === null
       ? undefined
       : eq(task.assigneeId, f.assignedTo),
     except === 'due' || due.length === 0 ? undefined : or(...due),
-    except === 'madeBy' || f.madeBy === null
-      ? undefined
-      : eq(task.createdBy, f.madeBy),
+    except === 'madeBy' || made.length === 0 ? undefined : or(...made),
   ]
 }
 

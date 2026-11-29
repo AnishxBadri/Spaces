@@ -1,11 +1,18 @@
 import { createFileRoute, useRouteContext } from '@tanstack/react-router'
-import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { useClock } from '#/components/clock'
 import { EmptyState } from '#/components/empty-state'
 import { FilterChips } from '#/components/list/filter-chips'
 import { NewButton } from '#/components/new-button'
+import { NoteModal } from '#/components/notes/note-window'
+import { useOpenNoteWindow } from '#/components/notes/note-window-nav'
+import { ActionItemsBand } from '#/components/tasks/action-items-band'
 import { ListPage, PageBody, PageHeader } from '#/components/page-header'
 import { useFinishTask } from '#/components/tasks/finish-task'
 import { useMoveTask } from '#/components/tasks/move-task'
@@ -29,7 +36,8 @@ import { useBornRows } from '#/lib/born-rows'
 import { keepWhose, useStoredWhose } from '#/lib/list/whose'
 import type { Whose } from '#/lib/list/whose'
 import { tasksSearch } from '#/lib/route-search'
-import { listTasks } from '#/lib/server-fns'
+import { listActionItems, listTasks } from '#/lib/server-fns'
+import { useHeldView } from '#/lib/held-decisions'
 import {
   tasksAddressOf,
   tasksArrangeOf,
@@ -62,8 +70,12 @@ import { cn } from '#/lib/utils'
  * - `?task=` is the row a link lands on, focused. The read puts it on its
  *   tab, and widens to `Everyone` for the visit when `Mine` would hide it.
  *   The first interaction spends it.
- * - A workspace with no task at all is the first run: the drawing and
- *   `New task`, no tabs.
+ * - Open leads with the `Action items` band: write-ups' pending proposals
+ *   for the same `Mine · Everyone`, decided in place. They are not tasks,
+ *   so the rows, the ruler and `Open n` never count them.
+ * - A task's write-up opens in the note window over the list (`modal=note`).
+ * - A workspace with no task and no action item is the first run: the
+ *   drawing and `New task`, no tabs.
  */
 export const Route = createFileRoute('/_app/tasks')({
   validateSearch: tasksSearch,
@@ -91,6 +103,7 @@ function TasksPage() {
     assigned,
     due,
     by,
+    writeup,
   } = search
   const tab: TasksTab = search.tab ?? 'open'
   const filters = useMemo(
@@ -103,10 +116,11 @@ function TasksPage() {
           assigned,
           due,
           by,
+          writeup,
         }),
         tab,
       ),
-    [aboutId, recordId, norecord, assigned, due, by, tab],
+    [aboutId, recordId, norecord, assigned, due, by, writeup, tab],
   )
   const q = search.q ?? ''
   const { group, sort } = tasksArrangeOf(search)
@@ -119,6 +133,15 @@ function TasksPage() {
         (filters.about !== null ? 'everyone' : (stored ?? 'mine')))
   const focus = search.task ?? null
   const read = { tab, whose, q, filters, today }
+
+  const held = useHeldView()
+  const actionItems = useQuery({
+    queryKey: [TASKS_QUERY, 'action-items', whose],
+    enabled: ready,
+    queryFn: () => listActionItems({ data: { whose } }),
+  })
+  const pending = (actionItems.data ?? []).filter((i) => !held.ids.has(i.id))
+  const openNote = useOpenNoteWindow()
 
   const query = useInfiniteQuery({
     queryKey: [TASKS_QUERY, read, sort, focus],
@@ -337,7 +360,12 @@ function TasksPage() {
       : null
 
   // The first run: nothing anywhere, not merely nothing here.
-  const firstRun = first !== undefined && !first.any && scope === null
+  const firstRun =
+    first !== undefined &&
+    !first.any &&
+    scope === null &&
+    actionItems.data !== undefined &&
+    actionItems.data.length === 0
   return (
     <ListPage>
       <PageHeader
@@ -419,6 +447,14 @@ function TasksPage() {
               today={today}
               actions={actions}
               onShowDone={() => switchTab('done')}
+              top={
+                <ActionItemsBand
+                  items={pending}
+                  today={today}
+                  onWriteUp={openNote}
+                  onDecided={() => void reread()}
+                />
+              }
               fixed={
                 <TaskRuler
                   rows={rows}
@@ -438,6 +474,7 @@ function TasksPage() {
         </FolderBody>
       </PageBody>
       {windows}
+      <NoteModal />
     </ListPage>
   )
 }
