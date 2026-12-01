@@ -1,7 +1,4 @@
-import { Link } from '@tanstack/react-router'
-import type { ReactNode } from 'react'
 import { dayKey, formatDay, formatTime } from '@spaces/core/format'
-import { FilingKindIcon } from '#/components/filing-name'
 import type { FiledUnderRow } from '#/components/files/filed-under-block'
 import { DateLeaf } from '#/components/meetings/date-leaf'
 import { ProviderMark } from '#/components/provider-mark'
@@ -12,10 +9,9 @@ import {
 } from '#/components/tasks/action-item-decide'
 import { Button } from '#/components/ui/button'
 import { useHeldView } from '#/lib/held-decisions'
-import { recordPath } from '#/lib/record-path'
-import { cn } from '#/lib/utils'
 import type { NoteWriteUp, PendingActionItem } from '#/lib/server-fns'
 import { SheetLine } from './note-sheet'
+import { SheetFilings, SheetHeadRow, SheetHeadRows } from './sheet-head-rows'
 
 /**
  * A meeting's write-up on its sheet: the meeting's date leaf in the head's
@@ -55,19 +51,46 @@ export function WriteUpLead({ brand }: { brand: Brand | null }) {
   )
 }
 
-/** A head row's label in the margin, level with the row's middle. */
-function MarginLabel({ children }: { children: ReactNode }) {
+/**
+ * The `Meeting` head row: its time, its people and, where the meeting can
+ * be opened from here, `Open meeting ›`.
+ */
+export function WriteUpMeetingRow({
+  writeUp,
+  onOpenMeeting,
+}: {
+  writeUp: NoteWriteUp
+  /** Opens the meeting the note writes up. */
+  onOpenMeeting?: ((id: string) => void) | undefined
+}) {
+  const { meeting } = writeUp
+  const start = formatTime(meeting.startsAt)
+  const time =
+    meeting.endsAt === meeting.startsAt
+      ? start
+      : `${start}–${formatTime(meeting.endsAt)}`
   return (
-    <span className="flex h-9 items-center justify-end pr-1.5 text-right text-micro text-graphite">
-      {children}
-    </span>
+    <SheetHeadRow name="meeting" label="Meeting">
+      <span className="shrink-0 mono text-micro text-foreground">{time}</span>
+      <span className="min-w-0 flex-1 truncate text-ui text-foreground">
+        {meeting.people.join(', ')}
+      </span>
+      {onOpenMeeting === undefined ? null : (
+        <button
+          type="button"
+          onClick={() => onOpenMeeting(meeting.id)}
+          className="focus-ring shrink-0 text-label text-graphite hover:text-foreground"
+        >
+          Open meeting ›
+        </button>
+      )}
+    </SheetHeadRow>
   )
 }
 
 /**
- * The rows under a write-up's title: `Meeting` (its time, its people and
- * `Open meeting ›`), then `Filed under` as chips. The sheet's closing rule
- * follows straight on.
+ * The rows under a write-up's title on its page: `Meeting`, then `Filed
+ * under` as chips.
  */
 export function WriteUpHeadRows({
   writeUp,
@@ -79,80 +102,11 @@ export function WriteUpHeadRows({
   /** Opens the meeting the note writes up. */
   onOpenMeeting: (id: string) => void
 }) {
-  const { meeting } = writeUp
-  const start = formatTime(meeting.startsAt)
-  const time =
-    meeting.endsAt === meeting.startsAt
-      ? start
-      : `${start}–${formatTime(meeting.endsAt)}`
   return (
-    <>
-      <div aria-hidden className="h-4.5" />
-      <SheetLine margin={<MarginLabel>Meeting</MarginLabel>}>
-        <div
-          data-write-up-meeting={meeting.id}
-          className="flex h-9 min-w-0 items-center gap-2 border-t border-rule"
-        >
-          <span className="shrink-0 mono text-micro text-foreground">
-            {time}
-          </span>
-          <span className="min-w-0 flex-1 truncate text-ui text-foreground">
-            {meeting.people.join(', ')}
-          </span>
-          <button
-            type="button"
-            onClick={() => onOpenMeeting(meeting.id)}
-            className="focus-ring shrink-0 text-label text-graphite hover:text-foreground"
-          >
-            Open meeting ›
-          </button>
-        </div>
-      </SheetLine>
-      <SheetLine margin={<MarginLabel>Filed under</MarginLabel>}>
-        <div
-          data-write-up-filed
-          className="flex min-h-9 flex-wrap items-center gap-1.5 border-t border-rule py-1.5"
-        >
-          {filings.length === 0 ? (
-            <span className="text-label text-graphite">Unfiled</span>
-          ) : (
-            filings.map((f) => (
-              <FilingChip key={`${f.target.kind}-${f.target.entityId}`} f={f} />
-            ))
-          )}
-        </div>
-      </SheetLine>
-    </>
-  )
-}
-
-/** One filing as a chip: its kind icon and its name, a link to its page. */
-function FilingChip({ f }: { f: FiledUnderRow }) {
-  const href = recordPath({
-    kind: f.kind,
-    id: f.target.entityId,
-    objectSlug: f.object?.slug ?? null,
-  })
-  const chip =
-    'flex h-5.5 max-w-full min-w-0 items-center gap-1 border border-rule bg-bone px-1.5 text-label text-foreground'
-  const inner = (
-    <>
-      <FilingKindIcon option={f} className="shrink-0 text-graphite" />
-      <span className="truncate">{f.name}</span>
-    </>
-  )
-  return href === null ? (
-    <span data-filing-chip={f.target.entityId} className={chip}>
-      {inner}
-    </span>
-  ) : (
-    <Link
-      to={href}
-      data-filing-chip={f.target.entityId}
-      className={cn('focus-ring hover:border-hairline', chip)}
-    >
-      {inner}
-    </Link>
+    <SheetHeadRows>
+      <WriteUpMeetingRow writeUp={writeUp} onOpenMeeting={onOpenMeeting} />
+      <SheetFilings filings={filings} />
+    </SheetHeadRows>
   )
 }
 

@@ -235,10 +235,15 @@ function LinkList({
 }
 
 /**
- * Who may read the note: one row, `Workspace` or `Only you`. The author
- * holds the switch beside the word; any other reader sees the word alone.
+ * Who may read the note, `Workspace` or `Only you`: the author holds the
+ * switch beside the word, any other reader sees the word alone. The rail's
+ * `Visible to` row and the window's both draw it.
  */
-function Visibility({ note }: { note: NoteData }) {
+export function VisibilitySwitch({
+  note,
+}: {
+  note: Pick<NoteData, 'id' | 'isPrivate' | 'isMine'>
+}) {
   const router = useRouter()
   const [isPrivate, setIsPrivate] = useState(note.isPrivate)
   const [pending, setPending] = useState(false)
@@ -251,7 +256,7 @@ function Visibility({ note }: { note: NoteData }) {
         data: { id: note.id, visibility: shared ? 'shared' : 'private' },
       })
       setIsPrivate(!shared)
-      // The letterhead's byline reads the loader's copy.
+      // What lists the note behind reads the loader's copy.
       await router.invalidate()
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not change that')
@@ -260,6 +265,23 @@ function Visibility({ note }: { note: NoteData }) {
     }
   }
 
+  return note.isMine ? (
+    <Switch
+      checked={!isPrivate}
+      disabled={pending}
+      title="Private notes are read by you alone"
+      onCheckedChange={(shared) => void toggle(shared)}
+      className="text-ui text-foreground"
+    >
+      {words}
+    </Switch>
+  ) : (
+    <span className="text-ui text-foreground">{words}</span>
+  )
+}
+
+/** The rail's last row: `Visible to` and the switch. */
+function Visibility({ note }: { note: NoteData }) {
   return (
     <section
       data-rail-section="visibility"
@@ -267,19 +289,7 @@ function Visibility({ note }: { note: NoteData }) {
     >
       <h3 className="text-label text-graphite">Visible to</h3>
       <div data-rail-value className="flex min-w-0 items-center">
-        {note.isMine ? (
-          <Switch
-            checked={!isPrivate}
-            disabled={pending}
-            title="Private notes are read by you alone"
-            onCheckedChange={(shared) => void toggle(shared)}
-            className="text-ui text-foreground"
-          >
-            {words}
-          </Switch>
-        ) : (
-          <span className="text-ui text-foreground">{words}</span>
-        )}
+        <VisibilitySwitch note={note} />
       </div>
     </section>
   )

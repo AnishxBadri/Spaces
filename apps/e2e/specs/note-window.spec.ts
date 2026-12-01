@@ -7,7 +7,7 @@ import { expect, test } from '../harness/fixtures.ts'
  * A note opened from a record's Notes tab opens in a window over the
  * record, against `main`: a new note is born there with the caret in its
  * title, typing saves it, Esc and Back close the window, the path never
- * changes, and `Open as page ↗` lands on the same note with nothing lost.
+ * changes, and `Open as a page` lands on the same note with nothing lost.
  * The company is written straight into the instance's own database, since
  * this suite imports nothing internal.
  */
@@ -87,7 +87,7 @@ test('a note opens, saves and closes over its record', async ({
   await slash.getByText('Heading 1', { exact: true }).click()
   await expect(win).toBeVisible()
   await adminPage.keyboard.type('Window heading')
-  await expect(win.locator('[data-note-window-body] h1')).toHaveText(
+  await expect(win.locator('[data-note-window-body] .bn-editor h1')).toHaveText(
     'Window heading',
   )
   await adminPage.keyboard.press('Shift+Home')
@@ -103,7 +103,7 @@ test('a note opens, saves and closes over its record', async ({
   // Open as page lands on the same note.
   await row.locator('a').click()
   await expect(win).toBeVisible()
-  await win.getByRole('button', { name: 'Open as page ↗' }).click()
+  await win.getByRole('button', { name: 'Open as a page' }).click()
   await expect(adminPage).toHaveURL(/\/notes\/[0-9a-f-]{36}$/)
   await expect(adminPage.getByLabel('Note title')).toHaveValue('Window note')
   await expect(adminPage.locator('.bn-editor h1')).toHaveText('Window heading')

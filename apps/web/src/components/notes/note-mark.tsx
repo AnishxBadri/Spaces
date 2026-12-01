@@ -15,8 +15,7 @@ export function noteBrand(via: NoteVia | null): Brand | null {
  * The one mark a note leads on, in its row and in its window alike: the
  * recorder's own logo for a note a recorder filed, else the kind icon.
  * - In a row it is 16px and the kind icon carries the kind as its name;
- *   leading a window's head (`head`) it is 20px and the control around it
- *   names it.
+ *   leading a window's head (`head`) it is 20px and what holds it names it.
  * - `className` is a colour, never a size.
  */
 export function NoteMark({

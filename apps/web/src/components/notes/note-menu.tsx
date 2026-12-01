@@ -23,9 +23,9 @@ const KINDS: ReadonlyArray<{ id: NoteKind; label: string }> = [
 
 /**
  * The two checked kind rows, `Note` and `Memo`: the `KIND` group of the
- * note's `···`, and the whole menu of a note window's leading mark.
+ * note's `···`, and the whole menu of a memo's `MEMO ⌄` stamp.
  */
-export function noteKindEntries({
+function noteKindEntries({
   kind,
   busy,
   onKind,

@@ -1,22 +1,18 @@
 import { act } from 'react'
+import type { ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { ClockProvider } from '#/components/clock'
 import type { NoteData } from './note-head'
-import {
-  NoteWindow,
-  noteWindowLine,
-  noteWindowPeople,
-  windowSaveState,
-} from './note-window'
-import type { NoteWindowData } from './note-window'
+import { NoteWindow, windowSaveState } from './note-window'
 
 /**
- * A note's window over a record: the head (mark, title, people and day),
- * the foot's words, the editor's floating menus mounted inside the sheet,
- * a stale link's one line, the rule that Done, Esc, Open as page and a
+ * A note's window over a record: the head (the mark, then Ask, `···`,
+ * `Open as a page` and the close), the sheet's rows in place of a rail, the
+ * foot's save word, the editor's floating menus mounted inside the window,
+ * a stale link's one line, the rule that the close, Esc, Open as a page and a
  * confirmed leave land the last edit before the window lets go, and what it
  * shares with the note page: a file chip's viewer and a dropped file. Radix
  * runs in happy-dom; the editor is a stub that hands back its props.
@@ -50,10 +46,11 @@ await vi.hoisted(async () => {
 })
 
 const fns = vi.hoisted(() => ({
-  getNoteWindow: vi.fn(
-    (_: { data: { id: string } }): Promise<NoteWindowData | null> =>
-      Promise.resolve(null),
+  getNote: vi.fn((_: { data: { id: string } }): Promise<NoteData | null> =>
+    Promise.resolve(null),
   ),
+  getNoteWriteUp: vi.fn(() => Promise.resolve(null)),
+  listSpaces: vi.fn(() => Promise.resolve([])),
   listTermsForNote: vi.fn(() => Promise.resolve([])),
   saveNote: vi.fn((_: unknown) => Promise.resolve()),
   setNoteKind: vi.fn(() => Promise.resolve()),
@@ -104,6 +101,8 @@ vi.mock('@tanstack/react-router', () => ({
   useRouter: () => ({ invalidate: () => Promise.resolve() }),
   useNavigate: () => () => Promise.resolve(),
   useSearch: () => ({}),
+  // A filing chip links to its record or space.
+  Link: (props: { children?: ReactNode }) => <a>{props.children}</a>,
   useBlocker: (opts: { shouldBlockFn: typeof blocker.shouldBlockFn }) => {
     blocker.shouldBlockFn = opts.shouldBlockFn
   },
@@ -148,10 +147,7 @@ function note(over: Partial<NoteData> = {}): NoteData {
   }
 }
 
-const data = (
-  over: Partial<NoteData> = {},
-  attendees: Array<string> = [],
-): NoteWindowData => ({ note: note(over), attendees })
+const data = (over: Partial<NoteData> = {}): NoteData => note(over)
 
 let root: Root | null = null
 let host: HTMLElement | null = null
@@ -167,7 +163,7 @@ afterEach(async () => {
   blocker.shouldBlockFn = null
   // An unmount with an edit pending still saves it; let that land first.
   await new Promise((resolve) => setTimeout(resolve, 10))
-  fns.getNoteWindow.mockReset()
+  fns.getNote.mockReset()
   fns.saveNote.mockReset()
   fns.saveNote.mockImplementation(() => Promise.resolve())
   upload.uploadDocument.mockClear()
@@ -176,8 +172,8 @@ afterEach(async () => {
 
 const flush = () => act(() => new Promise((r) => setTimeout(r, 0)))
 
-async function open(found: NoteWindowData | null) {
-  fns.getNoteWindow.mockImplementation(() => Promise.resolve(found))
+async function open(found: NoteData | null) {
+  fns.getNote.mockImplementation(() => Promise.resolve(found))
   const onClose = vi.fn()
   const onOpenPage = vi.fn()
   host = document.createElement('div')
@@ -200,13 +196,13 @@ const sheet = () => document.querySelector('[data-note-window]')
 const part = (name: string) =>
   document.querySelector(`[data-note-window-${name}]`)
 
-const button = (label: RegExp): HTMLButtonElement => {
-  const found = [...document.querySelectorAll('button')].find((b) =>
-    label.test(b.textContent.trim()),
-  )
-  if (found === undefined) throw new Error(`no button ${label.source}`)
+const control = (selector: string): Element => {
+  const found = document.querySelector(selector)
+  if (found === null) throw new Error(`no ${selector}`)
   return found
 }
+const closeButton = () => control('[data-window-close]')
+const openAsPage = () => control('[data-open-as-page]')
 
 const click = async (el: Element) => {
   act(() => {
@@ -222,22 +218,8 @@ const type = () =>
   })
 
 describe('the head', () => {
-  it('names a meeting note’s attendees, else the author, and never the viewer', () => {
-    expect(noteWindowPeople(data({}, ['Priya Raman', 'Dev Shah']))).toEqual([
-      'Priya Raman',
-      'Dev Shah',
-    ])
-    expect(noteWindowPeople(data())).toEqual(['Sam Lee'])
-    expect(noteWindowPeople(data({ isMine: true }))).toEqual([])
-    const today = NOW.slice(0, 10)
-    expect(noteWindowLine(data({}, ['Priya Raman', 'Dev Shah']), today)).toBe(
-      'Priya Raman, Dev Shah · 11 Oct',
-    )
-    expect(noteWindowLine(data({ isMine: true }), today)).toBe('11 Oct')
-  })
-
-  it('leads on the kind icon, then the title as a field, then the people and the day', async () => {
-    await open(data({}, ['Priya Raman', 'Dev Shah']))
+  it('leads on the kind icon, then Ask, ···, Open as a page, a divider and the close', async () => {
+    await open(data())
     const head = part('head')
     expect(
       head?.querySelector('[data-note-window-mark] [data-note-kind="note"]'),
@@ -245,10 +227,22 @@ describe('the head', () => {
     expect(
       head?.querySelector('[data-note-kind]')?.getAttribute('class'),
     ).toContain('size-5')
-    const title = head?.querySelector('input')
-    expect(title?.value).toBe('Founder call')
-    expect(title?.getAttribute('placeholder')).toBe('Untitled')
-    expect(part('people')?.textContent).toBe('Priya Raman, Dev Shah · 11 Oct')
+    // The title is the sheet's; the head holds no field.
+    expect(head?.querySelector('input')).toBeNull()
+    const order = [
+      ...(head?.querySelectorAll(
+        '[data-ask-button], button[aria-haspopup="menu"], [data-open-as-page], [data-window-close]',
+      ) ?? []),
+    ].map((b) =>
+      b.hasAttribute('data-ask-button')
+        ? 'ask'
+        : b.hasAttribute('data-open-as-page')
+          ? 'page'
+          : b.hasAttribute('data-window-close')
+            ? 'close'
+            : 'more',
+    )
+    expect(order).toEqual(['ask', 'more', 'page', 'close'])
     // The kind is the mark, never a word in the head.
     expect(head?.textContent).not.toMatch(/\b(Note|Memo)\b/)
   })
@@ -266,26 +260,57 @@ describe('the head', () => {
 
   it('puts the caret in the title of a note with none', async () => {
     await open(data({ title: '' }))
-    expect(document.activeElement).toBe(part('head')?.querySelector('input'))
+    const title = part('body')?.querySelector('[data-letterhead] input')
+    expect(title?.getAttribute('placeholder')).toBe('Untitled')
+    expect(document.activeElement).toBe(title)
+  })
+})
+
+describe('the sheet', () => {
+  it('holds Filed under, Written and Visible to under the title, with no rail and no shadow', async () => {
+    await open(data({ isMine: true }))
+    const body = part('body')
+    expect(body?.querySelector('[data-letterhead] input')).toHaveProperty(
+      'value',
+      'Founder call',
+    )
+    expect(
+      [...(body?.querySelectorAll('[data-sheet-row]') ?? [])].map((r) =>
+        r.getAttribute('data-sheet-row'),
+      ),
+    ).toEqual(['filed-under', 'written', 'visible-to'])
+    expect(
+      body?.querySelector('[data-sheet-row="filed-under"] [data-file-under]'),
+    ).not.toBeNull()
+    // `Written` is the byline, so the letterhead carries none.
+    expect(
+      body?.querySelector('[data-letterhead] [data-note-byline]'),
+    ).toBeNull()
+    expect(
+      body?.querySelector('[data-sheet-row="written"] [data-note-byline]')
+        ?.textContent,
+    ).toContain('Sam Lee')
+    expect(
+      body?.querySelector('[data-sheet-row="visible-to"] [role="switch"]'),
+    ).not.toBeNull()
+    expect(sheet()?.querySelector('[data-note-rail]')).toBeNull()
+    expect(sheet()?.querySelector('[data-sheet-shadow]')).toBeNull()
+    expect(
+      body
+        ?.querySelector('[data-sheet-close]')
+        ?.getAttribute('data-sheet-close'),
+    ).toBe('single')
   })
 })
 
 describe('the foot', () => {
-  it('reads Saved from the start, then Open as page ↗ and Done; no Cancel', async () => {
-    await open(data())
+  it('is the save word alone, Saved from the start', async () => {
+    await open(data({ isPrivate: true, isMine: true }))
     const foot = part('foot')
-    expect(foot?.textContent).toBe('SavedOpen as page ↗Done')
-    expect(foot?.textContent).not.toContain('Only you')
-    expect(foot?.textContent).not.toContain('Cancel')
+    expect(foot?.textContent).toBe('Saved')
+    expect(foot?.querySelector('button')).toBeNull()
     expect(windowSaveState('idle')).toBe('saved')
     expect(windowSaveState('failed')).toBe('failed')
-  })
-
-  it('says Only you beside it only while the note is private', async () => {
-    await open(data({ isPrivate: true, isMine: true }))
-    expect(part('foot')?.querySelector('[data-only-you]')?.textContent).toBe(
-      'Only you',
-    )
   })
 })
 
@@ -305,10 +330,10 @@ describe('the body', () => {
 })
 
 describe('closing', () => {
-  it('lands the last edit before Done closes', async () => {
+  it('lands the last edit before the close closes', async () => {
     const { onClose } = await open(data())
     type()
-    await click(button(/^Done$/))
+    await click(closeButton())
     expect(fns.saveNote).toHaveBeenCalledOnce()
     expect(onClose).toHaveBeenCalledOnce()
     expect(fns.saveNote.mock.invocationCallOrder[0]).toBeLessThan(
@@ -333,7 +358,7 @@ describe('closing', () => {
     fns.saveNote.mockImplementation(() => Promise.reject(new Error('down')))
     const { onClose } = await open(data())
     type()
-    await click(button(/^Done$/))
+    await click(closeButton())
     expect(onClose).not.toHaveBeenCalled()
     expect(sheet()).not.toBeNull()
     expect(document.querySelector('[role="alert"]')?.textContent).toBe(
@@ -344,7 +369,7 @@ describe('closing', () => {
   it('opens the page only once the edit has landed', async () => {
     const { onOpenPage } = await open(data())
     type()
-    await click(button(/^Open as page ↗$/))
+    await click(openAsPage())
     expect(fns.saveNote).toHaveBeenCalledOnce()
     expect(onOpenPage).toHaveBeenCalledOnce()
   })
@@ -367,7 +392,7 @@ describe('closing', () => {
 
   it('closes at once with nothing to save', async () => {
     const { onClose } = await open(data())
-    await click(button(/^Done$/))
+    await click(closeButton())
     expect(fns.saveNote).not.toHaveBeenCalled()
     expect(onClose).toHaveBeenCalledOnce()
   })
@@ -456,13 +481,13 @@ describe('files', () => {
 })
 
 describe('a stale link', () => {
-  it('says so in one line, with Done', async () => {
+  it('says so in one line, with the close', async () => {
     const { onClose } = await open(null)
     expect(
       document.querySelector('[data-note-window-state="gone"]')?.textContent,
     ).toBe('It was deleted, or the link is wrong.')
-    expect(part('foot')?.textContent).toBe('Done')
-    await click(button(/^Done$/))
+    expect(part('foot')).toBeNull()
+    await click(closeButton())
     expect(onClose).toHaveBeenCalledOnce()
   })
 })

@@ -24,25 +24,55 @@ import { cn } from '#/lib/utils'
  *   `documentFileUnder`, a note's `noteFileUnder`.
  */
 
-/** The rail's last row, dashed: `+ File under…`, which opens the popover. */
-export function FileUnderButton({ source }: { source: FileUnderSource }) {
+/**
+ * The dashed control that opens the popover: the rail's last row, `+ File
+ * under…`, or, `compact`, the 22px `+` that ends a sheet's `Filed under`
+ * chips, its words its name.
+ */
+export function FileUnderButton({
+  source,
+  compact = false,
+  onChange,
+}: {
+  source: FileUnderSource
+  compact?: boolean
+  /** After each tick has written, as the panel's own. */
+  onChange?: ((filed: boolean) => void) | undefined
+}) {
   const [open, setOpen] = useState(false)
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button
-          type="button"
-          data-file-under
-          className="focus-ring flex h-8 shrink-0 items-center border border-dashed border-hairline text-left text-ui transition-colors duration-100 ease-out-quart hover:bg-paper"
-        >
-          <span className="flex w-9 shrink-0 items-center justify-center self-stretch">
+        {compact ? (
+          <button
+            type="button"
+            data-file-under
+            aria-label="File under…"
+            title="File under…"
+            className="focus-ring flex size-5.5 shrink-0 items-center justify-center border border-dashed border-rule text-graphite transition-colors duration-100 ease-out-quart hover:border-hairline hover:text-foreground"
+          >
             <icon.new aria-hidden className="size-4" />
-          </span>
-          <span className="pl-2.5">File under…</span>
-        </button>
+          </button>
+        ) : (
+          <button
+            type="button"
+            data-file-under
+            className="focus-ring flex h-8 shrink-0 items-center border border-dashed border-hairline text-left text-ui transition-colors duration-100 ease-out-quart hover:bg-paper"
+          >
+            <span className="flex w-9 shrink-0 items-center justify-center self-stretch">
+              <icon.new aria-hidden className="size-4" />
+            </span>
+            <span className="pl-2.5">File under…</span>
+          </button>
+        )}
       </PopoverTrigger>
       <PopoverContent align="start" className="w-85 p-0">
-        {open ? <FileUnderPanel source={source} /> : null}
+        {open ? (
+          <FileUnderPanel
+            source={source}
+            {...(onChange === undefined ? {} : { onChange })}
+          />
+        ) : null}
       </PopoverContent>
     </Popover>
   )

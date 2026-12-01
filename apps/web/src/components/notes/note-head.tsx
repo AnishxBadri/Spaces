@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 import { formatDay, formatFullDay, formatTime } from '@spaces/core/format'
 import { useClock } from '#/components/clock'
 import { ChevronLeft } from '#/components/icons'
@@ -151,12 +151,16 @@ export function SaveWord({
 export function NoteTitleField({
   value,
   onChange,
+  ref,
 }: {
   value: string
   onChange: (next: string) => void
+  /** The field, for a caller that puts the caret in it. */
+  ref?: Ref<HTMLInputElement> | undefined
 }) {
   return (
     <input
+      ref={ref}
       value={value}
       placeholder="Untitled"
       aria-label="Note title"
