@@ -17,6 +17,7 @@ import type { FilesLedgerRow, FilesSource } from '#/lib/documents/files-ledger'
 import { factsLine, fileDay } from '#/lib/documents/files-ledger-view'
 import { fileType } from '#/lib/documents/files-tab'
 import { recordPath } from '#/lib/record-path'
+import { documentFileUnder } from '#/lib/documents/file-under-writes'
 import {
   fileDocument,
   reExtractDocument,
@@ -371,7 +372,9 @@ function FileUnderPopover({
         </button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-85 p-0">
-        {open ? <FileUnderPanel documentId={documentId} /> : null}
+        {open ? (
+          <FileUnderPanel source={documentFileUnder(documentId)} />
+        ) : null}
       </PopoverContent>
     </Popover>
   )

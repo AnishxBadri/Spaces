@@ -94,6 +94,13 @@ function propertyKey(table: PgTable, column: PgColumn): string {
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
 
+/**
+ * A caller's own writes inside the delete's transaction, run once nothing
+ * refuses and before any row goes, so they read the entity's edges as they
+ * stood and commit or roll back with the delete.
+ */
+export type DeleteAlongside = (tx: Tx) => Promise<void>
+
 /** Does any row still point at this entity through `ref`? */
 async function hasRows(tx: Tx, ref: EntityRef, id: string): Promise<boolean> {
   const rows = await tx
@@ -123,7 +130,10 @@ async function findRefusal(
   return null
 }
 
-async function runDelete(id: string): Promise<{ deleted: boolean }> {
+async function runDelete(
+  id: string,
+  alongside: DeleteAlongside | undefined,
+): Promise<{ deleted: boolean }> {
   return db.transaction(async (tx) => {
     const target = (
       await tx
@@ -138,6 +148,8 @@ async function runDelete(id: string): Promise<{ deleted: boolean }> {
     // Phase 1 — refusals first, so nothing is half-deleted when one fires.
     const refusal = await findRefusal(tx, id)
     if (refusal) throw new BlockedRollback(refusal.key, refusal.reason)
+
+    if (alongside) await alongside(tx)
 
     // Phase 2 — the registry, one pass, no table named here.
     for (const ref of ENTITY_REFS) {
@@ -169,13 +181,15 @@ async function runDelete(id: string): Promise<{ deleted: boolean }> {
 
 /**
  * Delete one entity and everything the registry says dies with it.
- * `{ deleted: false }` means there was no such entity.
+ * `{ deleted: false }` means there was no such entity, and `alongside` did
+ * not run.
  */
 export const deleteEntityProgram = Effect.fn('deleteEntityProgram')(function* (
   id: string,
+  alongside?: DeleteAlongside,
 ): Effect.fn.Return<{ deleted: boolean }, Blocked | DeleteQueryFailed> {
   return yield* Effect.tryPromise({
-    try: () => runDelete(id),
+    try: () => runDelete(id, alongside),
     catch: (cause) =>
       cause instanceof BlockedRollback
         ? new Blocked({ key: cause.key, reason: cause.reason })

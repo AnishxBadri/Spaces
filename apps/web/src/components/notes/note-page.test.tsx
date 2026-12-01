@@ -71,7 +71,7 @@ const fns = vi.hoisted(() => ({
     Promise.resolve({
       title: 'Flent thesis',
       blockedReason: null,
-      unlinks: [],
+      leaves: [],
     }),
   ),
   deleteNote: vi.fn(() => Promise.resolve()),
@@ -661,7 +661,7 @@ describe('the ··· menu', () => {
     })
   })
 
-  it('deletes through the confirm, then leaves for the list', async () => {
+  it('deletes through the confirm, leaving for the list first', async () => {
     mountMenu()
     await open()
     click(item('Delete…'))
@@ -673,14 +673,15 @@ describe('the ··· menu', () => {
       ...document.querySelectorAll(
         '[role="alertdialog"] button, [role="dialog"] button',
       ),
-    ].find((b) => text(b) === 'Delete')
+    ].find((b) => text(b) === 'Delete note')
     click(confirmButton)
     await settle()
-    expect(fns.deleteNote).toHaveBeenCalledWith({ data: { id: 'n1' } })
     expect(nav.navigate).toHaveBeenCalledWith({
       to: '/notes',
       ignoreBlocker: true,
     })
+    expect(fns.deleteNote).toHaveBeenCalledWith({ data: { id: 'n1' } })
+    expect(toast).toHaveBeenCalledWith('Deleted Flent thesis')
   })
 
   async function deleteWindow() {
@@ -695,33 +696,24 @@ describe('the ··· menu', () => {
 
   it('says less in the delete window: linked to nothing', async () => {
     const win = await deleteWindow()
-    expect(text(win)).toContain('Delete “Flent thesis”?')
-    expect(text(win)).toContain('Can’t be undone.')
-    expect(text(win)).not.toContain('no longer show on')
-    expect(text(win)).not.toContain('go for good')
+    expect(text(win)).toContain('Delete this note?Flent thesis')
+    expect(text(win)).toContain("Can't be undone")
+    expect(text(win)).not.toContain('It leaves')
   })
 
-  it('says less in the delete window: filed or mentioned somewhere', async () => {
+  it('says what the note leaves: each record with its part', async () => {
     fns.previewNoteDeletion.mockResolvedValueOnce({
       title: 'Flent thesis',
       blockedReason: null,
-      unlinks: [
-        {
-          name: 'Flent',
-          meta: 'Company',
-          kind: 'company',
-          objectLabel: null,
-          objectIcon: null,
-          noteKind: null,
-        },
+      leaves: [
+        { name: 'Flent', kind: 'company', role: 'filed' },
+        { name: 'Karan Sodhi', kind: 'person', role: 'mentioned' },
       ],
     })
     const win = await deleteWindow()
-    // The body, then the list it introduces.
     expect(text(win)).toContain(
-      'Can’t be undone. It will no longer show on:FlentCompany',
+      'Flent thesisIt leaves two recordsFlentFiled underKaran SodhiMentioned',
     )
-    expect(text(win)).not.toContain('keeps its own row')
   })
 })
 

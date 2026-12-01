@@ -19,6 +19,7 @@ import { reExtractDocument } from '#/lib/server-fns'
 import { recordPath } from '#/lib/record-path'
 import { formatDay, formatWhen } from '@spaces/core/format'
 import { cn } from '#/lib/utils'
+import { documentFileUnder } from '#/lib/documents/file-under-writes'
 import { useClock } from '#/components/clock'
 
 /**
@@ -191,7 +192,7 @@ function FiledUnder({
           ) : null}
         </div>
       )}
-      <FileUnderButton documentId={documentId} />
+      <FileUnderButton source={documentFileUnder(documentId)} />
     </Section>
   )
 }

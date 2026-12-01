@@ -520,6 +520,8 @@ export type MacroFacts = {
   amount: number | null
   currency: string | null
   document: string | null
+  /** A deleted note's title, kept on its History line. */
+  note: string | null
   space: string | null
   merged: string | null
   fields: number | null
@@ -530,6 +532,7 @@ const NO_FACTS: MacroFacts = {
   amount: null,
   currency: null,
   document: null,
+  note: null,
   space: null,
   merged: null,
   fields: null,
@@ -626,6 +629,7 @@ const macroFactsProgram = Effect.fn('macroFacts')(function* (
           document:
             (object === null ? undefined : docName.get(object)) ??
             jsonString(meta.filename),
+          note: m.verb === 'note.deleted' ? jsonString(meta.title) : null,
           space:
             object !== null && m.verb.startsWith('space.')
               ? pathOf(object)

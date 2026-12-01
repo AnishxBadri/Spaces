@@ -45,6 +45,7 @@ import type {
 import { draftStateOf, replyDraft } from '#/lib/email/compose'
 import type { DraftState } from '#/lib/email/compose'
 import { openModalId } from '#/lib/modal-search'
+import { documentFileUnder } from '#/lib/documents/file-under-writes'
 import { useClock } from '#/components/clock'
 import { cn } from '#/lib/utils'
 
@@ -186,7 +187,7 @@ function FileOnDialog({
         </DialogHeader>
         {attachment === null ? null : (
           <div className="border border-hairline">
-            <FileUnderPanel documentId={attachment.documentId} />
+            <FileUnderPanel source={documentFileUnder(attachment.documentId)} />
           </div>
         )}
         <DialogFooter>

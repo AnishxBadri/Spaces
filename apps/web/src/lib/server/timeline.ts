@@ -52,7 +52,8 @@ export const getWorkspaceActivity = createServerFn().handler(async () => {
     subjectId: r.subjectId,
     subjectName: r.subjectName,
     subjectKind: r.subjectKind,
-    // What the verb acted on when it is not a record: a filed file's name.
-    objectName: jsonString(r.meta.filename),
+    // What the verb acted on when it is not a record: a filed file's name,
+    // a deleted note's title.
+    objectName: jsonString(r.meta.filename) ?? jsonString(r.meta.title),
   }))
 })

@@ -36,6 +36,7 @@ const PRODUCED = [
   'note.kind_changed',
   'note.filed',
   'note.unfiled',
+  'note.deleted',
   'document.filed',
   'document.refiled',
   'document.arrived',

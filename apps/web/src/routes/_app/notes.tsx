@@ -10,6 +10,8 @@ import {
   NotesSearch,
   notesAppliedFilters,
 } from '#/components/notes/notes-filters'
+import { useDeleteNote, useDeletingNotes } from '#/components/notes/delete-note'
+import { NoteRowMenu } from '#/components/notes/note-row-menu'
 import { NotesLedger } from '#/components/notes/notes-ledger'
 import { NotesToolbar } from '#/components/notes/notes-toolbar'
 import { Card, ListPage, PageBody, PageHeader } from '#/components/page-header'
@@ -113,7 +115,15 @@ function NotesPage() {
   // The page's title and the open tab name the list to a screen reader.
   const titleId = useId()
   const tabId = useId()
-  const { rows, counts, named } = Route.useLoaderData()
+  const loaded = Route.useLoaderData()
+  const { counts, named } = loaded
+  const { deleteNote, deleteDialog } = useDeleteNote()
+  // A note leaves the list the moment its delete is confirmed.
+  const deleting = useDeletingNotes()
+  const rows = useMemo(
+    () => loaded.rows.filter((r) => !deleting.has(r.id)),
+    [loaded.rows, deleting],
+  )
   const search = Route.useSearch()
   const { tab = 'all', q = '', group = 'date', sort = 'edited' } = search
   const { under, by, vis, has } = search
@@ -248,6 +258,10 @@ function NotesPage() {
           <PageBody className="min-h-0 pt-0">
             <NotesLedger
               rows={rows}
+              rowTrail={(row) => (
+                <NoteRowMenu row={row} onDelete={() => void deleteNote(row)} />
+              )}
+              onRowDelete={(row) => void deleteNote(row)}
               head={
                 <FilterChips
                   filters={notesAppliedFilters(
@@ -273,6 +287,7 @@ function NotesPage() {
           </PageBody>
         </>
       )}
+      {deleteDialog}
     </ListPage>
   )
 }

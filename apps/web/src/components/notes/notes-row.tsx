@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import type { ReactNode } from 'react'
+import type { KeyboardEvent, ReactNode } from 'react'
 import { useClock } from '../clock'
 import { NoteGlyph } from './note-glyph'
 import { noteBrand } from './note-mark'
@@ -18,29 +18,46 @@ import { filedLane, noteSheet } from '#/lib/notes/list-view'
  *   private note (`Only you`) or someone else's names anyone.
  * - Narrower panes drop the lanes from the right of the title inward: the
  *   person below `lg`, the filing below `md`.
+ * - With `onDeleteKey`, `⌫` (or Delete) on the focused row asks to delete
+ *   it; a control in the trail, or a popover it opened, keeps its own keys.
  */
 export function NotesRow({
   row,
   day = row.updatedAt,
   trail,
+  onDeleteKey,
 }: {
   row: NotesListRow
   /** The day lane's day, ISO 8601: the one the list is sorted and banded by. */
   day?: string
   /** The hover controls, at the row's right end. */
   trail?: ReactNode
+  /** `⌫` on the focused row. */
+  onDeleteKey?: (() => void) | undefined
 }) {
   const { now } = useClock()
   const filed = filedLane(row.filed)
+  function onKeyDown(e: KeyboardEvent<HTMLLIElement>) {
+    if (e.key !== 'Backspace' && e.key !== 'Delete') return
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
+    // Only the row's own link: a portalled popover still bubbles here.
+    if (!(e.target instanceof Element) || !e.target.matches('[data-note-link]'))
+      return
+    if (!e.currentTarget.contains(e.target)) return
+    e.preventDefault()
+    onDeleteKey?.()
+  }
   return (
     <li
       data-row
       data-note-row={row.id}
+      onKeyDown={onDeleteKey === undefined ? undefined : onKeyDown}
       className="group flex h-14 items-center gap-3 border-b border-rule pr-(--inset) transition-colors duration-100 ease-out-quart hover:bg-bone"
     >
       <Link
         to="/notes/$noteId"
         params={{ noteId: row.id }}
+        data-note-link
         className="focus-ring-inset flex h-full min-w-0 flex-1 items-center gap-3 pl-(--inset)"
       >
         <NoteGlyph sheet={noteSheet(row)} brand={noteBrand(row.via)} />

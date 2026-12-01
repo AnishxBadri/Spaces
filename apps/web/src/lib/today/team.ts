@@ -10,7 +10,7 @@ export type TeamEntry = {
   at: string
   actorName: string
   subjectName: string | null
-  /** What the verb acted on when it is not a record: a filed file's name. */
+  /** What the verb acted on when it is not a record: a file's name, a deleted note's title. */
   objectName: string | null
 }
 
@@ -54,6 +54,8 @@ function phraseOf(e: TeamEntry): string {
   // The record stays; only the file went.
   if (e.verb === 'document.deleted')
     return `deleted ${e.objectName ?? 'a file'} from ${subject}`
+  if (e.verb === 'note.deleted')
+    return `deleted ${e.objectName ?? 'a note'} from ${subject}`
   if (Object.hasOwn(PHRASES, e.verb)) return `${PHRASES[e.verb]} ${subject}`
   // An unnamed verb reads as its words: `space.moved` → `moved Fintech`.
   const action = e.verb.split('.').at(-1) ?? e.verb

@@ -1,10 +1,10 @@
 import { Effect, Schema } from 'effect'
 import { notesQueryFailed } from './query'
 import type { NotesQueryFailed } from './query'
-import { asc, eq } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
 import { db } from '@spaces/db'
-import { entity, entitySpace, link, note, objectDef } from '@spaces/db/schema'
-import type { linkRelation } from '@spaces/db/schema'
+import { entity, entitySpace, link, note } from '@spaces/db/schema'
+import { activity } from '@spaces/db/schema/activity'
 import {
   Blocked,
   deleteEntityProgram,
@@ -12,13 +12,16 @@ import {
 } from '@spaces/core/writes/entities/delete'
 import type { DeleteQueryFailed } from '@spaces/core/writes/entities/delete'
 import { canRead } from '#/lib/server/shared'
-import type { NoteKind } from './ordering'
+import { isFilingTargetKind } from './filing'
 
 /**
  * Note deletion: hard delete, no trash, like documents and terms.
  * - The note and entity rows go; what the note fed survives, because
  *   `deleteEntityProgram` walks ENTITY_REFS (`link`, `entity_space`,
  *   `activity` cascade; `mandate.note` is `block` and refuses by name first).
+ * - Each record and space it was filed under keeps a History line naming
+ *   who deleted which note, written in the same transaction. A private
+ *   note leaves none: the line would print its title to everyone.
  * - Both programs read through `readNote`, so someone else's private note
  *   answers "Note not found" rather than confirming it exists.
  */
@@ -44,53 +47,35 @@ export function noteDeleteMessage(failure: unknown): string {
   return 'Could not delete this note'
 }
 
-type LinkRelation = (typeof linkRelation.enumValues)[number]
+/** A record's or a space's part in the note: where it is filed, or named in it. */
+export type NoteLeaveRole = 'filed' | 'mentioned'
 
-/** Read from the note's side: the note does this to the other record. */
-const OUTGOING: Record<LinkRelation, string> = {
-  mentions: 'mentioned here',
-  tagged_in: 'filed under',
-  contact_at: 'contact at',
-  derived_from: 'derived from',
-  supersedes: 'supersedes',
-  references: 'referenced here',
-}
-
-/** The other record does this to the note. */
-const INCOMING: Record<LinkRelation, string> = {
-  mentions: 'mentions this note',
-  tagged_in: 'filed under this note',
-  contact_at: 'contact at',
-  derived_from: 'derived from this note',
-  supersedes: 'supersedes this note',
-  references: 'references this note',
-}
-
-/**
- * One line of the confirm's ledger: what loses its edge to this note, and
- * what the dialog's kind icon reads off it.
- */
-export type NoteUnlink = {
-  name: string
-  meta: string
-  kind: string
-  objectLabel: string | null
-  objectIcon: string | null
-  noteKind: NoteKind | null
+/** One record or space the note leaves: the confirm's ledger row. */
+export type NoteLeave = {
+  readonly name: string
+  /** The entity's kind (`company`, `custom`…), or `space`. */
+  readonly kind: string
+  readonly role: NoteLeaveRole
 }
 
 export type NoteDeleteImpact = {
   title: string
-  /** Spaces, then edges — every row the delete removes that names something else. */
-  unlinks: Array<NoteUnlink>
+  /** What it is filed under (records, then spaces), then the records it mentions. */
+  leaves: Array<NoteLeave>
   /** Set when the registry would refuse; the dialog says this instead of offering Delete. */
   blockedReason: string | null
 }
 
+/** The History verb a delete writes on each record and space the note was filed under. */
+export const NOTE_DELETED = 'note.deleted'
+
 const readNote = Effect.fn('readNote')(function* (
   userId: string,
   id: string,
-): Effect.fn.Return<{ title: string }, NoteNotFound | NotesQueryFailed> {
+): Effect.fn.Return<
+  { title: string; isPrivate: boolean },
+  NoteNotFound | NotesQueryFailed
+> {
   const rows = yield* Effect.tryPromise({
     try: () =>
       db
@@ -108,7 +93,7 @@ const readNote = Effect.fn('readNote')(function* (
   // error would confirm that someone else's private note exists.
   if (!row || !canRead({ id: userId }, row))
     return yield* new NoteNotFound({ id })
-  return { title: row.title }
+  return { title: row.title, isPrivate: row.visibility === 'private' }
 })
 
 /**
@@ -135,66 +120,57 @@ export const noteDeleteImpactProgram = Effect.fn('noteDeleteImpactProgram')(
       catch: (cause) => notesQueryFailed(cause),
     })
 
-    const outgoing = yield* Effect.tryPromise({
+    const records = yield* Effect.tryPromise({
       try: () =>
         db
           .select({
+            id: entity.id,
             name: entity.canonicalName,
-            relation: link.relation,
             kind: entity.kind,
-            objectLabel: objectDef.singular,
-            objectIcon: objectDef.icon,
-            noteKind: note.kind,
+            relation: link.relation,
           })
           .from(link)
           .innerJoin(entity, eq(entity.id, link.toEntityId))
-          .leftJoin(objectDef, eq(objectDef.id, entity.objectId))
-          .leftJoin(note, eq(note.entityId, entity.id))
-          .where(eq(link.fromEntityId, id))
-          .orderBy(asc(entity.canonicalName)),
-      catch: (cause) => notesQueryFailed(cause),
-    })
-
-    const incoming = yield* Effect.tryPromise({
-      try: () =>
-        db
-          .select({
-            name: entity.canonicalName,
-            relation: link.relation,
-            kind: entity.kind,
-            objectLabel: objectDef.singular,
-            objectIcon: objectDef.icon,
-            noteKind: note.kind,
-          })
-          .from(link)
-          .innerJoin(entity, eq(entity.id, link.fromEntityId))
-          .leftJoin(objectDef, eq(objectDef.id, entity.objectId))
-          .leftJoin(note, eq(note.entityId, entity.id))
-          .where(eq(link.toEntityId, id))
+          .where(
+            and(
+              eq(link.fromEntityId, id),
+              inArray(link.relation, ['tagged_in', 'mentions']),
+              isNull(entity.mergedIntoId),
+            ),
+          )
           .orderBy(asc(entity.canonicalName)),
       catch: (cause) => notesQueryFailed(cause),
     })
 
     const refusal = yield* deleteRefusalProgram(id)
 
+    // A record both filed under and named in the text is one row: filed.
+    const filed = records.filter((r) => r.relation === 'tagged_in')
+    const filedIds = new Set(filed.map((r) => r.id))
+    const mentioned = records.filter(
+      (r, i) =>
+        r.relation === 'mentions' &&
+        !filedIds.has(r.id) &&
+        isFilingTargetKind(r.kind) &&
+        records.findIndex((x) => x.id === r.id) === i,
+    )
     return {
       title,
-      unlinks: [
-        ...spaces.map((s) => ({
-          name: s.name,
-          meta: 'filed under',
+      leaves: [
+        ...filed.map((r) => ({
+          name: r.name,
+          kind: r.kind,
+          role: 'filed' as const,
+        })),
+        ...spaces.map((sp) => ({
+          name: sp.name,
           kind: 'space',
-          objectLabel: null,
-          objectIcon: null,
-          noteKind: null,
+          role: 'filed' as const,
         })),
-        ...outgoing.map(({ relation, ...l }) => ({
-          ...l,
-          meta: OUTGOING[relation],
-        })),
-        ...incoming.map(({ relation, ...l }) => ({
-          ...l,
-          meta: INCOMING[relation],
+        ...mentioned.map((r) => ({
+          name: r.name,
+          kind: r.kind,
+          role: 'mentioned' as const,
         })),
       ],
       blockedReason: refusal === null ? null : refusal.reason,
@@ -210,6 +186,31 @@ export const deleteNoteProgram = Effect.fn('deleteNoteProgram')(function* (
   userId: string,
   id: string,
 ): Effect.fn.Return<{ deleted: boolean }, NoteDeleteFailure> {
-  yield* readNote(userId, id)
-  return yield* deleteEntityProgram(id)
+  const { title, isPrivate } = yield* readNote(userId, id)
+  // Inside the delete's transaction, before the filings go: the lines name
+  // each record and space as their subject and keep the title in `meta`,
+  // with no object, since a line whose object is the note goes with it.
+  return yield* deleteEntityProgram(id, async (tx) => {
+    // A record's History is read by everyone who reads the record; a
+    // private note's title was only ever its author's to read.
+    if (isPrivate) return
+    const records = await tx
+      .select({ id: link.toEntityId })
+      .from(link)
+      .where(and(eq(link.fromEntityId, id), eq(link.relation, 'tagged_in')))
+    const spaces = await tx
+      .select({ id: entitySpace.spaceId })
+      .from(entitySpace)
+      .where(eq(entitySpace.entityId, id))
+    const subjects = [...new Set([...records, ...spaces].map((r) => r.id))]
+    if (subjects.length === 0) return
+    await tx.insert(activity).values(
+      subjects.map((subject) => ({
+        actorId: userId,
+        verb: NOTE_DELETED,
+        subjectEntityId: subject,
+        meta: { title: title === '' ? 'Untitled' : title },
+      })),
+    )
+  })
 })

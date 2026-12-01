@@ -11,6 +11,7 @@ import {
   objectDef,
   space,
 } from '@spaces/db/schema'
+import { alias } from 'drizzle-orm/pg-core'
 import { canReadDocumentSql } from '@spaces/core/writes/read/can-read-sql'
 import { documentFilingEdgesProgram } from '#/lib/server/shared'
 import { documentsQuery } from './query'
@@ -26,13 +27,13 @@ import { documentsQuery } from './query'
  */
 
 /** The kinds a file files under; a document or a note is a mention, not a filing. */
-const FILING_KINDS = ['company', 'person', 'deal', 'custom'] as const
+export const FILING_KINDS = ['company', 'person', 'deal', 'custom'] as const
 
 /** The kinds `Named in the file` looks for, in the order it lists them. */
 const NAMED_KINDS = ['company', 'deal', 'person'] as const
 
 /** How many rows each band shows before anything is typed. */
-const BAND_ROWS = 5
+export const BAND_ROWS = 5
 
 /** One record or space, as the popover and the rail draw it. */
 export type FileUnderOption = {
@@ -122,7 +123,7 @@ const spaceOption = (
   parents: node.parents,
 })
 
-const recordFields = {
+export const recordFields = {
   id: entity.id,
   name: entity.canonicalName,
   kind: entity.kind,
@@ -142,7 +143,7 @@ type RecordRow = {
   slug: string | null
 }
 
-const recordOption = (r: RecordRow): FileUnderOption => ({
+export const recordOption = (r: RecordRow): FileUnderOption => ({
   target: { kind: 'record', entityId: r.id },
   name: r.name,
   kind: r.kind,
@@ -157,7 +158,7 @@ const recordOption = (r: RecordRow): FileUnderOption => ({
 })
 
 /** A record a picker may offer: not merged away, not archived. */
-const offerableRecord = and(
+export const offerableRecord = and(
   isNull(entity.mergedIntoId),
   isNull(entity.archivedAt),
 )
@@ -218,31 +219,38 @@ export const namedInFileProgram = Effect.fn('fileUnder.namedInFile')(function* (
 /**
  * What the reader filed under most recently, newest first, at most `limit`.
  * Both filing tables record who made each edge (`created_by`), so this is
- * the reader's own live filings of any file; an edge since removed is not
- * remembered. Archived and merged targets are left out.
+ * the reader's own live filings of any file (or, with `of: 'note'`, of any
+ * note); an edge since removed is not remembered. Archived and merged
+ * targets are left out.
  */
 export const recentFilingTargetsProgram = Effect.fn('fileUnder.recent')(
   function* (
     viewer: { readonly id: string },
     tree: SpaceTree,
     limit: number = BAND_ROWS,
+    of: 'document' | 'note' = 'document',
   ) {
+    const filer = alias(entity, 'filer')
     const [records, spaces] = yield* documentsQuery(() =>
       Promise.all([
         db
           .select({ id: link.toEntityId, at: link.createdAt })
           .from(link)
-          .innerJoin(document, eq(document.entityId, link.fromEntityId))
+          .innerJoin(filer, eq(filer.id, link.fromEntityId))
           .where(
-            and(eq(link.relation, 'tagged_in'), eq(link.createdBy, viewer.id)),
+            and(
+              eq(link.relation, 'tagged_in'),
+              eq(link.createdBy, viewer.id),
+              eq(filer.kind, of),
+            ),
           )
           .orderBy(desc(link.createdAt))
           .limit(limit * 6),
         db
           .select({ id: entitySpace.spaceId, at: entitySpace.createdAt })
           .from(entitySpace)
-          .innerJoin(document, eq(document.entityId, entitySpace.entityId))
-          .where(eq(entitySpace.createdBy, viewer.id))
+          .innerJoin(filer, eq(filer.id, entitySpace.entityId))
+          .where(and(eq(entitySpace.createdBy, viewer.id), eq(filer.kind, of)))
           .orderBy(desc(entitySpace.createdAt))
           .limit(limit * 6),
       ]),
@@ -288,7 +296,9 @@ export const recentFilingTargetsProgram = Effect.fn('fileUnder.recent')(
 )
 
 /** The newest records, for a reader who has filed nothing and a file that names nobody. */
-const newestRecords = Effect.fn('fileUnder.newest')(function* (limit: number) {
+export const newestRecords = Effect.fn('fileUnder.newest')(function* (
+  limit: number,
+) {
   const rows = yield* documentsQuery(() =>
     db
       .select(recordFields)
@@ -313,7 +323,7 @@ const KIND_BANDS: ReadonlyArray<readonly [string, string]> = [
  * grouped under kind bands (`Companies`, `Deals`, `People`, `Spaces`, then
  * each custom object's plural).
  */
-const searchBands = Effect.fn('fileUnder.search')(function* (
+export const searchBands = Effect.fn('fileUnder.search')(function* (
   q: string,
   tree: SpaceTree,
 ) {

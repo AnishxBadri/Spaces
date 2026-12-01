@@ -240,6 +240,7 @@ const NO_FACTS: MacroFacts = {
   amount: null,
   currency: null,
   document: null,
+  note: null,
   space: null,
   merged: null,
   fields: null,

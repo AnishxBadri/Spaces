@@ -33,6 +33,7 @@ export function NotesLedger({
   rows,
   tray,
   rowTrail,
+  onRowDelete,
   head,
   group = 'date',
   sort = 'edited',
@@ -45,6 +46,8 @@ export function NotesLedger({
   tray?: ReactNode
   /** A row's hover controls, in its last lane. */
   rowTrail?: ((row: NotesListRow) => ReactNode) | undefined
+  /** `⌫` on a focused row. */
+  onRowDelete?: ((row: NotesListRow) => void) | undefined
   /** Over the rows, under the tab bar: the filters that are on. */
   head?: ReactNode
   group?: NotesGroup
@@ -72,7 +75,13 @@ export function NotesLedger({
     [rows, today, flat, group, written, sort],
   )
   const row = (r: NotesListRow) => (
-    <NotesRow key={r.id} row={r} day={dayOf(r)} trail={rowTrail?.(r)} />
+    <NotesRow
+      key={r.id}
+      row={r}
+      day={dayOf(r)}
+      trail={rowTrail?.(r)}
+      onDeleteKey={onRowDelete === undefined ? undefined : () => onRowDelete(r)}
+    />
   )
 
   return (

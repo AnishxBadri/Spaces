@@ -443,6 +443,27 @@ export const fileNoteAgainst = createServerFn({ method: 'POST' })
   })
 
 /**
+ * The `File under…` popover's read for a note: what it is filed under, and
+ * the bands to offer (`Named in the note` and `Recent` with nothing typed,
+ * kind bands while typing). The work is `noteFileUnderOptionsProgram`.
+ */
+export const getNoteFileUnderOptions = createServerFn()
+  .validator(
+    input(
+      Schema.Struct({
+        noteId: uuid,
+        q: Schema.String.check(Schema.isMaxLength(120)),
+      }),
+    ),
+  )
+  .handler(async ({ data }) => {
+    const u = await requireUser()
+    const { noteFileUnderOptionsProgram } = await import('../notes/file-under')
+    const { effectFn } = await import('./effect')
+    return effectFn(noteFileUnderOptionsProgram)(u, data.noteId, data.q)
+  })
+
+/**
  * Remove one filing, and only the filing: a `mentions` edge to the same
  * record survives, so the note moves to that record's "Mentions this" lane
  * rather than off its page.

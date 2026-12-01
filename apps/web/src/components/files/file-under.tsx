@@ -5,24 +5,26 @@ import { toast } from 'sonner'
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
 import { Checkmark, icon } from '../icons'
 import { FilingKindIcon, FilingName } from '../filing-name'
-import { getFileUnderOptions } from '#/lib/server-fns'
 import type { FileUnderOption } from '#/lib/documents/file-under'
-import { setFiled } from '#/lib/documents/file-under-writes'
+import type {
+  FileUnderOptions,
+  FileUnderSource,
+} from '#/lib/documents/file-under-writes'
 import { cn } from '#/lib/utils'
 
 /**
- * `File under…`: the one popover wherever a file is filed. A search line,
- * then rows with checkboxes: what the file is filed under is checked, a tick
- * files it and an untick unfiles it at once, and the popover stays open for
- * the next. With nothing typed it offers `Named in the file` and `Recent`;
- * typing groups results under kind bands, the first row highlighted for
- * the return key.
+ * `File under…`: the one popover wherever a file or a note is filed. A
+ * search line, then rows with checkboxes: what it is filed under is checked,
+ * a tick files it and an untick unfiles it at once, and the popover stays
+ * open for the next. With nothing typed it offers what the thing names
+ * (`Named in the file`, `Named in the note`) and `Recent`; typing groups
+ * results under kind bands, the first row highlighted for the return key.
+ * - What it reads and writes is the caller's `source`: a file's is
+ *   `documentFileUnder`, a note's `noteFileUnder`.
  */
 
-type Options = Awaited<ReturnType<typeof getFileUnderOptions>>
-
 /** The rail's last row, dashed: `+ File under…`, which opens the popover. */
-export function FileUnderButton({ documentId }: { documentId: string }) {
+export function FileUnderButton({ source }: { source: FileUnderSource }) {
   const [open, setOpen] = useState(false)
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -39,7 +41,7 @@ export function FileUnderButton({ documentId }: { documentId: string }) {
         </button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-85 p-0">
-        {open ? <FileUnderPanel documentId={documentId} /> : null}
+        {open ? <FileUnderPanel source={source} /> : null}
       </PopoverContent>
     </Popover>
   )
@@ -47,29 +49,33 @@ export function FileUnderButton({ documentId }: { documentId: string }) {
 
 /**
  * The popover's body, also the body of the `File under…` windows. Reads its
- * own ticks, so a caller passes only the file.
+ * own ticks, so a caller passes only what is filed.
  */
 export function FileUnderPanel({
-  documentId,
+  source,
   onChange,
 }: {
-  documentId: string
+  source: FileUnderSource
   /** After each tick has written. */
   onChange?: (filed: boolean) => void
 }) {
   const router = useRouter()
   const [q, setQ] = useState('')
-  const [options, setOptions] = useState<Options | null>(null)
+  const [options, setOptions] = useState<FileUnderOptions | null>(null)
   const [filed, setFiledIds] = useState<ReadonlyArray<string>>([])
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set())
   const [active, setActive] = useState(-1)
   const input = useRef<HTMLInputElement>(null)
   const typed = q.trim() !== ''
+  // A caller may build its source each render; a new `id` reads afresh.
+  const latest = useRef(source)
+  latest.current = source
+  const sourceId = source.id
 
   useEffect(() => {
     let live = true
     const read = () => {
-      getFileUnderOptions({ data: { documentId, q } }).then(
+      latest.current.read(q).then(
         (next) => {
           if (!live) return
           setOptions(next)
@@ -93,7 +99,7 @@ export function FileUnderPanel({
       live = false
       clearTimeout(t)
     }
-  }, [documentId, q])
+  }, [sourceId, q])
 
   const rows = (options?.bands ?? []).flatMap((b) => b.options)
 
@@ -104,7 +110,7 @@ export function FileUnderPanel({
     setFiledIds((now) => (checked ? [...now, id] : now.filter((x) => x !== id)))
     setPending((now) => new Set(now).add(id))
     try {
-      await setFiled(documentId, option.target, checked, filed)
+      await latest.current.write(option.target, checked)
       onChange?.(checked)
       await router.invalidate()
     } catch (err) {

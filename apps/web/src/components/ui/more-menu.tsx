@@ -38,7 +38,8 @@ type ItemBase = {
   label: string
   /**
    * Mono micro in the item's end lane: `keeps revisions`, or a 16px glyph
-   * (a sort's `SortArrow`). Never a key.
+   * (a sort's `SortArrow`). A key only where the row itself binds it while
+   * focused (`⌫` on a note's row); a page's keys live in tooltips.
    */
   hint?: string | ReactElement | undefined
   disabled?: boolean | undefined

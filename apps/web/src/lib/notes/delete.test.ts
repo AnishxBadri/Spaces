@@ -409,17 +409,14 @@ describe('deleteNote', () => {
     )
     expect(impact.blockedReason).toBeNull()
     expect(impact.title).toBe(`Teardown ${tag}`)
-    expect(impact.unlinks.map((u) => u.meta).sort()).toEqual([
-      'derived from this note',
-      'filed under',
-      'filed under',
-      'filed under',
-      'mentioned here',
-      'mentioned here',
+    // Filed under the company and both spaces; the company is also named
+    // in the text but stands once, as filed.
+    expect(impact.leaves).toEqual([
+      { name: `Kestrel ${tag}`, kind: 'company', role: 'filed' },
+      { name: `NoteSpace a ${tag}`, kind: 'space', role: 'filed' },
+      { name: `NoteSpace b ${tag}`, kind: 'space', role: 'filed' },
+      { name: `Ada ${tag}`, kind: 'person', role: 'mentioned' },
     ])
-    expect(
-      impact.unlinks.filter((u) => u.name === `Kestrel ${tag}`),
-    ).toHaveLength(2)
 
     expect(
       await Effect.runPromise(deleteNoteProgram(built.author, built.noteId)),
@@ -430,5 +427,79 @@ describe('deleteNote', () => {
       Effect.flip(deleteNoteProgram(built.author, built.noteId)),
     )
     expect(second._tag).toBe('NoteNotFound')
+  })
+
+  it('leaves a History line naming the note on each record and space it was filed under', async () => {
+    const { deleteNoteProgram } = await import('./delete')
+    const { recordTimelineProgram } = await import('#/lib/timeline/record')
+    const { db } = await import('@spaces/db')
+    const { activity } = await import('@spaces/db/schema/activity')
+    const { eq } = await import('drizzle-orm')
+
+    const tag = randomUUID().slice(0, 8)
+    const built = await buildDemoNote(tag)
+
+    await Effect.runPromise(deleteNoteProgram(built.author, built.noteId))
+
+    // This file's other tests delete notes too: only this note's lines.
+    const lines = (
+      await db
+        .select({
+          actorId: activity.actorId,
+          subject: activity.subjectEntityId,
+          object: activity.objectEntityId,
+          meta: activity.meta,
+        })
+        .from(activity)
+        .where(eq(activity.verb, 'note.deleted'))
+    ).filter((l) => l.meta.title === `Teardown ${tag}`)
+    // The company and both spaces; the person it only mentioned keeps none.
+    expect(lines.map((l) => l.subject).sort()).toEqual(
+      [built.companyId, ...built.spaceIds].sort(),
+    )
+    for (const line of lines)
+      expect(line).toMatchObject({
+        actorId: built.author,
+        object: null,
+        meta: { title: `Teardown ${tag}` },
+      })
+
+    // The company's History reads it with the note's title as its figure.
+    const items = await Effect.runPromise(
+      recordTimelineProgram(built.companyId, { id: built.author }),
+    )
+    const line = items.find(
+      (i) => i.type === 'macro' && i.verb === 'note.deleted',
+    )
+    expect(line).toMatchObject({
+      type: 'macro',
+      facts: { note: `Teardown ${tag}` },
+    })
+  })
+
+  it('leaves no History line for a private note', async () => {
+    const { deleteNoteProgram } = await import('./delete')
+    const { db } = await import('@spaces/db')
+    const { note } = await import('@spaces/db/schema')
+    const { activity } = await import('@spaces/db/schema/activity')
+    const { eq } = await import('drizzle-orm')
+
+    const tag = randomUUID().slice(0, 8)
+    const built = await buildDemoNote(tag)
+    await db
+      .update(note)
+      .set({ visibility: 'private' })
+      .where(eq(note.entityId, built.noteId))
+
+    expect(
+      await Effect.runPromise(deleteNoteProgram(built.author, built.noteId)),
+    ).toEqual({ deleted: true })
+    const lines = (
+      await db
+        .select({ meta: activity.meta })
+        .from(activity)
+        .where(eq(activity.verb, 'note.deleted'))
+    ).filter((l) => l.meta.title === `Teardown ${tag}`)
+    expect(lines).toEqual([])
   })
 })

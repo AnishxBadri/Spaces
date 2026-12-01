@@ -105,6 +105,8 @@ export const VERB_LABELS: Record<string, string> = {
   'note.kind_changed': 'changed a note’s kind',
   'note.filed': 'filed a note against this record',
   'note.unfiled': 'unfiled a note from this record',
+  // No object: the note is gone, and its title is the figure.
+  'note.deleted': 'deleted the note',
   'document.filed': 'filed a document',
   'document.refiled': 'changed a document’s filing',
   'document.arrived': 'filed a document again',
@@ -151,6 +153,7 @@ export const VERB_TYPES: Record<string, string> = {
   'note.kind_changed': 'note',
   'note.filed': 'note',
   'note.unfiled': 'note',
+  'note.deleted': 'note',
   'document.filed': 'file',
   'document.refiled': 'file',
   'document.arrived': 'file',
@@ -688,8 +691,8 @@ type HistoryItem = Exclude<Item, InteractionItem>
 
 /**
  * The figure a macro row ends on, from its facts: a money figure, how many
- * attributes an enrichment wrote, the document, the merged record, the
- * space's path, or `from an email`. Null for a verb with nothing to add.
+ * attributes an enrichment wrote, the document, a deleted note's title, the
+ * merged record, the space's path, or `from an email`. Null for a verb with nothing to add.
  */
 export function macroFigure(item: Pick<MacroItem, 'facts'>): string | null {
   const f = item.facts
@@ -698,6 +701,7 @@ export function macroFigure(item: Pick<MacroItem, 'facts'>): string | null {
   if (f.fields !== null)
     return `${String(f.fields)} attribute${f.fields === 1 ? '' : 's'}`
   if (f.document !== null) return f.document
+  if (f.note !== null) return f.note
   if (f.merged !== null) return f.merged
   if (f.space !== null) return f.space
   return f.fromEmail ? 'from an email' : null

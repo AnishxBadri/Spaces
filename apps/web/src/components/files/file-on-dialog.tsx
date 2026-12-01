@@ -10,6 +10,7 @@ import {
 } from '../ui/dialog'
 import { FileUnderPanel } from './file-under'
 import type { RecordDocument } from './types'
+import { documentFileUnder } from '#/lib/documents/file-under-writes'
 
 /**
  * File under… from a row's `···`: the rail's popover in a window, ticks
@@ -35,7 +36,7 @@ export function FileOnDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="border border-hairline">
-          {open ? <FileUnderPanel documentId={doc.id} /> : null}
+          {open ? <FileUnderPanel source={documentFileUnder(doc.id)} /> : null}
         </div>
         <DialogFooter>
           <DialogClose asChild>

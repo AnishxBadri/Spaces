@@ -2,17 +2,11 @@ import { useNavigate, useRouter } from '@tanstack/react-router'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { icon } from '#/components/icons'
-import { KindIcon } from '#/components/kind-icon'
 import { SaveAsTemplateAction } from '#/components/templates'
-import { useConfirm } from '#/components/ui/confirm-dialog'
 import { MENU_RULE, MoreMenu } from '#/components/ui/more-menu'
 import type { MoreMenuCheck, MoreMenuEntry } from '#/components/ui/more-menu'
-import {
-  deleteNote,
-  previewNoteDeletion,
-  saveNoteAsTemplate,
-  setNoteKind,
-} from '#/lib/server-fns'
+import { saveNoteAsTemplate, setNoteKind } from '#/lib/server-fns'
+import { useDeleteNote } from './delete-note'
 import type { NoteKind } from './note-head'
 
 const KINDS: ReadonlyArray<{ id: NoteKind; label: string }> = [
@@ -137,9 +131,8 @@ export function noteMenuEntries({
  *   fails there is no copy, and the head's save word says why.
  * - Leaving after a delete or a new version skips the page's leave guard:
  *   the note it guards is gone or superseded.
- * - Delete is hard, no trash. The preview runs before the confirm opens, so
- *   the confirm names what loses its edge, and a refusal (the mandate's
- *   note) is said in the window rather than by a toast after a yes.
+ * - Delete is hard, no trash, and asks with the same drawn confirm as the
+ *   note's row on the Notes page; on a yes the page leaves for the list.
  */
 export function NoteMoreMenu({
   noteId,
@@ -157,8 +150,7 @@ export function NoteMoreMenu({
   saveNewVersion: () => Promise<string | null>
 }) {
   const navigate = useNavigate()
-  const router = useRouter()
-  const { confirm, confirmDialog } = useConfirm()
+  const { deleteNote, deleteDialog } = useDeleteNote()
   const kind = useNoteKind(noteId, initialKind)
   const [templating, setTemplating] = useState(false)
   const [acting, setBusy] = useState(false)
@@ -192,48 +184,6 @@ export function NoteMoreMenu({
     )
   }
 
-  async function remove() {
-    setBusy(true)
-    try {
-      const impact = await previewNoteDeletion({ data: { id: noteId } })
-      const name = impact.title || 'Untitled'
-      if (impact.blockedReason !== null) {
-        // A notice, not a question: the server has already said it would
-        // refuse, and why.
-        await confirm({
-          title: `“${name}” stays`,
-          body: impact.blockedReason,
-          kind: 'primary',
-          keep: 'Close',
-        })
-        return
-      }
-      const ok = await confirm({
-        title: `Delete “${name}”?`,
-        body:
-          impact.unlinks.length > 0
-            ? 'Can’t be undone. It will no longer show on:'
-            : 'Can’t be undone.',
-        rows: impact.unlinks.map((u) => ({
-          name: u.name,
-          meta: u.meta,
-          icon: <KindIcon of={u} />,
-        })),
-        action: 'Delete',
-      })
-      if (!ok) return
-      await deleteNote({ data: { id: noteId } })
-      // Leave first, then invalidate: this route's loader would otherwise
-      // refetch a note that is no longer there.
-      await navigate({ to: '/notes', ignoreBlocker: true })
-      void router.invalidate()
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not delete')
-    } finally {
-      setBusy(false)
-    }
-  }
-
   return (
     <>
       <MoreMenu
@@ -247,7 +197,10 @@ export function NoteMoreMenu({
           onNewVersion: () => void newVersion(),
           onTemplate: () => setTemplating(true),
           onCopyLink: copyLink,
-          onDelete: () => void remove(),
+          onDelete: () =>
+            void deleteNote({ id: noteId }, () =>
+              navigate({ to: '/notes', ignoreBlocker: true }),
+            ),
         })}
       />
       <SaveAsTemplateAction
@@ -259,7 +212,7 @@ export function NoteMoreMenu({
           await saveNoteAsTemplate({ data: { noteId, name } })
         }}
       />
-      {confirmDialog}
+      {deleteDialog}
     </>
   )
 }
