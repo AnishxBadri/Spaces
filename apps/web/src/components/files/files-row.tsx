@@ -5,11 +5,10 @@ import { toast } from 'sonner'
 import { Email, Folder, Link as LinkGlyph, icon } from '../icons'
 import type { IconComponent } from '../icons'
 import { AskMark } from '../ui/ask-control'
-import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
 import { useClock } from '../clock'
 import { FileGlyph } from './file-glyph'
 import { FilingName } from '../filing-name'
-import { FileUnderPanel } from './file-under'
+import { FileUnderOffer } from './file-under'
 import { FileNameLink } from './file-window-nav'
 import { ShelfRowMenu } from './shelf-row-menu'
 import { laneName } from './viewer-sidebar'
@@ -18,12 +17,7 @@ import { factsLine, fileDay } from '#/lib/documents/files-ledger-view'
 import { fileType } from '#/lib/documents/files-tab'
 import { recordPath } from '#/lib/record-path'
 import { documentFileUnder } from '#/lib/documents/file-under-writes'
-import {
-  fileDocument,
-  reExtractDocument,
-  unfileDocument,
-} from '#/lib/server-fns'
-import { cn } from '#/lib/utils'
+import { reExtractDocument } from '#/lib/server-fns'
 
 /**
  * One file on the Files page, 56px and two lines: the glyph, the name over
@@ -238,20 +232,8 @@ function FiledLane({
   band: string | undefined
 }) {
   if (row.unfiled)
-    return row.guess === null ? (
-      <FileUnderPopover documentId={row.id} className={FILE_UNDER_BUTTON}>
-        File under…
-      </FileUnderPopover>
-    ) : (
-      <>
-        <GuessButton documentId={row.id} guess={row.guess} />
-        <FileUnderPopover
-          documentId={row.id}
-          className="focus-ring shrink-0 rounded-md text-label text-graphite hover:text-foreground"
-        >
-          Other…
-        </FileUnderPopover>
-      </>
+    return (
+      <FileUnderOffer source={documentFileUnder(row.id)} guess={row.guess} />
     )
 
   const records = row.records.filter((r) => r.id !== band)
@@ -287,96 +269,6 @@ function FiledLane({
         <span className="shrink-0 mono text-micro text-graphite">+{rest}</span>
       ) : null}
     </>
-  )
-}
-
-const FILE_UNDER_BUTTON =
-  'focus-ring flex h-7 min-w-0 shrink items-center gap-2 rounded-md border border-hairline bg-paper px-2.5 text-ui text-foreground transition-colors duration-100 ease-out-quart hover:bg-bone'
-
-/**
- * `File under Flent ↵`: one press files the row under the record its text
- * names, and the toast's Undo unfiles it again.
- */
-function GuessButton({
-  documentId,
-  guess,
-}: {
-  documentId: string
-  guess: NonNullable<FilesLedgerRow['guess']>
-}) {
-  const router = useRouter()
-  const [busy, setBusy] = useState(false)
-
-  async function file() {
-    setBusy(true)
-    const target = guess.target
-    try {
-      await fileDocument({ data: { documentId, target } })
-      await router.invalidate()
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not file it')
-      setBusy(false)
-      return
-    }
-    toast(`Filed under ${guess.name}`, {
-      action: {
-        label: 'Undo',
-        onClick: () =>
-          void unfileDocument({ data: { documentId, target } })
-            .then(() => router.invalidate())
-            .catch((err: unknown) => {
-              toast.error(
-                err instanceof Error ? err.message : 'Could not unfile it',
-                { sticky: true },
-              )
-            }),
-      },
-    })
-  }
-
-  return (
-    <button
-      type="button"
-      data-file-guess={guess.target.entityId}
-      disabled={busy}
-      onClick={() => void file()}
-      className={cn(FILE_UNDER_BUTTON, 'pr-1.5')}
-    >
-      <span className="min-w-0 truncate">File under {guess.name}</span>
-      <span
-        aria-hidden
-        className="flex h-4 shrink-0 items-center rounded-md border border-rule px-0.75 mono text-field text-graphite"
-      >
-        ↵
-      </span>
-    </button>
-  )
-}
-
-/** A button that opens the `File under…` popover over the row. */
-function FileUnderPopover({
-  documentId,
-  className,
-  children,
-}: {
-  documentId: string
-  className: string
-  children: string
-}) {
-  const [open, setOpen] = useState(false)
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button type="button" data-file-under className={className}>
-          <span className="min-w-0 truncate">{children}</span>
-        </button>
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-85 p-0">
-        {open ? (
-          <FileUnderPanel source={documentFileUnder(documentId)} />
-        ) : null}
-      </PopoverContent>
-    </Popover>
   )
 }
 

@@ -18,6 +18,7 @@ import type {
   SpaceSource,
 } from '#/lib/documents/space-sources'
 import { uploadDocument } from '#/lib/documents/upload'
+import { documentFileUnder } from '#/lib/documents/file-under-writes'
 import { droppedUrl } from '#/lib/documents/uri-list'
 import { recordPath } from '#/lib/record-path'
 import { filingKind } from '#/lib/documents/delete-confirm'
@@ -368,7 +369,7 @@ function SourceRow({
               icon: <icon.unfile />,
               onSelect: () =>
                 void unfileWithUndo({
-                  documentId: source.id,
+                  source: documentFileUnder(source.id),
                   target: { kind: 'space', entityId: spaceId },
                   name: spaceName,
                   refresh: () => router.invalidate(),

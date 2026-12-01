@@ -13,7 +13,13 @@ export function FilingKindIcon({
   option,
   className,
 }: {
-  option: Pick<FileUnderOption, 'kind' | 'object'>
+  option: {
+    readonly kind: string
+    readonly object: Pick<
+      NonNullable<FileUnderOption['object']>,
+      'singular' | 'icon'
+    > | null
+  }
   className?: string | undefined
 }) {
   return (

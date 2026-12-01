@@ -29,13 +29,14 @@ import { NotePageFrame } from './note-page-frame'
 import { NoteRail } from './note-rail'
 import { NoteSheet } from './note-sheet'
 import type { NoteDeleteImpact } from '#/lib/notes/delete'
+import type { FileUnderOptions } from '#/lib/documents/file-under-writes'
 import { noteHeadings } from '#/lib/notes/outline'
 import type { Json } from '@spaces/core/json'
 
 /**
  * The note page as its parts draw it: the one bar, the sheet with its
  * letterhead in each of the byline's states, the margin's section numbers,
- * the `···` in its order, and the label-lane rail on fixture notes — plain,
+ * the `···` in its order, and the rail on fixture notes — plain,
  * private, via a tool, replaced, unfiled. The moved controls run in a
  * happy-dom `Window` on this file's globals, against mocked server fns.
  */
@@ -93,10 +94,8 @@ const fns = vi.hoisted(() => ({
   unfileNoteFrom: vi.fn(() => Promise.resolve()),
   tagIntoSpace: vi.fn(() => Promise.resolve()),
   untagFromSpace: vi.fn(() => Promise.resolve()),
-  searchEntities: vi.fn(() =>
-    Promise.resolve([
-      { id: 'c9', name: 'Acme', kind: 'company', objectSlug: 'companies' },
-    ]),
+  getNoteFileUnderOptions: vi.fn((): Promise<FileUnderOptions> =>
+    Promise.resolve({ filed: [], bands: [] }),
   ),
   listTemplates: vi.fn(() => Promise.resolve([])),
 }))
@@ -918,17 +917,58 @@ const IC_PREP = {
   noteKind: 'memo' as const,
 }
 
-function rail(note: NoteData): HTMLElement {
+const ACME = {
+  target: { kind: 'record' as const, entityId: 'c9' },
+  name: 'Acme',
+  kind: 'company',
+  object: null,
+  parents: [],
+}
+const PAYMENTS_OPTION = {
+  target: { kind: 'space' as const, entityId: 's2' },
+  name: 'Payments',
+  kind: 'space',
+  object: null,
+  parents: ['Fintech'],
+}
+
+const HEADINGS = [
+  { id: 'h1', level: 2, text: 'References', number: 1 },
+  { id: 'h2', level: 2, text: 'Delivery', number: 2 },
+  { id: 'h3', level: 3, text: 'What would change our mind', number: 3 },
+]
+
+function Rail({
+  note,
+  headings = [],
+}: {
+  note: NoteData
+  headings?: ReadonlyArray<(typeof HEADINGS)[number]>
+}) {
+  return (
+    <NoteRail
+      note={note}
+      allSpaces={SPACES}
+      headings={headings}
+      onPreview={noop}
+    />
+  )
+}
+
+function rail(
+  note: NoteData,
+  headings: ReadonlyArray<(typeof HEADINGS)[number]> = [],
+): HTMLElement {
   return dom(
     renderToStaticMarkup(
       <ClockProvider now={NOW}>
-        <NoteRail note={note} allSpaces={SPACES} onPreview={noop} />
+        <Rail note={note} headings={headings} />
       </ClockProvider>,
     ),
   )
 }
 
-/** A value as the rail draws it: `[Company] Flent×`, its kind icon's name first. */
+/** A value as the rail draws it: `[Company] Flent`, its kind icon's name first. */
 function value(el: Element): string {
   const kind = el.querySelector('[data-kind-icon]')?.getAttribute('aria-label')
   return kind === undefined || kind === null
@@ -936,49 +976,61 @@ function value(el: Element): string {
     : `[${kind}] ${text(el)}`
 }
 
-/** A rail group's labels and its values, in order. */
-function group(host: HTMLElement, name: string) {
+/** A rail section's head and its values, in order. */
+function group(host: ParentNode, name: string) {
   const el = host.querySelector(`[data-rail-section="${name}"]`)
   if (el === null) return null
   return {
-    labels: [...el.querySelectorAll('[data-rail-label]')].map(text),
+    head: text(el.querySelector('h3')),
     values: [...el.querySelectorAll('[data-rail-value]')].map(value),
   }
 }
 
+/** The filed-under rows, as `name · KIND WORD`. */
+function filings(host: ParentNode): Array<string> {
+  return [...host.querySelectorAll('[data-filing]')].map(
+    (row) =>
+      `${text(row.querySelector(':scope > span:nth-child(2)'))} · ${text(row.querySelector('.uppercase'))}`,
+  )
+}
+
 describe('the rail', () => {
-  it('is a label lane on the ground: sentence-case labels, no caps heads, no ink, pinned under the bar and the gutter', () => {
+  it('stands on the ground beside the sheet: caps heads, pinned under the bar and the gutter', () => {
     const host = rail(
       fixture({
         filedAgainst: [FLENT],
         mentions: [{ ...FLENT, noteKind: null }],
         backlinks: [IC_PREP],
-        updatedAt: oct(15, 10, 0),
       }),
+      HEADINGS,
     )
-    expect([...host.querySelectorAll('[data-rail-label]')].map(text)).toEqual([
-      'Filed under',
-      'Mentions',
-      'Mentioned in',
+    expect(
+      [...host.querySelectorAll('[data-rail-section]')].map((el) =>
+        el.getAttribute('data-rail-section'),
+      ),
+    ).toEqual([
+      'filed-under',
+      'outline',
+      'mentions',
+      'mentioned-in',
+      'visibility',
+    ])
+    expect([...host.querySelectorAll('h3')].map(text)).toEqual([
+      'Filed under · 1',
+      'Outline',
+      'Mentions 1',
+      'Mentioned in 1',
       'Visible to',
     ])
-    for (const label of host.querySelectorAll('[data-rail-label]'))
-      expect(label.className.split(' ')).toEqual(
-        expect.arrayContaining(['w-20', 'text-label', 'text-graphite']),
+    for (const head of host.querySelectorAll(
+      '[data-rail-section]:not([data-rail-section="visibility"]) h3',
+    ))
+      expect(head.className.split(' ')).toEqual(
+        expect.arrayContaining(['label-caps', 'text-graphite']),
       )
-    expect(host.querySelector('h2, .label-caps')).toBeNull()
-    expect(host.innerHTML).not.toMatch(/border-hairline|bg-bone|bg-paper/)
-    // One rule under each group but the last; none between a group's values.
-    for (const g of host.querySelectorAll('[data-rail-section]'))
-      expect(g.className.split(' ')).toEqual(
-        expect.arrayContaining(['border-b', 'border-rule', 'last:border-b-0']),
-      )
-    for (const v of host.querySelectorAll('[data-rail-value]'))
-      expect(v.className).not.toMatch(/\bborder/)
     const aside = host.querySelector('aside')?.className.split(' ')
     expect(aside).toEqual(
       expect.arrayContaining([
-        'px-3',
         'md:sticky',
         'md:top-15',
         'md:max-h-[calc(100dvh-4.5rem)]',
@@ -989,65 +1041,89 @@ describe('the rail', () => {
     expect(aside?.some((c) => /^(bg|border)/.test(c))).toBe(false)
   })
 
-  it('Filed under: records then spaces, each led by its kind icon, no kind word, ending + File under…', () => {
-    const filedRail = rail(
-      fixture({ filedAgainst: [FLENT, FUND], spaces: [FINTECH] }),
+  it('Filed under: one row per record or space as on a file, the kind at the right, ending + File under…', () => {
+    const host = rail(
+      fixture({
+        filedAgainst: [FLENT, FUND],
+        spaces: [{ id: 's2', name: 'Payments', archived: false }],
+      }),
     )
-    expect(group(filedRail, 'filed-on')).toEqual({
-      labels: ['Filed under'],
-      values: [
-        '[Company] Flent×',
-        '[Fund] Seed Fund II×',
-        '[Space] Fintech×',
-        '+File under…',
-      ],
-    })
-    const section = filedRail.querySelector('[data-rail-section="filed-on"]')
-    expect(text(section)).not.toMatch(/company|fund|space/)
-    // Graphite, with the word as its tooltip; a custom record wears its
-    // object's own glyph.
-    const flent = section?.querySelector('[data-kind-icon="company"]')
-    expect(flent?.getAttribute('title')).toBe('Company')
-    expect(flent?.getAttribute('role')).toBe('img')
-    expect(flent?.className).toContain('text-graphite')
-    expect(flent?.querySelector('[data-icon="building"]')).not.toBeNull()
     expect(
-      section?.querySelector('[data-kind-icon="custom"] [data-icon="finance"]'),
-    ).not.toBeNull()
+      text(host.querySelector('[data-rail-section="filed-under"] h3')),
+    ).toBe('Filed under · 3')
+    expect(filings(host)).toEqual([
+      'Flent · Company',
+      'Seed Fund II · Fund',
+      'Fintech › Payments · Space',
+    ])
+    // A solid cell: ink for a record, pine for a space; the custom record
+    // wears its object's glyph.
+    const cell = (id: string) =>
+      host.querySelector(`[data-filing="${id}"] > span`)?.className.split(' ')
+    expect(cell('c1')).toContain('bg-hairline')
+    expect(cell('s2')).toContain('bg-primary')
     expect(
-      section?.querySelector('[data-kind-icon="space"] [data-icon="layers"]'),
+      host.querySelector(
+        '[data-filing="f1"] [data-kind-icon="custom"] [data-icon="finance"]',
+      ),
     ).not.toBeNull()
-    expect(section?.querySelector('a')?.getAttribute('href')).toBe(
-      '/companies/c1',
-    )
-    expect(filedRail.querySelector('a[href="/o/funds/f1"]')).not.toBeNull()
-    expect(filedRail.querySelector('a[href="/spaces/s1"]')).not.toBeNull()
+    expect(host.querySelector('a[href="/companies/c1"]')).not.toBeNull()
+    expect(host.querySelector('a[href="/o/funds/f1"]')).not.toBeNull()
+    expect(host.querySelector('a[href="/spaces/s2"]')).not.toBeNull()
+    // Each row has its own minus cell; the dashed row ends the block.
+    expect(
+      [...host.querySelectorAll('[data-filing] button')].map((b) =>
+        b.getAttribute('aria-label'),
+      ),
+    ).toEqual([
+      'Unfile from Flent',
+      'Unfile from Seed Fund II',
+      'Unfile from Payments',
+    ])
+    const add = host.querySelector('[data-file-under]')
+    expect(text(add)).toBe('File under…')
+    expect(add?.className.split(' ')).toContain('border-dashed')
   })
 
-  it('Filed under keeps an archived space: its name graphite, the state word after it', () => {
+  it('Filed under keeps an archived space in the list', () => {
     const host = rail(
       fixture({
         spaces: [FINTECH, { id: 's9', name: 'Harbour', archived: true }],
       }),
     )
-    expect(group(host, 'filed-on')?.values).toEqual([
-      '[Space] Fintech×',
-      '[Space] Harbourarchived×',
-      '+File under…',
-    ])
-    expect(host.querySelector('a[href="/spaces/s1"]')?.className).toContain(
-      'text-foreground',
-    )
-    expect(host.querySelector('a[href="/spaces/s9"]')?.className).toContain(
-      'text-graphite',
-    )
+    expect(filings(host)).toEqual(['Fintech · Space', 'Harbour · Space'])
   })
 
-  it('Filed under with nothing filed: Unfiled, then + File under…', () => {
-    expect(group(rail(fixture()), 'filed-on')).toEqual({
-      labels: ['Filed under'],
-      values: ['Unfiled', '+File under…'],
-    })
+  it('Filed under folds after five rows', () => {
+    const many = Array.from({ length: 7 }, (_, i) => ({
+      ...FLENT,
+      id: `c${String(i)}`,
+      name: `Company ${String(i)}`,
+    }))
+    const host = rail(fixture({ filedAgainst: many }))
+    expect(host.querySelectorAll('[data-filing]')).toHaveLength(5)
+    expect(
+      text(host.querySelector('[data-rail-section="filed-under"]')),
+    ).toContain('2 more')
+  })
+
+  it('Filed under with nothing filed: the count 0 and + File under…', () => {
+    const host = rail(fixture())
+    expect(
+      text(host.querySelector('[data-rail-section="filed-under"] h3')),
+    ).toBe('Filed under · 0')
+    expect(host.querySelectorAll('[data-filing]')).toHaveLength(0)
+    expect(text(host.querySelector('[data-file-under]'))).toBe('File under…')
+  })
+
+  it('Outline: one row per heading, numbered, and none on a note with no headings', () => {
+    expect(
+      rail(fixture()).querySelector('[data-rail-section="outline"]'),
+    ).toBeNull()
+    const host = rail(fixture(), HEADINGS)
+    expect(
+      [...host.querySelectorAll('[data-outline-heading]')].map(text),
+    ).toEqual(['1References', '2Delivery', '3What would change our mind'])
   })
 
   it('Mentions and Mentioned in only when they hold something, a note by its own kind', () => {
@@ -1061,11 +1137,11 @@ describe('the rail', () => {
       }),
     )
     expect(group(linked, 'mentions')).toEqual({
-      labels: ['Mentions'],
+      head: 'Mentions 1',
       values: ['[Company] Flent'],
     })
     expect(group(linked, 'mentioned-in')).toEqual({
-      labels: ['Mentioned in'],
+      head: 'Mentioned in 1',
       values: ['[Memo] IC prep'],
     })
     expect(
@@ -1076,10 +1152,10 @@ describe('the rail', () => {
     expect(linked.querySelector('a[href="/notes/n9"]')).not.toBeNull()
   })
 
-  it('Visible to: Workspace or Only you, the switch beside the word for the author alone', () => {
+  it('Visible to: one row, Workspace or Only you, the switch beside the word for the author alone', () => {
     const mine = rail(fixture())
     expect(group(mine, 'visibility')).toEqual({
-      labels: ['Visible to'],
+      head: 'Visible to',
       values: ['Workspace'],
     })
     const sw = mine.querySelector(
@@ -1107,11 +1183,29 @@ describe('the rail', () => {
 })
 
 describe('the rail’s controls', () => {
-  function mountRail(note: NoteData) {
-    mount(<NoteRail note={note} allSpaces={SPACES} onPreview={noop} />)
+  function mountRail(
+    note: NoteData,
+    headings: ReadonlyArray<(typeof HEADINGS)[number]> = [],
+  ) {
+    mount(<Rail note={note} headings={headings} />)
   }
 
-  it('unfiles a record through unfileNoteFrom', async () => {
+  /** The last toast's action, as sonner would draw its button. */
+  function lastToast(): { message: unknown; undo: () => void } {
+    const call = toast.mock.calls.at(-1)
+    if (call === undefined) throw new Error('no toast')
+    const [message, options] = call
+    const onClick: unknown = Reflect.get(
+      Reflect.get(options ?? {}, 'action') ?? {},
+      'onClick',
+    )
+    if (typeof onClick !== 'function') throw new Error('no toast action')
+    return { message, undo: () => void Reflect.apply(onClick, null, []) }
+  }
+
+  beforeEach(() => toast.mockClear())
+
+  it('unfiles a record from its minus cell, and Undo files it again', async () => {
     mountRail(fixture({ filedAgainst: [FLENT] }))
     click(document.querySelector('[aria-label="Unfile from Flent"]'))
     await settle()
@@ -1119,71 +1213,138 @@ describe('the rail’s controls', () => {
       data: { id: 'n1', targetId: 'c1' },
     })
     expect(nav.invalidate).toHaveBeenCalled()
+    const shown = lastToast()
+    expect(shown.message).toBe('Unfiled from Flent')
+    shown.undo()
+    await settle()
+    expect(fns.fileNoteAgainst).toHaveBeenCalledWith({
+      data: { id: 'n1', targetId: 'c1' },
+    })
   })
 
-  it('unfiles a space through untagFromSpace', async () => {
+  it('unfiles a space through untagFromSpace, and Undo tags it again', async () => {
     mountRail(fixture({ spaces: [FINTECH] }))
     click(document.querySelector('[aria-label="Unfile from Fintech"]'))
     await settle()
     expect(fns.untagFromSpace).toHaveBeenCalledWith({
       data: { entityId: 'n1', spaceId: 's1' },
     })
-  })
-
-  it('files under a space from + File under…, offered before anything is typed', async () => {
-    mountRail(fixture({ spaces: [FINTECH] }))
-    const add = [...document.querySelectorAll('button')].find(
-      (b) => text(b) === '+File under…',
-    )
-    click(add)
-    await settle(200)
-    const options = [...document.querySelectorAll('[role="option"]')]
-    // Fintech is already filed; its child is offered by its path, led by
-    // its kind icon rather than a trailing word.
-    expect(options.map(value)).toEqual(['[Space] Fintech › Payments'])
-    act(() => {
-      options[0]?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
-    })
+    lastToast().undo()
     await settle()
     expect(fns.tagIntoSpace).toHaveBeenCalledWith({
-      data: { entityId: 'n1', spaceId: 's2' },
+      data: { entityId: 'n1', spaceId: 's1' },
     })
-    expect(fns.searchEntities).not.toHaveBeenCalled()
   })
 
-  it('files on a record found by search from the same picker', async () => {
-    mountRail(fixture())
-    const add = [...document.querySelectorAll('button')].find(
-      (b) => text(b) === '+File under…',
-    )
-    click(add)
+  it('opens the File under popover from + File under…, offering Named in the note', async () => {
+    mountRail(fixture({ spaces: [FINTECH] }))
+    fns.getNoteFileUnderOptions.mockResolvedValueOnce({
+      filed: ['s1'],
+      bands: [
+        { label: 'Named in the note', options: [ACME] },
+        { label: 'Recent', options: [PAYMENTS_OPTION] },
+      ],
+    })
+    click(document.querySelector('[data-file-under]'))
     await settle()
-    const input = document.querySelector<HTMLInputElement>(
-      'input[aria-label="File under a record or space"]',
-    )
-    if (input === null) throw new Error('no picker field')
-    act(() => {
-      Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        'value',
-      )?.set?.call(input, 'acme')
-      input.dispatchEvent(new Event('input', { bubbles: true }))
+    expect(fns.getNoteFileUnderOptions).toHaveBeenCalledWith({
+      data: { noteId: 'n1', q: '' },
     })
-    await settle(200)
-    expect(fns.searchEntities).toHaveBeenCalledWith({
-      data: { q: 'acme', kinds: ['company', 'person', 'deal', 'custom'] },
-    })
-    const acme = [...document.querySelectorAll('[role="option"]')].find(
-      (o) => value(o) === '[Company] Acme',
-    )
-    expect(acme).toBeDefined()
-    act(() => {
-      acme?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
-    })
+    expect(
+      [
+        ...document.querySelectorAll('[data-file-under-panel] [role="group"]'),
+      ].map((g) => g.getAttribute('aria-label')),
+    ).toEqual(['Named in the note', 'Recent'])
+    click(document.querySelector('[data-file-under-option="c9"]'))
     await settle()
     expect(fns.fileNoteAgainst).toHaveBeenCalledWith({
       data: { id: 'n1', targetId: 'c9' },
     })
+    click(document.querySelector('[data-file-under-option="s2"]'))
+    await settle()
+    expect(fns.tagIntoSpace).toHaveBeenCalledWith({
+      data: { entityId: 'n1', spaceId: 's2' },
+    })
+  })
+
+  it('an unfiled note that names a record offers File under <record> ↵ and Other…', async () => {
+    fns.getNoteFileUnderOptions.mockResolvedValueOnce({
+      filed: [],
+      bands: [{ label: 'Named in the note', options: [ACME] }],
+    })
+    mountRail(
+      fixture({
+        mentions: [{ ...FLENT, id: 'c9', name: 'Acme', noteKind: null }],
+      }),
+    )
+    await settle()
+    const offer = document.querySelector('[data-note-offer]')
+    expect(text(offer)).toBe('File under Acme↵Other…')
+    // The offer stands in the dashed row's place.
+    expect(
+      [...document.querySelectorAll('[data-file-under]')].map(text),
+    ).toEqual(['Other…'])
+    click(document.querySelector('[data-file-guess="c9"]'))
+    await settle()
+    expect(fns.fileNoteAgainst).toHaveBeenCalledWith({
+      data: { id: 'n1', targetId: 'c9' },
+    })
+    expect(lastToast().message).toBe('Filed under Acme')
+  })
+
+  it('an unfiled note that names nothing keeps + File under…', async () => {
+    fns.getNoteFileUnderOptions.mockResolvedValueOnce({
+      filed: [],
+      bands: [{ label: 'Recent', options: [ACME] }],
+    })
+    mountRail(fixture())
+    await settle()
+    expect(document.querySelector('[data-note-offer]')).toBeNull()
+    expect(text(document.querySelector('[data-file-under]'))).toBe(
+      'File under…',
+    )
+  })
+
+  it('Outline: the heading in view in medium weight, and a row scrolls the page to its heading', async () => {
+    // The sheet's text and the bar, measured where the page has them.
+    const pinned = document.createElement('header')
+    pinned.setAttribute('data-note-bar', '')
+    pinned.getBoundingClientRect = () => new DOMRect(0, 0, 800, 48)
+    const sheet = document.createElement('div')
+    sheet.setAttribute('data-sheet-text', '')
+    const tops: Record<string, number> = { h1: -300, h2: 60, h3: 640 }
+    for (const h of HEADINGS) {
+      const block = document.createElement('div')
+      block.setAttribute('data-id', h.id)
+      block.getBoundingClientRect = () => new DOMRect(0, tops[h.id], 600, 24)
+      sheet.append(block)
+    }
+    document.body.append(pinned, sheet)
+    const scrollBy = vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
+
+    mountRail(fixture(), HEADINGS)
+    const row = (id: string) =>
+      document.querySelector(`[data-outline-heading="${id}"]`)
+    const strong = (id: string) =>
+      row(id)?.querySelector('span:last-child')?.className.split(' ') ?? []
+    // The last heading past the reading line under the bar is the one read.
+    expect(row('h2')?.getAttribute('aria-current')).toBe('location')
+    expect(strong('h2')).toContain('font-medium')
+    expect(strong('h1')).not.toContain('font-medium')
+
+    click(row('h3'))
+    expect(scrollBy).toHaveBeenCalledWith(
+      expect.objectContaining({ top: 640 - 48 - 24 }),
+    )
+
+    // The page scrolled: the third heading reaches the line.
+    tops.h3 = 50
+    act(() => {
+      document.dispatchEvent(new Event('scroll'))
+    })
+    await settle(50)
+    expect(row('h3')?.getAttribute('aria-current')).toBe('location')
+    scrollBy.mockRestore()
   })
 
   it('makes the note private from the switch, for its author', async () => {

@@ -153,7 +153,14 @@ function NotePage() {
           }
         />
       }
-      rail={<NoteRail note={note} allSpaces={allSpaces} onPreview={openFile} />}
+      rail={
+        <NoteRail
+          note={note}
+          allSpaces={allSpaces}
+          headings={outline.headings}
+          onPreview={openFile}
+        />
+      }
     />
   )
 }

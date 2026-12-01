@@ -9,6 +9,7 @@ import type { FileUnderOption } from '#/lib/documents/file-under'
 import type {
   FileUnderOptions,
   FileUnderSource,
+  FilingTarget,
 } from '#/lib/documents/file-under-writes'
 import { cn } from '#/lib/utils'
 
@@ -250,5 +251,126 @@ export function FileUnderPanel({
         )}
       </div>
     </div>
+  )
+}
+
+const OFFER_BUTTON =
+  'focus-ring flex h-7 min-w-0 shrink items-center gap-2 rounded-md border border-hairline bg-paper px-2.5 text-ui text-foreground transition-colors duration-100 ease-out-quart hover:bg-bone'
+
+/**
+ * What an unfiled file or note offers: `File under <guess> ↵` and `Other…`
+ * when its text names a record, `File under…` when it names none. Each
+ * `Other…` and `File under…` opens the popover.
+ */
+export function FileUnderOffer({
+  source,
+  guess,
+}: {
+  source: FileUnderSource
+  /** The record its text names; null for none. */
+  guess: { readonly target: FilingTarget; readonly name: string } | null
+}) {
+  if (guess === null)
+    return (
+      <FileUnderPopover source={source} className={OFFER_BUTTON}>
+        File under…
+      </FileUnderPopover>
+    )
+  return (
+    <>
+      <GuessButton source={source} guess={guess} />
+      <FileUnderPopover
+        source={source}
+        className="focus-ring shrink-0 rounded-md text-label text-graphite hover:text-foreground"
+      >
+        Other…
+      </FileUnderPopover>
+    </>
+  )
+}
+
+/**
+ * `File under Flent ↵`: one press files it under the record its text names,
+ * through the popover's own write, and the toast's Undo unfiles it again.
+ */
+function GuessButton({
+  source,
+  guess,
+}: {
+  source: FileUnderSource
+  guess: { readonly target: FilingTarget; readonly name: string }
+}) {
+  const router = useRouter()
+  const [busy, setBusy] = useState(false)
+
+  async function file() {
+    setBusy(true)
+    const target = guess.target
+    try {
+      await source.write(target, true)
+      await router.invalidate()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not file it')
+      setBusy(false)
+      return
+    }
+    toast(`Filed under ${guess.name}`, {
+      action: {
+        label: 'Undo',
+        onClick: () =>
+          void source
+            .write(target, false)
+            .then(() => router.invalidate())
+            .catch((err: unknown) => {
+              toast.error(
+                err instanceof Error ? err.message : 'Could not unfile it',
+                { sticky: true },
+              )
+            }),
+      },
+    })
+  }
+
+  return (
+    <button
+      type="button"
+      data-file-guess={guess.target.entityId}
+      disabled={busy}
+      onClick={() => void file()}
+      className={cn(OFFER_BUTTON, 'pr-1.5')}
+    >
+      <span className="min-w-0 truncate">File under {guess.name}</span>
+      <span
+        aria-hidden
+        className="flex h-4 shrink-0 items-center rounded-md border border-rule px-0.75 mono text-field text-graphite"
+      >
+        ↵
+      </span>
+    </button>
+  )
+}
+
+/** A button that opens the `File under…` popover beside it. */
+function FileUnderPopover({
+  source,
+  className,
+  children,
+}: {
+  source: FileUnderSource
+  className: string
+  children: string
+}) {
+  const [open, setOpen] = useState(false)
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button type="button" data-file-under className={className}>
+          <span className="min-w-0 truncate">{children}</span>
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-85 p-0">
+        {open ? <FileUnderPanel source={source} /> : null}
+      </PopoverContent>
+    </Popover>
   )
 }

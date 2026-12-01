@@ -15,6 +15,7 @@ import {
 } from '#/lib/documents/file-under'
 import type { FileUnderBand } from '#/lib/documents/file-under'
 import { canRead } from '#/lib/server/shared'
+import { NAMED_IN_THE_NOTE } from './named-band'
 import { notesQuery } from './query'
 
 /**
@@ -89,7 +90,7 @@ export const noteFileUnderOptionsProgram = Effect.fn('noteFileUnderOptions')(
       .slice(0, BAND_ROWS)
     const bands: Array<FileUnderBand> = []
     if (named.length > 0)
-      bands.push({ label: 'Named in the note', options: named })
+      bands.push({ label: NAMED_IN_THE_NOTE, options: named })
     if (recent.length > 0) bands.push({ label: 'Recent', options: recent })
     if (bands.length === 0)
       bands.push({ label: 'Recent', options: yield* newestRecords(BAND_ROWS) })

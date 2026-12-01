@@ -33,6 +33,7 @@ import {
 } from '#/lib/documents/files-tab'
 import type { StateWord } from '#/lib/documents/files-tab'
 import { storageLinkProvider } from '#/lib/documents/storage-link'
+import { documentFileUnder } from '#/lib/documents/file-under-writes'
 import { useClock } from '#/components/clock'
 import { cn } from '#/lib/utils'
 
@@ -349,7 +350,7 @@ export function FileRow({
             icon: <icon.unfile />,
             onSelect: () =>
               void unfileWithUndo({
-                documentId: doc.id,
+                source: documentFileUnder(doc.id),
                 target: { kind: 'record', entityId: recordId },
                 name: recordName,
                 refresh: () => router.invalidate(),
