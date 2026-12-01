@@ -157,7 +157,7 @@ function NotePage() {
                 {...(writeUp === null
                   ? {}
                   : { lead: <WriteUpLead brand={noteBrand(note.via)} /> })}
-                writtenAt={note.createdAt}
+                day={writeUp?.meeting.startsAt ?? note.createdAt}
                 title={
                   <NoteTitleField
                     value={title}

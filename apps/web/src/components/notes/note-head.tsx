@@ -220,7 +220,7 @@ export function NoteBar({
 export function NoteLetterhead({
   stamp,
   lead,
-  writtenAt,
+  day,
   title,
   byline,
   replaced = false,
@@ -229,7 +229,12 @@ export function NoteLetterhead({
   stamp: ReactNode
   /** What leads the date instead of a stamp: a write-up's mark and word. */
   lead?: ReactNode
-  writtenAt: string
+  /**
+   * The day the line prints, as an ISO instant: when a note was written, or
+   * the day of the meeting a write-up writes up, so the line and the leaf
+   * in the margin name one day.
+   */
+  day: string
   title: ReactNode
   byline: ReactNode
   /** A note a newer version replaced: the title goes graphite. */
@@ -237,11 +242,11 @@ export function NoteLetterhead({
 }) {
   const date = (
     <time
-      dateTime={writtenAt}
+      dateTime={day}
       data-letterhead-date
       className="label-caps font-normal text-graphite"
     >
-      {formatFullDay(writtenAt)}
+      {formatFullDay(day)}
     </time>
   )
   return (

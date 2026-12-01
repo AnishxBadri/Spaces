@@ -188,6 +188,7 @@ export function NoteMoreMenu({
   title,
   kind,
   saveNewVersion,
+  onGone,
 }: {
   noteId: string
   title: string
@@ -198,6 +199,12 @@ export function NoteMoreMenu({
    * null when the pending edit did not land and no copy was made.
    */
   saveNewVersion: () => Promise<string | null>
+  /**
+   * Where the reader goes the moment they confirm a delete, before it is
+   * sent. The page leaves for the Notes list; a window closes instead, so
+   * the record behind it stays.
+   */
+  onGone?: (() => Promise<unknown>) | undefined
 }) {
   const navigate = useNavigate()
   const { deleteNote, deleteDialog } = useDeleteNote()
@@ -247,8 +254,9 @@ export function NoteMoreMenu({
           onTemplate: () => setTemplating(true),
           onCopyLink: copyLink,
           onDelete: () =>
-            void deleteNote({ id: noteId }, () =>
-              navigate({ to: '/notes', ignoreBlocker: true }),
+            void deleteNote(
+              { id: noteId },
+              onGone ?? (() => navigate({ to: '/notes', ignoreBlocker: true })),
             ),
         })}
       />

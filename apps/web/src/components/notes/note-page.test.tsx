@@ -220,7 +220,7 @@ function Letterhead({ note }: { note: NoteData }) {
   return (
     <NoteLetterhead
       stamp={note.kind === 'memo' ? <KindStamp kind={note.kind} /> : null}
-      writtenAt={note.createdAt}
+      day={note.createdAt}
       title={<NoteTitleField value={note.title} onChange={noop} />}
       byline={<NoteByline note={note} />}
       replaced={note.replacedBy !== null}

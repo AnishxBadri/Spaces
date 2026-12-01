@@ -444,6 +444,12 @@ function OpenNote({
             const { id } = await saveNoteAsNewVersion({ data: { id: note.id } })
             return id
           }}
+          // The pending edit lands before the delete is sent, so the close
+          // has nothing left to save on a note that is going.
+          onGone={async () => {
+            await save.flushNow()
+            onDone()
+          }}
         />
         <WindowControls page={<OpenAsPage onClick={onOpenPage} />} />
       </WindowHead>
@@ -460,7 +466,7 @@ function OpenNote({
               {...(writeUp === null
                 ? {}
                 : { lead: <WriteUpLead brand={noteBrand(note.via)} /> })}
-              writtenAt={note.createdAt}
+              day={writeUp?.meeting.startsAt ?? note.createdAt}
               title={
                 <NoteTitleField
                   ref={titleField}
