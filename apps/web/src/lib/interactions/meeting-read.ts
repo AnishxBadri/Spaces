@@ -142,6 +142,12 @@ const meetingMeta = (meta: InteractionMeta | null): MeetingMeta | null =>
 const endOf = (startsAt: Date, meta: MeetingMeta | null): string =>
   meta?.ends_at ?? startsAt.toISOString()
 
+/** A meeting's or a call's end from its stored meta, else its start. */
+export const meetingEndsAt = (
+  startsAt: Date,
+  meta: InteractionMeta | null,
+): string => endOf(startsAt, meetingMeta(meta))
+
 /** A linked record with what the reads need beyond `MeetingRecord`. */
 type LinkedRecord = MeetingRecord & {
   emails: Array<string>

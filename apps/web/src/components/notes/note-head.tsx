@@ -210,10 +210,12 @@ export function NoteBar({
  * The sheet's letterhead: the stamp at the left and the date at the right
  * (a plain note has no stamp, and its date stands alone at the left), then
  * the title in serif and the byline. Nothing else: no word count, no
- * section count.
+ * section count. A `lead` takes the stamp's place and the date follows it
+ * on the left.
  */
 export function NoteLetterhead({
   stamp,
+  lead,
   writtenAt,
   title,
   byline,
@@ -221,23 +223,37 @@ export function NoteLetterhead({
 }: {
   /** A memo's `MEMO ⌄`, the kind menu; null for a plain note. */
   stamp: ReactNode
+  /** What leads the date instead of a stamp: a write-up's mark and word. */
+  lead?: ReactNode
   writtenAt: string
   title: ReactNode
   byline: ReactNode
   /** A note a newer version replaced: the title goes graphite. */
   replaced?: boolean
 }) {
+  const date = (
+    <time
+      dateTime={writtenAt}
+      data-letterhead-date
+      className="label-caps font-normal text-graphite"
+    >
+      {formatFullDay(writtenAt)}
+    </time>
+  )
   return (
     <div data-letterhead>
       <div className="flex h-5.5 items-center justify-between gap-3">
-        {stamp}
-        <time
-          dateTime={writtenAt}
-          data-letterhead-date
-          className="label-caps font-normal text-graphite"
-        >
-          {formatFullDay(writtenAt)}
-        </time>
+        {lead === undefined ? (
+          <>
+            {stamp}
+            {date}
+          </>
+        ) : (
+          <span className="flex min-w-0 items-center gap-2">
+            {lead}
+            {date}
+          </span>
+        )}
       </div>
       <div className="flex flex-col gap-1.5 pt-3.5">
         <h1 className={cn('min-w-0', replaced && 'text-graphite')}>{title}</h1>

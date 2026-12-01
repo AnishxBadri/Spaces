@@ -11,6 +11,7 @@ const reads = vi.hoisted(() => ({
   getNote: vi.fn<() => Promise<{ id: string } | null>>(),
   listSpaces: vi.fn(() => Promise.resolve([])),
   listTermsForNote: vi.fn(() => Promise.resolve([])),
+  getNoteWriteUp: vi.fn(() => Promise.resolve(null)),
 }))
 
 vi.mock('#/lib/server-fns', () => reads)
@@ -32,12 +33,13 @@ afterEach(() => {
 })
 
 describe('loadNotePage', () => {
-  it('resolves the note with the spaces and terms beside it', async () => {
+  it('resolves the note with the spaces, terms and write-up beside it', async () => {
     reads.getNote.mockResolvedValue({ id: ID })
     await expect(loadNotePage(ID)).resolves.toEqual({
       note: { id: ID },
       allSpaces: [],
       terms: [],
+      writeUp: null,
     })
   })
 

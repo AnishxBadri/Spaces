@@ -72,7 +72,9 @@ export function NoteSheet({
           <div
             data-sheet-close={rule}
             className={cn(
-              'mt-5 border-t border-hairline',
+              'border-t border-hairline',
+              // Rows under the title end on the rule; a bare title stands off it.
+              (underTitle ?? null) === null && 'mt-5',
               rule === 'double' && 'h-1 border-b',
             )}
           />

@@ -12,18 +12,9 @@ import {
 } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { db } from '@spaces/db'
-import {
-  entity,
-  interaction,
-  note,
-  noteStar,
-  suggestion,
-} from '@spaces/db/schema'
+import { entity, interaction, note, noteStar } from '@spaces/db/schema'
 import { user } from '@spaces/db/schema/auth'
-import { ref } from '@spaces/core/context/ref'
-import { readTaskPayload } from '@spaces/core/ai/task'
 import { documentFilingEdgesProgram } from '#/lib/server/shared'
-import { writeUpRef } from '#/lib/tasks/action-items'
 import { notePreview } from './excerpt'
 import type { NoteFiling, NotesTab } from './list-view'
 import { NO_NOTES_FILTERS } from './notes-filter'
@@ -32,6 +23,7 @@ import { notesFilterConditions, notesSearchSql } from './notes-filter-sql'
 import type { NoteKind } from './ordering'
 import { notesQuery } from './query'
 import { notesViaProgram } from './via'
+import { pendingActionItemsProgram } from './write-up'
 import type { NoteVia } from './via-mark'
 
 /**
@@ -242,7 +234,7 @@ export const notesListProgram = Effect.fn('notesList')(function* (
   const ids = rows.map((r) => r.id)
   const filings = yield* documentFilingEdgesProgram(ids)
   const via = yield* notesViaProgram(ids)
-  const pending = yield* pendingItemsProgram(
+  const pending = yield* pendingActionItemsProgram(
     rows.filter((r) => r.writeUp).map((r) => r.id),
   )
 
@@ -257,7 +249,7 @@ export const notesListProgram = Effect.fn('notesList')(function* (
       author: { id: r.authorId, name: r.author },
       writeUp: r.writeUp,
       via: via.get(r.id) ?? null,
-      pendingItems: pending.get(r.id) ?? 0,
+      pendingItems: pending.get(r.id)?.length ?? 0,
       // Records lead, then spaces, each by name, as a file's lane reads.
       filed: (filings.get(r.id) ?? []).map((e) => ({
         id: e.id,
@@ -299,43 +291,6 @@ const namedFiltersProgram = Effect.fn('notesList.named')(function* (
           db.select({ name: user.name }).from(user).where(eq(user.id, by)),
         )).at(0)
   return { under: record?.name ?? null, by: member?.name ?? null }
-})
-
-/**
- * Each write-up's pending action items: the open `task` suggestions that
- * cite it beside its meeting, the same ones the Tasks page's band, Today
- * and the meeting decide. Adding one as a task or skipping it closes it.
- */
-const pendingItemsProgram = Effect.fn('notesList.pending')(function* (
-  noteIds: ReadonlyArray<string>,
-) {
-  const out = new Map<string, number>()
-  if (noteIds.length === 0) return out
-  const open = yield* notesQuery(() =>
-    db
-      .select({ refs: suggestion.refs, payload: suggestion.payload })
-      .from(suggestion)
-      .where(
-        and(
-          eq(suggestion.kind, 'task'),
-          eq(suggestion.status, 'open'),
-          sql`${suggestion.refs} && array[${sql.join(
-            noteIds.map((id) => sql`${ref.note(id)}`),
-            sql`, `,
-          )}]::text[]`,
-          // As the Tasks band: an archived record's items wait on its page.
-          sql`not exists (select 1 from entity ae where ae.id = ${suggestion.entityId} and ae.archived_at is not null)`,
-        ),
-      ),
-  )
-  const wanted = new Set(noteIds)
-  for (const s of open) {
-    const noteId = writeUpRef(s.refs)
-    if (noteId === null || !wanted.has(noteId)) continue
-    if (readTaskPayload(s.payload) === null) continue
-    out.set(noteId, (out.get(noteId) ?? 0) + 1)
-  }
-  return out
 })
 
 /** {@link notesListProgram}, for a caller that is not a program. */

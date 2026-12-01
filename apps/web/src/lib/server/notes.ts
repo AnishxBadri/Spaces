@@ -22,6 +22,8 @@ import { uuidString } from '@spaces/core/attributes/registry'
 import { input } from './input'
 import { serverQueryIn } from './query'
 
+export type { NoteWriteUp, PendingActionItem } from '#/lib/notes/write-up'
+
 const serverQuery = serverQueryIn('notes')
 
 const uuid = Schema.String.check(Schema.isUUID())
@@ -282,6 +284,19 @@ export const getNote = createServerFn()
         Effect.catchTag('NoteRefused', () => Effect.succeed(null)),
       ),
     )
+  })
+
+/**
+ * A meeting's write-up as its sheet reads it: the meeting it writes up and
+ * its pending action items. `null` for a note no meeting or call names as
+ * its write-up, and for one the reader may not read.
+ */
+export const getNoteWriteUp = createServerFn()
+  .validator(input(Schema.Struct({ id: uuid })))
+  .handler(async ({ data }) => {
+    const u = await requireUser()
+    const { noteWriteUpProgram } = await import('../notes/write-up')
+    return Effect.runPromise(noteWriteUpProgram(u.id, data.id))
   })
 
 /**
