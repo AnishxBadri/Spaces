@@ -34,7 +34,7 @@ const query = <T>(run: () => Promise<T>) =>
   })
 
 /** The write-up an item was read from: the note it cites beside its meeting. */
-function writeUpRef(refs: ReadonlyArray<string>): string | null {
+export function writeUpRef(refs: ReadonlyArray<string>): string | null {
   const parsed = refs.map(parseRef)
   if (!parsed.some((r) => r?.kind === 'interaction')) return null
   for (const r of parsed) if (r?.kind === 'note') return r.entityId

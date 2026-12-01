@@ -1,26 +1,33 @@
-import {
-  createFileRoute,
-  Link,
-  useNavigate,
-  useRouter,
-} from '@tanstack/react-router'
-import { useState } from 'react'
-import type { ReactNode } from 'react'
+import { createFileRoute, useRouter } from '@tanstack/react-router'
+import { useId } from 'react'
 import { EmptyState } from '#/components/empty-state'
-import { Band, Day, FoldRow, LedgerRow } from '#/components/ledger-section'
 import { NewButton, SplitNewButton } from '#/components/new-button'
-import { NOTE_KIND_LABEL, NoteKindIcon } from '#/components/note-kind-icon'
-import { Card, PageBody, PageHeader } from '#/components/page-header'
+import { NotesLedger } from '#/components/notes/notes-ledger'
+import { NotesToolbar } from '#/components/notes/notes-toolbar'
+import { Card, ListPage, PageBody, PageHeader } from '#/components/page-header'
 import { useLoggedRouteError } from '#/components/record/record-parts'
 import { ListErrorRow, ListLoadingRow } from '#/components/table/list-states'
 import { TemplatePicker } from '#/components/templates'
-import { FolderBody, Tabs } from '#/components/ui/tabs'
 import { createNote, createNoteFromTemplate, listNotes } from '#/lib/server-fns'
+import { notesSearch } from '#/lib/notes/list-view'
+import type { NotesTab } from '#/lib/notes/list-view'
 import { useHotkey } from '#/lib/use-hotkey'
-import { useClock } from '#/components/clock'
 
+/** The open tab: `All` when the address names none. */
+const tabOf = (tab: Exclude<NotesTab, 'all'> | undefined): NotesTab =>
+  tab ?? 'all'
+
+/**
+ * `/notes`: every note the reader may read, as one folder. A fixed pane:
+ * the head, the tab bar and the foot stay while the rows scroll inside the
+ * folder, under date bands by the day each note was last edited.
+ * - The address holds the tab (`?tab=memos`), so reload, Back and a link
+ *   land on the same list; `loaderDeps` re-runs the loader when it changes.
+ */
 export const Route = createFileRoute('/_app/notes')({
-  loader: () => listNotes(),
+  validateSearch: notesSearch,
+  loaderDeps: ({ search }) => ({ tab: tabOf(search.tab) }),
+  loader: ({ deps }) => listNotes({ data: { tab: deps.tab } }),
   component: NotesPage,
   pendingComponent: NotesPending,
   errorComponent: NotesLoadFailed,
@@ -33,14 +40,14 @@ const STATE_CARD = '[&>[data-list-state]]:border-b-0'
 /** The list while it loads: the head with no actions yet, one loading row. */
 function NotesPending() {
   return (
-    <div className="flex min-h-full flex-col">
+    <ListPage>
       <PageHeader index title="Notes" />
       <PageBody>
         <Card label="Notes" className={STATE_CARD}>
           <ListLoadingRow plural="Notes" />
         </Card>
       </PageBody>
-    </div>
+    </ListPage>
   )
 }
 
@@ -49,7 +56,7 @@ function NotesLoadFailed({ error }: { error: unknown }) {
   const router = useRouter()
   useLoggedRouteError(error)
   return (
-    <div className="flex min-h-full flex-col">
+    <ListPage>
       <PageHeader index title="Notes" />
       <PageBody>
         <Card label="Notes" className={STATE_CARD}>
@@ -59,37 +66,17 @@ function NotesLoadFailed({ error }: { error: unknown }) {
           />
         </Card>
       </PageBody>
-    </div>
+    </ListPage>
   )
 }
 
-type NoteRow = Awaited<ReturnType<typeof listNotes>>[number]
-
-/** ISO Monday 00:00 local, as an ISO string for lexical comparison. */
-function startOfWeekIso(now: Date) {
-  const d = new Date(now)
-  d.setDate(d.getDate() - ((d.getDay() + 6) % 7))
-  d.setHours(0, 0, 0, 0)
-  return d.toISOString()
-}
-
-type NotesTab = 'all' | 'memos'
-
-/** How many rows `Earlier` shows before its fold. */
-const EARLIER_SHOWN = 20
-
-/**
- * Notes are one card split by recency: what moved this week, then the rest,
- * folded past `EARLIER_SHOWN`, under two date bands that carry no count.
- * Every row leads on its kind's glyph and ends on a mono day lane; the
- * snippet takes what is left. A Memos tab joins All once a memo exists.
- */
 function NotesPage() {
-  const notes = Route.useLoaderData()
-  const navigate = useNavigate()
-  const { now } = useClock()
-  const [unfolded, setUnfolded] = useState(false)
-  const [tab, setTab] = useState<NotesTab>('all')
+  // The page's title and the open tab name the list to a screen reader.
+  const titleId = useId()
+  const tabId = useId()
+  const { rows, counts } = Route.useLoaderData()
+  const { tab = 'all' } = Route.useSearch()
+  const navigate = Route.useNavigate()
 
   async function newNote() {
     const { id } = await createNote()
@@ -97,31 +84,14 @@ function NotesPage() {
   }
   useHotkey('n', () => void newNote())
 
-  const memos = notes.filter((n) => n.kind === 'memo')
-  const shown = tab === 'memos' && memos.length > 0 ? memos : notes
-  const weekStart = startOfWeekIso(new Date(now))
-  const thisWeek = shown.filter((n) => n.updatedAt >= weekStart)
-  const earlier = shown.filter((n) => n.updatedAt < weekStart)
-  const tabs =
-    memos.length > 0 ? (
-      <Tabs
-        label="Notes"
-        items={[
-          { id: 'all', label: 'All', count: notes.length },
-          { id: 'memos', label: 'Memos', count: memos.length },
-        ]}
-        value={tab}
-        onValueChange={setTab}
-      />
-    ) : null
-
   return (
-    <div className="flex min-h-full flex-col">
+    <ListPage>
       <PageHeader
-        index
         title="Notes"
+        titleId={titleId}
+        index
         action={
-          notes.length > 0 ? (
+          counts.all > 0 ? (
             <SplitNewButton
               noun="note"
               shortcut="N"
@@ -144,101 +114,39 @@ function NotesPage() {
             />
           ) : null
         }
-        tabs={tabs ?? undefined}
       />
-
-      {notes.length === 0 ? (
+      {counts.all === 0 ? (
         <EmptyState
           kind="notes"
           title="No notes yet"
           action={<NewButton noun="note" shortcut="N" onClick={newNote} />}
         />
       ) : (
-        <PageBody className={tabs === null ? undefined : 'pt-0'}>
-          <NotesBox folder={tabs !== null}>
-            {thisWeek.length > 0 ? (
-              <section aria-label="This week">
-                <Band label="This week" />
-                <ol>
-                  {thisWeek.map((n) => (
-                    <NoteLedgerRow key={n.id} note={n} />
-                  ))}
-                </ol>
-              </section>
-            ) : null}
-            {earlier.length > 0 ? (
-              <section aria-label="Earlier">
-                <Band label="Earlier" />
-                <ol>
-                  {(unfolded ? earlier : earlier.slice(0, EARLIER_SHOWN)).map(
-                    (n) => (
-                      <NoteLedgerRow key={n.id} note={n} />
-                    ),
-                  )}
-                  {!unfolded && earlier.length > EARLIER_SHOWN ? (
-                    <li>
-                      <FoldRow
-                        hidden={earlier.length - EARLIER_SHOWN}
-                        onShow={() => setUnfolded(true)}
-                        className="border-t-0"
-                      />
-                    </li>
-                  ) : null}
-                </ol>
-              </section>
-            ) : null}
-          </NotesBox>
-        </PageBody>
+        <>
+          <NotesToolbar
+            tab={tab}
+            counts={counts}
+            onTabChange={(t) =>
+              void navigate({
+                search: (prev) => ({
+                  ...prev,
+                  tab: t === 'all' ? undefined : t,
+                }),
+                replace: true,
+                resetScroll: false,
+              })
+            }
+            labelId={tabId}
+          />
+          <PageBody className="min-h-0 pt-0">
+            <NotesLedger
+              rows={rows}
+              labelledBy={`${titleId} ${tabId}`}
+              empty="Nothing here yet."
+            />
+          </PageBody>
+        </>
       )}
-    </div>
-  )
-}
-
-/** The ledger's sheet: the folder's body under the tabs, else a card. */
-function NotesBox({
-  folder,
-  children,
-}: {
-  folder: boolean
-  children: ReactNode
-}) {
-  return folder ? (
-    <FolderBody label="Notes">{children}</FolderBody>
-  ) : (
-    <Card label="Notes">{children}</Card>
-  )
-}
-
-/**
- * One note: kind glyph, title, snippet, and the day it was last edited on
- * the 88px no-wrap lane, so a day from another year holds one line. Below
- * `sm` the snippet goes and the title takes the row.
- */
-function NoteLedgerRow({ note }: { note: NoteRow }) {
-  return (
-    <LedgerRow>
-      <Link
-        to="/notes/$noteId"
-        params={{ noteId: note.id }}
-        className="focus-ring-inset -mx-(--inset) flex h-full min-w-0 flex-1 items-center gap-3 px-(--inset) transition-colors hover:bg-bone"
-      >
-        <span title={NOTE_KIND_LABEL[note.kind]} className="flex shrink-0">
-          <NoteKindIcon kind={note.kind} className="size-4 text-graphite" />
-        </span>
-        <span
-          data-note-title
-          className="min-w-0 flex-1 truncate text-body font-medium sm:max-w-[40%] sm:flex-none sm:shrink-0"
-        >
-          {note.title}
-        </span>
-        <span
-          data-note-snippet
-          className="min-w-0 flex-1 truncate text-ui text-graphite max-sm:hidden"
-        >
-          {note.snippet || 'Empty so far'}
-        </span>
-        <Day at={note.updatedAt} />
-      </Link>
-    </LedgerRow>
+    </ListPage>
   )
 }

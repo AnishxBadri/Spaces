@@ -191,7 +191,7 @@ describe('E1 · the 24px edge', () => {
     expect(read('routes/_app/today.tsx')).toContain('<PageBody>')
     // A list's table hangs from its bar inside the PageBody gutter.
     // `min-h-0`: in the fixed pane the body may shrink to what is left.
-    for (const list of ['companies', 'people', 'deals', 'files'])
+    for (const list of ['companies', 'people', 'deals', 'files', 'notes'])
       expect(read(`routes/_app/${list}.tsx`), list).toMatch(
         /<PageBody className=(?:"min-h-0 pt-0"|\{cn\('pt-0', asTable && 'min-h-0'\)\})>/,
       )
@@ -203,8 +203,9 @@ describe('E1 · the 24px edge', () => {
       <ReadoutStrip boxed readouts={[{ label: 'Value', value: '$1M' }]} />,
     )
     expect(classesOf(strip, 'min-w-28')).toContain('px-(--inset)')
-    // Notes: one card (or the folder's body) under This week and Earlier.
-    expect(read('routes/_app/notes.tsx')).toMatch(/<Card label="Notes">/)
+    // Notes: while it loads or fails, one card; once read, the folder's body.
+    expect(read('routes/_app/notes.tsx')).toMatch(/<Card label="Notes"/)
+    expect(read('components/notes/notes-ledger.tsx')).toMatch(/<FolderBody\b/)
   })
 })
 
@@ -388,10 +389,14 @@ describe('E10 · one ink object on a page: the folder', () => {
       expect(read(`routes/_app/${list}.tsx`), list).toMatch(
         /<RecordTable\s+joined[^>]*?\n\s+folder\n/,
       )
-    // Files is a ledger, not a table: its body is the folder itself.
-    expect(read('components/files/files-ledger.tsx')).toMatch(
-      /<FolderBody\b[\s\S]*<ListFoot\s+folder\n/,
-    )
+    // Files and Notes are ledgers, not tables: the body is the folder itself.
+    for (const ledger of [
+      'components/files/files-ledger.tsx',
+      'components/notes/notes-ledger.tsx',
+    ])
+      expect(read(ledger), ledger).toMatch(
+        /<FolderBody\b[\s\S]*<ListFoot\s+folder\n/,
+      )
     expect(read('routes/_app/portfolio.tsx')).not.toMatch(/\bfolder\b/)
     const table = read('components/table/record-table.tsx')
     expect(table).toContain("folder ? 'border-hairline' : 'border-rule'")
@@ -404,6 +409,7 @@ describe('E10 · one ink object on a page: the folder', () => {
       'deals',
       'o.$objectSlug',
       'files',
+      'notes',
       'portfolio',
       'tasks',
     ]) {
@@ -434,15 +440,14 @@ describe('E10 · one ink object on a page: the folder', () => {
     // Pages whose tabs ride the head: one folder body under them.
     for (const [page, bodies] of [
       ['routes/_app/meetings.tsx', 1],
-      ['routes/_app/notes.tsx', 1],
+      ['components/notes/notes-ledger.tsx', 1],
       ['routes/_app/review.tsx', 1],
       ['routes/_app/tasks.tsx', 1],
     ] as const) {
       const n = read(page).match(/<FolderBody\b/g)?.length ?? 0
       expect(n, page).toBe(bodies)
     }
-    // Notes and Review fall back to a card when they have no tabs.
-    expect(read('routes/_app/notes.tsx')).toContain('<Card label="Notes">')
+    // Review falls back to a card when it has no tabs.
     expect(read('routes/_app/review.tsx')).toContain('<Card label="Review"')
     // Pages with no tab bar draw no hairline sheet.
     for (const page of [
@@ -862,6 +867,7 @@ describe('E7 · one icon list, one brand mark', () => {
       'components/meetings/date-leaf.tsx',
       'components/meetings/reply-mark.tsx',
       'components/note-kind-icon.tsx',
+      'components/notes/note-glyph.tsx',
       'components/provider-mark.tsx',
       'components/record/record-parts.tsx',
       'components/space-overview.tsx',
@@ -880,8 +886,9 @@ describe('E7 · one icon list, one brand mark', () => {
 
 describe('E8 · a date band carries no count', () => {
   it('bands the Notes list with no count', () => {
-    const notes = read('routes/_app/notes.tsx')
-    expect(notes).toMatch(/<Band label="This week" \/>/)
-    expect(notes).toMatch(/<Band label="Earlier" \/>/)
+    // Each date band prints its label alone: `This week`, `October`.
+    expect(read('components/notes/notes-ledger.tsx')).toMatch(
+      /<Band label=\{band\.label\} className="[^"]*" \/>/,
+    )
   })
 })

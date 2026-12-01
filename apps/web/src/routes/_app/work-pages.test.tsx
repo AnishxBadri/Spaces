@@ -23,7 +23,8 @@ import { ClockProvider } from '#/components/clock'
  * - Tasks: the title and `+ New task`, `Open n · Done` with `Mine · Everyone`,
  *   the urgency bands and the two rows, the row `···`, an older `?record=`
  *   reading as `about`, and a tab with nothing in it.
- * - Notes: the meta line, `This week` and `Earlier` bands, the fold.
+ * - Notes: the tabs and their counts, the date bands, a row's sheet and
+ *   lanes, the foot, and the rows scrolling inside the folder.
  * - Meetings: the tab bar counted by the server, not by the rows sent.
  * - Mandate: the meta and the save state, sans labels, the geography field.
  * - Review: the title and Scan alone, the lane tabs, Dismiss never Reject.
@@ -397,94 +398,130 @@ describe('Tasks', () => {
 
 // ---------------------------------------------------------------------------
 
-const aNote = (i: number, updatedAt: string, kind = 'note') => ({
+const aNote = (
+  i: number,
+  updatedAt: string,
+  more: Partial<{
+    kind: 'note' | 'memo'
+    writeUp: boolean
+    via: { tool: string; author: string } | null
+    pendingItems: number
+    filed: Array<{ id: string; name: string; kind: 'record' | 'space' }>
+    person: string | null
+    firstLine: string
+  }> = {},
+) => ({
   id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
   title: `Note ${i}`,
-  snippet: 'Body',
-  kind,
+  kind: 'note',
+  firstLine: 'Body',
   updatedAt,
+  writeUp: false,
+  via: null,
+  pendingItems: 0,
+  filed: [],
+  person: null,
+  ...more,
 })
 
+const filing = (name: string) => ({ id: name, name, kind: 'record' as const })
+
 describe('Notes', () => {
-  it('is one sheet banded This week and Earlier with no counts, kinds as glyphs, a Memos tab, and folds Earlier past 20', async () => {
-    const notes = [
-      aNote(1, '2026-10-14T10:00:00.000Z', 'memo'),
-      aNote(2, '2026-10-13T10:00:00.000Z'),
-      aNote(3, '2026-10-12T10:00:00.000Z'),
-      ...Array.from({ length: 23 }, (_, i) =>
-        aNote(10 + i, '2026-09-01T10:00:00.000Z'),
-      ),
+  it('is one folder of kind tabs over date bands, the rows scrolling inside it', async () => {
+    const rows = [
+      aNote(1, '2026-10-14T10:00:00.000Z', { kind: 'memo' }),
+      aNote(2, '2026-10-13T10:00:00.000Z', {
+        writeUp: true,
+        via: { tool: 'Granola', author: 'Anish Badri' },
+        pendingItems: 2,
+      }),
+      aNote(3, '2026-10-08T10:00:00.000Z'),
+      aNote(4, '2026-09-01T10:00:00.000Z'),
     ]
-    await mount('notes', '/notes', () => notes)
+    await mount('notes', '/notes', () => ({
+      rows,
+      counts: { all: 4, memos: 1, 'write-ups': 0 },
+    }))
     await until('the head', () => title() === 'Notes')
-    // No count line under the title: the All tab carries the count.
     expect(headMeta()).toBeNull()
     expect(head()).toEqual(['New note'])
     const split = document.querySelector('[data-split-new]')
-    expect(split?.querySelector('[data-new-button]')?.textContent).toBe(
-      'New note',
-    )
     expect(
       split?.querySelector('[data-split-new-menu]')?.getAttribute('aria-label'),
     ).toBe('New note from a template')
-    expect(
-      Array.from(document.querySelectorAll('[role="tab"]')).map(
-        (t) => t.textContent,
-      ),
-    ).toEqual(['All26', 'Memos1'])
-    // One sheet — the folder's body under the tabs — two date bands, no
-    // count on either.
+    // Three tabs, counted; one with nothing in it is dimmed, uncounted.
+    const tabs = Array.from(document.querySelectorAll('[role="tab"]'))
+    expect(tabs.map((t) => t.textContent)).toEqual([
+      'All4',
+      'Memos1',
+      'Write-ups',
+    ])
+    expect(tabs.at(2)?.hasAttribute('data-empty')).toBe(true)
+    // One folder, the page a fixed pane whose rows scroll inside it.
     expect(document.querySelectorAll('[data-card]')).toHaveLength(0)
-    const sheets = document.querySelectorAll('[data-folder]')
-    expect(sheets).toHaveLength(1)
-    expect(sheets.item(0).className).toContain('folder')
-    expect(text('[data-band] h3')).toEqual(['This week', 'Earlier'])
-    expect(document.querySelector('[data-section-count]')).toBeNull()
-    expect(document.querySelector('[data-band] .tabular')).toBeNull()
-    expect(document.body.textContent).not.toMatch(/W\d\d/)
+    expect(document.querySelectorAll('[data-folder]')).toHaveLength(1)
     expect(
-      Array.from(document.querySelectorAll('[data-note-kind]'))
-        .slice(0, 3)
-        .map((el) => el.getAttribute('data-note-kind')),
-    ).toEqual(['memo', 'note', 'note'])
-    // A memo's glyph is graphite like a note's: the seal tells them apart.
-    for (const glyph of document.querySelectorAll('[data-note-kind]')) {
-      const classes = (glyph.getAttribute('class') ?? '').split(' ')
-      expect(classes).toContain('text-graphite')
-      expect(classes).not.toContain('text-foreground')
-    }
-    expect(document.querySelector('[data-kind-lane]')).toBeNull()
-    const earlier = () =>
-      document.querySelector('section[aria-label="Earlier"]')
-    const fold = document.querySelector('[data-fold-row]')
-    expect(fold?.textContent).toBe('3 more')
-    expect(earlier()?.querySelectorAll('a')).toHaveLength(20)
-    await act(async () => {
-      if (fold instanceof HTMLElement) fold.click()
-    })
-    expect(earlier()?.querySelectorAll('a')).toHaveLength(23)
+      document
+        .querySelector('[data-list-page]')
+        ?.getAttribute('data-list-page'),
+    ).toBe('true')
+    const ledger = document.querySelector('[data-notes-ledger]')
+    expect(ledger?.className.split(' ')).toEqual(
+      expect.arrayContaining(['md:overflow-y-auto', 'md:min-h-0']),
+    )
+    // Bands by the day last edited, no counts; each sticks under the bar.
+    expect(text('[data-band] h3')).toEqual([
+      'This week',
+      'Last week',
+      'September',
+    ])
+    expect(document.querySelector('[data-band] .tabular')).toBeNull()
+    expect(document.querySelector('[data-band]')?.className).toContain(
+      'md:sticky',
+    )
+    // Each kind its own sheet; a write-up holds its recorder's logo.
+    expect(
+      Array.from(document.querySelectorAll('[data-note-sheet]')).map((el) =>
+        el.getAttribute('data-note-sheet'),
+      ),
+    ).toEqual(['memo', 'write-up', 'note', 'note'])
+    expect(
+      document
+        .querySelector('[data-note-sheet="write-up"] [data-provider-mark]')
+        ?.getAttribute('data-provider-mark'),
+    ).toBe('granola')
+    expect(text('[data-note-pending]')).toEqual(['2 action items'])
+    // Every row links to its note's page; the foot is the count.
+    expect(document.querySelectorAll('[data-note-row] a')).toHaveLength(4)
+    expect(document.querySelector('[data-table-foot]')?.textContent).toBe(
+      '4 notes',
+    )
   })
 
-  it('ends a row on the no-wrap day lane, and drops the snippet below sm', async () => {
-    await mount('notes', '/notes', () => [aNote(1, '2025-10-04T10:00:00.000Z')])
-    await until('the row', () => document.querySelector('ol a') !== null)
-    const row = document.querySelector('ol a')
-    // A day from another year holds one line on the 88px lane.
-    const day = row?.querySelector('time')
+  it('reads where a row is filed, its person only when that is news, and its day', async () => {
+    await mount('notes', '/notes', () => ({
+      rows: [
+        aNote(1, '2025-10-04T10:00:00.000Z', {
+          filed: [filing('Keyhold'), filing('Flent'), filing('Exponent')],
+          person: 'Dev Shah',
+        }),
+        aNote(2, '2025-10-03T10:00:00.000Z', { person: 'Only you' }),
+        aNote(3, '2025-10-02T10:00:00.000Z', { filed: [filing('Flent')] }),
+      ],
+      counts: { all: 3, memos: 0, 'write-ups': 0 },
+    }))
+    await until('the rows', () =>
+      Boolean(document.querySelector('[data-note-row]')),
+    )
+    expect(text('[data-note-filed]')).toEqual(['Keyhold+2', 'Unfiled', 'Flent'])
+    expect(text('[data-note-person]')).toEqual(['Dev Shah', 'Only you', ''])
+    expect(text('[data-note-line]')).toEqual(['Body', 'Body', 'Body'])
+    // A day from another year holds one line on its lane.
+    const day = document.querySelector('[data-note-row] time')
     expect(day?.textContent).toBe('4 Oct 2025')
     expect(day?.className.split(' ')).toEqual(
-      expect.arrayContaining(['w-22', 'whitespace-nowrap', 'text-right']),
+      expect.arrayContaining(['whitespace-nowrap', 'text-right']),
     )
-    expect(row?.lastElementChild).toBe(day)
-    const snippet = row?.querySelector('[data-note-snippet]')
-    expect(snippet?.textContent).toBe('Body')
-    expect(snippet?.className.split(' ')).toContain('max-sm:hidden')
-    // Below sm the title takes the row; the 40% cap is from sm up.
-    const name = row?.querySelector('[data-note-title]')?.className.split(' ')
-    expect(name).toEqual(
-      expect.arrayContaining(['flex-1', 'sm:max-w-[40%]', 'sm:flex-none']),
-    )
-    expect(name).not.toContain('max-w-[40%]')
   })
 })
 

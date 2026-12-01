@@ -15,7 +15,7 @@ import { noteWidenedSql } from '@spaces/core/writes/read/can-read-sql'
 import { canRead, requireUser } from './shared'
 import { liveSpaceSql } from '#/lib/spaces/live'
 import { noteKindInput } from '#/lib/notes/kind-input'
-import { notePreview } from '#/lib/notes/excerpt'
+import { NOTES_TABS } from '#/lib/notes/list-view'
 import { jsonValue } from '@spaces/core/json'
 import { uuidString } from '@spaces/core/attributes/registry'
 import { input } from './input'
@@ -93,28 +93,18 @@ export const listRecordNotes = createServerFn()
     return effectFn(listRecordNotesProgram)(u.id, data.entityId)
   })
 
-const listNotesProgram = Effect.fn('listNotesProgram')(function* (
-  userId: string,
-) {
-  const { listNoteRows } = yield* Effect.promise(
-    () => import('../notes/list-rows'),
-  )
-  const rows = yield* Effect.promise(() => listNoteRows(userId))
-  return rows.map((r) => ({
-    id: r.id,
-    title: r.title || 'Untitled',
-    snippet: notePreview(r.bodyMd, 140),
-    kind: r.kind,
-    updatedAt: r.updatedAt.toISOString(),
-    isPrivate: r.visibility === 'private',
-  }))
-})
-
-/** The rows are `listNoteRows`; this shapes them. */
-export const listNotes = createServerFn().handler(async () => {
-  const u = await requireUser()
-  return Effect.runPromise(listNotesProgram(u.id))
-})
+/**
+ * The Notes page's list for the open tab, with every tab's count. The read
+ * is `notesListProgram`; this only adds the reader.
+ */
+export const listNotes = createServerFn()
+  .validator(input(Schema.Struct({ tab: Schema.Literals(NOTES_TABS) })))
+  .handler(async ({ data }) => {
+    const u = await requireUser()
+    const { notesListProgram } = await import('../notes/list-rows')
+    const { effectFn } = await import('./effect')
+    return effectFn(notesListProgram)({ ...data, viewer: u })
+  })
 
 const getNoteProgram = Effect.fn('getNoteProgram')(function* (
   userId: string,

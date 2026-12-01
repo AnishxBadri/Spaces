@@ -1,0 +1,109 @@
+import { Link } from '@tanstack/react-router'
+import type { ReactNode } from 'react'
+import { useClock } from '../clock'
+import { NoteGlyph } from './note-glyph'
+import { noteBrand } from './note-mark'
+import { fileDay } from '#/lib/documents/files-ledger-view'
+import type { NotesListRow } from '#/lib/notes/list-rows'
+import { filedLane, noteSheet } from '#/lib/notes/list-view'
+
+/**
+ * One note on the Notes page, 56px and two lines: the sheet by kind, the
+ * title over the first line of the note's own text, then fixed lanes for
+ * where it is filed, the person and the day, and a last lane the row's
+ * hover controls stand in.
+ * - The row is one link to the note's page, glyph to day; the trailing
+ *   lane sits outside it, so a control there is its own click.
+ * - The person lane is blank for the reader's own shared note: only a
+ *   private note (`Only you`) or someone else's names anyone.
+ * - Narrower panes drop the lanes from the right of the title inward: the
+ *   person below `lg`, the filing below `md`.
+ */
+export function NotesRow({
+  row,
+  trail,
+}: {
+  row: NotesListRow
+  /** The hover controls, at the row's right end. */
+  trail?: ReactNode
+}) {
+  const { now } = useClock()
+  const filed = filedLane(row.filed)
+  return (
+    <li
+      data-row
+      data-note-row={row.id}
+      className="group flex h-14 items-center gap-3 border-b border-rule pr-(--inset) transition-colors duration-100 ease-out-quart hover:bg-bone"
+    >
+      <Link
+        to="/notes/$noteId"
+        params={{ noteId: row.id }}
+        className="focus-ring-inset flex h-full min-w-0 flex-1 items-center gap-3 pl-(--inset)"
+      >
+        <NoteGlyph sheet={noteSheet(row)} brand={noteBrand(row.via)} />
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="flex min-w-0 items-baseline gap-2.5">
+            <span
+              data-note-title
+              className="min-w-0 truncate text-ui font-medium text-foreground"
+            >
+              {row.title}
+            </span>
+            {row.pendingItems > 0 ? (
+              <span
+                data-note-pending
+                className="flex shrink-0 items-center gap-1.5 text-label text-graphite"
+              >
+                <span aria-hidden className="size-1.5 shrink-0 bg-primary" />
+                {row.pendingItems}{' '}
+                {row.pendingItems === 1 ? 'action item' : 'action items'}
+              </span>
+            ) : null}
+          </span>
+          {row.firstLine === '' ? null : (
+            <span
+              data-note-line
+              className="min-w-0 truncate text-label text-graphite"
+            >
+              {row.firstLine}
+            </span>
+          )}
+        </span>
+        <span
+          data-note-filed
+          className="hidden w-55 shrink-0 items-baseline gap-2 md:flex"
+        >
+          {filed === null ? (
+            <span className="text-label text-graphite">Unfiled</span>
+          ) : (
+            <>
+              <span className="min-w-0 truncate text-label text-foreground">
+                {filed.name}
+              </span>
+              {filed.more > 0 ? (
+                <span className="shrink-0 mono text-micro text-graphite">
+                  +{filed.more}
+                </span>
+              ) : null}
+            </>
+          )}
+        </span>
+        <span
+          data-note-person
+          className="hidden w-45 shrink-0 truncate text-label text-graphite lg:block"
+        >
+          {row.person}
+        </span>
+        <time
+          dateTime={row.updatedAt}
+          className="w-14 shrink-0 text-right mono text-micro whitespace-nowrap text-graphite"
+        >
+          {fileDay(row.updatedAt, now)}
+        </time>
+      </Link>
+      <span data-note-trail className="flex w-14 shrink-0 justify-end">
+        {trail}
+      </span>
+    </li>
+  )
+}
