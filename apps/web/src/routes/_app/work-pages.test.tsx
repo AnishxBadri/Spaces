@@ -428,6 +428,7 @@ const aNote = (
   pendingItems: 0,
   filed: [],
   person: null,
+  starredAt: null,
   ...more,
 })
 
@@ -482,16 +483,19 @@ describe('Notes', () => {
     expect(ledger?.className.split(' ')).toEqual(
       expect.arrayContaining(['md:overflow-y-auto', 'md:min-h-0']),
     )
-    // Bands by the day last edited, no counts; each sticks under the bar.
+    // Nothing starred: the tray holds the four most recent, then the bands
+    // by the day last edited, no counts; each date band sticks under the bar.
     expect(text('[data-band] h3')).toEqual([
+      'Recent',
       'This week',
       'Last week',
       'September',
     ])
+    expect(document.querySelectorAll('[data-note-leaf]')).toHaveLength(4)
     expect(document.querySelector('[data-band] .tabular')).toBeNull()
-    expect(document.querySelector('[data-band]')?.className).toContain(
-      'md:sticky',
-    )
+    expect(
+      document.querySelector('[data-notes-band] [data-band]')?.className,
+    ).toContain('md:sticky')
     // Each kind its own sheet; a write-up holds its recorder's logo.
     expect(
       Array.from(document.querySelectorAll('[data-note-sheet]')).map((el) =>

@@ -11,14 +11,22 @@ import {
   notesAppliedFilters,
 } from '#/components/notes/notes-filters'
 import { useDeleteNote, useDeletingNotes } from '#/components/notes/delete-note'
+import { NoteLeaf } from '#/components/notes/note-leaf'
 import { NoteRowMenu } from '#/components/notes/note-row-menu'
 import { NotesLedger } from '#/components/notes/notes-ledger'
+import { NotesTray } from '#/components/notes/notes-tray'
+import {
+  NoteStarButton,
+  usePendingStars,
+  useToggleStar,
+} from '#/components/notes/star-note'
 import { NotesToolbar } from '#/components/notes/notes-toolbar'
 import { Card, ListPage, PageBody, PageHeader } from '#/components/page-header'
 import { useLoggedRouteError } from '#/components/record/record-parts'
 import { ListErrorRow, ListLoadingRow } from '#/components/table/list-states'
 import { TemplatePicker } from '#/components/templates'
 import { createNote, createNoteFromTemplate, listNotes } from '#/lib/server-fns'
+import type { NotesListRow } from '#/lib/notes/list-rows'
 import { notesSearch } from '#/lib/notes/list-view'
 import type { NotesTab } from '#/lib/notes/list-view'
 import {
@@ -32,6 +40,8 @@ import type {
   NotesGroup,
   NotesSort,
 } from '#/lib/notes/notes-filter'
+import { notesTray } from '#/lib/notes/tray'
+import { setNotesTrayOpen, useNotesTrayOpen } from '#/lib/notes/tray-open'
 import { useHotkey } from '#/lib/use-hotkey'
 
 /** The open tab: `All` when the address names none. */
@@ -48,6 +58,9 @@ const tabOf = (tab: Exclude<NotesTab, 'all'> | undefined): NotesTab =>
  *   same list; `loaderDeps` re-runs the loader when any changes. Each is
  *   absent at its default, so the plain address stays `/notes`.
  * - The grouping is drawn here from the rows; only the sort is read.
+ * - Over the bands, the tray: the reader's starred notes (or their recent
+ *   ones) as leaves, drawn here from the same rows. A starred note leaves
+ *   the dated list for it; a search or a filter puts it aside.
  */
 export const Route = createFileRoute('/_app/notes')({
   validateSearch: notesSearch,
@@ -118,12 +131,22 @@ function NotesPage() {
   const loaded = Route.useLoaderData()
   const { counts, named } = loaded
   const { deleteNote, deleteDialog } = useDeleteNote()
-  // A note leaves the list the moment its delete is confirmed.
+  // A note leaves the list the moment its delete is confirmed, and moves
+  // the moment it is starred or unstarred.
   const deleting = useDeletingNotes()
+  const stars = usePendingStars()
+  const toggleStar = useToggleStar()
   const rows = useMemo(
-    () => loaded.rows.filter((r) => !deleting.has(r.id)),
-    [loaded.rows, deleting],
+    () =>
+      loaded.rows
+        .filter((r) => !deleting.has(r.id))
+        .map((r) => {
+          const at = stars.get(r.id)
+          return at === undefined ? r : { ...r, starredAt: at }
+        }),
+    [loaded.rows, deleting, stars],
   )
+  const trayOpen = useNotesTrayOpen()
   const search = Route.useSearch()
   const { tab = 'all', q = '', group = 'date', sort = 'edited' } = search
   const { under, by, vis, has } = search
@@ -139,6 +162,22 @@ function NotesPage() {
    * A search also drops the bands for one flat list of hits.
    */
   const narrowed = q !== '' || filtered
+  const tray = useMemo(
+    () => (narrowed ? null : notesTray(rows)),
+    [narrowed, rows],
+  )
+  // A starred note stands in the tray instead of its date band.
+  const listed = useMemo(
+    () => (tray === null ? rows : rows.filter((r) => r.starredAt === null)),
+    [tray, rows],
+  )
+  const menu = (row: NotesListRow) => (
+    <NoteRowMenu
+      row={row}
+      onStar={() => void toggleStar(row)}
+      onDelete={() => void deleteNote(row)}
+    />
+  )
 
   const go = (patch: {
     tab?: Exclude<NotesTab, 'all'> | undefined
@@ -257,11 +296,38 @@ function NotesPage() {
           />
           <PageBody className="min-h-0 pt-0">
             <NotesLedger
-              rows={rows}
+              rows={listed}
+              count={rows.length}
+              tray={
+                tray === null ? null : (
+                  <NotesTray
+                    tray={tray}
+                    open={trayOpen}
+                    onOpenChange={setNotesTrayOpen}
+                    leaf={(row) => (
+                      <NoteLeaf
+                        key={row.id}
+                        row={row}
+                        menu={menu(row)}
+                        onStarKey={() => void toggleStar(row)}
+                        onDeleteKey={() => void deleteNote(row)}
+                      />
+                    )}
+                  />
+                )
+              }
               rowTrail={(row) => (
-                <NoteRowMenu row={row} onDelete={() => void deleteNote(row)} />
+                <>
+                  <NoteStarButton
+                    title={row.title}
+                    starred={row.starredAt !== null}
+                    onToggle={() => void toggleStar(row)}
+                  />
+                  {menu(row)}
+                </>
               )}
               onRowDelete={(row) => void deleteNote(row)}
+              onRowStar={(row) => void toggleStar(row)}
               head={
                 <FilterChips
                   filters={notesAppliedFilters(

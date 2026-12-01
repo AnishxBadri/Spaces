@@ -151,6 +151,32 @@ export const note = pgTable('note', {
     .defaultNow(),
 })
 
+/**
+ * A member's star on a note: their own mark, read only by them, so it
+ * follows them to another browser and never shows for anyone else.
+ * - The pair is the key: a note is starred once per member.
+ * - `created_at` orders the Notes tray, newest star first.
+ * - Deleting the note or the member takes the star.
+ */
+export const noteStar = pgTable(
+  'note_star',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    noteId: uuid('note_id')
+      .notNull()
+      .references(() => note.entityId, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.noteId] }),
+    index('note_star_note_idx').on(t.noteId),
+  ],
+)
+
 // ---------- document (uploads, decks, and clipped URLs — sources ARE documents) ----------
 
 /**

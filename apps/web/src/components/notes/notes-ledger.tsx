@@ -15,7 +15,7 @@ import type { NotesGroup, NotesSort } from '#/lib/notes/notes-filter'
 
 /**
  * The Notes page's folder body: the filter chips when any are on, the
- * tray's place, then the bands the grouping draws (dates, records, who
+ * tray, then the bands the grouping draws (dates, records, who
  * wrote them, kinds, or none), the rows scrolling inside the folder while
  * the foot (`43 notes`) holds its bottom. A date band sticks under the tab
  * bar while its rows scroll under it.
@@ -34,12 +34,14 @@ export function NotesLedger({
   tray,
   rowTrail,
   onRowDelete,
+  onRowStar,
   head,
   group = 'date',
   sort = 'edited',
   flat = false,
   labelledBy,
   empty,
+  count = rows.length,
 }: {
   rows: ReadonlyArray<NotesListRow>
   /** Over the first band, scrolling away with the rows. */
@@ -48,6 +50,8 @@ export function NotesLedger({
   rowTrail?: ((row: NotesListRow) => ReactNode) | undefined
   /** `⌫` on a focused row. */
   onRowDelete?: ((row: NotesListRow) => void) | undefined
+  /** `S` on a focused row. */
+  onRowStar?: ((row: NotesListRow) => void) | undefined
   /** Over the rows, under the tab bar: the filters that are on. */
   head?: ReactNode
   group?: NotesGroup
@@ -58,6 +62,8 @@ export function NotesLedger({
   labelledBy: string
   /** What the folder says when the tab holds nothing. */
   empty: string
+  /** The foot's count: the rows, and the tray's starred notes over them. */
+  count?: number
 }) {
   const { today } = useClock()
   const written = sortReadsWritten(sort)
@@ -81,6 +87,7 @@ export function NotesLedger({
       day={dayOf(r)}
       trail={rowTrail?.(r)}
       onDeleteKey={onRowDelete === undefined ? undefined : () => onRowDelete(r)}
+      onStarKey={onRowStar === undefined ? undefined : () => onRowStar(r)}
     />
   )
 
@@ -94,7 +101,8 @@ export function NotesLedger({
         className="md:min-h-0 md:flex-1 md:overflow-y-auto"
       >
         {tray}
-        {rows.length === 0 ? (
+        {/* A tray of starred notes over no rows is not an empty folder. */}
+        {rows.length === 0 && (tray === undefined || tray === null) ? (
           <p
             data-list-state="none"
             className="flex h-ledger-row items-center border-b border-rule px-(--inset) text-ui text-graphite"
@@ -137,10 +145,10 @@ export function NotesLedger({
       </div>
       <ListFoot
         folder
-        {...(rows.length === 0
+        {...(count === 0
           ? {}
           : {
-              words: `${rows.length.toLocaleString('en-US')} ${rows.length === 1 ? 'note' : 'notes'}`,
+              words: `${count.toLocaleString('en-US')} ${count === 1 ? 'note' : 'notes'}`,
             })}
       />
     </FolderBody>

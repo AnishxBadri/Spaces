@@ -24,6 +24,7 @@ import {
   link,
   mandate,
   mergeEvent,
+  noteStar,
   round,
   roundCoInvestor,
   signal,
@@ -459,6 +460,18 @@ export const ENTITY_REFS: ReadonlyArray<EntityRef> = [
         'a scoped term nulled to global would assert its definition in every other space — the collision the scoping exists to prevent',
     },
     context: { role: 'item', kind: 'glossary', hop: 'standing' },
+  },
+
+  // --- note stars --------------------------------------------------------
+  {
+    key: 'note_star.note',
+    table: noteStar,
+    column: noteStar.noteId,
+    // A member's mark, as a widened email is: were notes ever merged, a
+    // member who starred both keeps one star on the survivor.
+    merge: { kind: 'repoint-or-drop', uniqueWith: [noteStar.userId] },
+    del: { kind: 'cascade' }, // a star on nothing marks nothing
+    context: null, // the reader's own bookmark, never AI-visible
   },
 
   // --- space watches -----------------------------------------------------

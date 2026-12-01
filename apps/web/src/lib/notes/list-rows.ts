@@ -12,7 +12,13 @@ import {
 } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { db } from '@spaces/db'
-import { entity, interaction, note, suggestion } from '@spaces/db/schema'
+import {
+  entity,
+  interaction,
+  note,
+  noteStar,
+  suggestion,
+} from '@spaces/db/schema'
 import { user } from '@spaces/db/schema/auth'
 import { ref } from '@spaces/core/context/ref'
 import { readTaskPayload } from '@spaces/core/ai/task'
@@ -83,6 +89,11 @@ export type NotesListRow = {
    * shared one someone else wrote, null for the reader's own shared note.
    */
   readonly person: string | null
+  /**
+   * When the reader starred it, ISO 8601, or null: the reader's own mark,
+   * never another member's. The tray orders stars newest first by it.
+   */
+  readonly starredAt: string | null
 }
 
 export type NotesList = {
@@ -213,10 +224,16 @@ export const notesListProgram = Effect.fn('notesList')(function* (
         author: user.name,
         visibility: note.visibility,
         writeUp: writeUpSql,
+        starredAt: noteStar.createdAt,
       })
       .from(note)
       .innerJoin(entity, eq(entity.id, note.entityId))
       .innerJoin(user, eq(user.id, note.authorId))
+      // The reader's star only: the pair is the key, so one row at most.
+      .leftJoin(
+        noteStar,
+        and(eq(noteStar.noteId, note.entityId), eq(noteStar.userId, viewer.id)),
+      )
       .where(and(...narrowed, ...notesSearchConditions(tab, q)))
       .orderBy(...orderOf(sort)),
   )
@@ -254,6 +271,7 @@ export const notesListProgram = Effect.fn('notesList')(function* (
           : r.authorId === viewer.id
             ? null
             : r.author,
+      starredAt: r.starredAt?.toISOString() ?? null,
     })),
     counts,
     named,

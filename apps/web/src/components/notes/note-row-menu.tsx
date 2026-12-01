@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { icon } from '#/components/icons'
+import { Star, icon } from '#/components/icons'
 import { FileUnderPanel } from '../files/file-under'
 import { MENU_RULE, MoreMenu } from '../ui/more-menu'
 import type { MoreMenuEntry } from '../ui/more-menu'
@@ -8,18 +8,31 @@ import type { NotesListRow } from '#/lib/notes/list-rows'
 import { noteFileUnder } from '#/lib/notes/file-under-writes'
 
 /**
- * A Notes-page row's `···`: `File under…`, Open in new tab, Copy link, a
- * rule, then `Delete…`. The items are one function so a verb can join at
- * the head (`Star`) without reshaping the menu.
+ * A Notes-page row's or leaf's `···`: `Star` (or `Unstar`), `File under…`,
+ * Open in new tab, Copy link, a rule, then `Delete…`.
  */
 
-/** The row's items; `onFileUnder` opens the popover, `onDelete` the confirm. */
+/**
+ * The row's items; `onStar` flips the reader's star, `onFileUnder` opens
+ * the popover, `onDelete` the confirm.
+ */
 export function noteRowMenuItems(
-  row: Pick<NotesListRow, 'id'>,
-  handlers: { onFileUnder: () => void; onDelete: () => void },
+  row: Pick<NotesListRow, 'id' | 'starredAt'>,
+  handlers: {
+    onStar: () => void
+    onFileUnder: () => void
+    onDelete: () => void
+  },
 ): Array<MoreMenuEntry> {
   const page = `/notes/${row.id}`
   return [
+    {
+      label: row.starredAt === null ? 'Star' : 'Unstar',
+      icon: <Star />,
+      // The row and the leaf bind it while they hold focus.
+      hint: 'S',
+      onSelect: handlers.onStar,
+    },
     {
       label: 'File under…',
       icon: <icon.fileIn />,
@@ -51,9 +64,12 @@ export function noteRowMenuItems(
  */
 export function NoteRowMenu({
   row,
+  onStar,
   onDelete,
 }: {
-  row: Pick<NotesListRow, 'id' | 'title'>
+  row: Pick<NotesListRow, 'id' | 'title' | 'starredAt'>
+  /** Flips the reader's star on this note. */
+  onStar: () => void
   /** Opens the page's one delete confirm for this note. */
   onDelete: () => void
 }) {
@@ -66,6 +82,7 @@ export function NoteRowMenu({
             variant="row"
             label={row.title}
             items={noteRowMenuItems(row, {
+              onStar,
               onFileUnder: () => setFiling(true),
               onDelete,
             })}

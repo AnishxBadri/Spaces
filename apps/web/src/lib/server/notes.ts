@@ -344,6 +344,19 @@ export const deleteNote = createServerFn({ method: 'POST' })
     }
   })
 
+/**
+ * Star or unstar a note for the reader: their own mark, read-gated as the
+ * Notes list is. The work is `starNoteProgram`.
+ */
+export const starNote = createServerFn({ method: 'POST' })
+  .validator(input(Schema.Struct({ id: uuid, on: Schema.Boolean })))
+  .handler(async ({ data }) => {
+    const u = await requireUser()
+    const { starNoteProgram } = await import('../notes/star')
+    const { effectFn } = await import('./effect')
+    return effectFn(starNoteProgram)(u, data.id, data.on)
+  })
+
 const setNoteVisibilityProgram = Effect.fn('setNoteVisibilityProgram')(
   function* (userId: string, id: string, visibility: 'shared' | 'private') {
     const row = (yield* serverQuery(

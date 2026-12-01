@@ -178,13 +178,17 @@ describe('deleteNote', () => {
   it('takes its filings and edges, and leaves every record it named standing', async () => {
     const { deleteNoteProgram } = await import('./delete')
     const { db } = await import('@spaces/db')
-    const { entity, entitySpace, link, note } =
+    const { entity, entitySpace, link, note, noteStar } =
       await import('@spaces/db/schema')
     const { activity } = await import('@spaces/db/schema/activity')
     const { and, eq, or } = await import('drizzle-orm')
 
     const tag = randomUUID().slice(0, 8)
     const built = await buildDemoNote(tag)
+    // A star is the reader's own mark on the note: it goes with the note.
+    await db
+      .insert(noteStar)
+      .values({ userId: built.author, noteId: built.noteId })
 
     // Before: the note is a search row, and the company's Notes section lists it.
     expect(await noteHits(BODY_WORD)).toContain(built.noteId)
@@ -200,6 +204,9 @@ describe('deleteNote', () => {
     // The note and everything that was only about the note.
     await empty(db.select().from(note).where(eq(note.entityId, built.noteId)))
     await empty(db.select().from(entity).where(eq(entity.id, built.noteId)))
+    await empty(
+      db.select().from(noteStar).where(eq(noteStar.noteId, built.noteId)),
+    )
     await empty(
       db
         .select()

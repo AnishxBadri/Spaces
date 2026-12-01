@@ -113,6 +113,7 @@ import {
   Split,
   Subtract,
   Star as CarbonStar,
+  StarFilled as CarbonStarFilled,
   Sunrise as CarbonSunrise,
   Table as CarbonTable,
   TagGroup as CarbonTagGroup,
@@ -299,6 +300,8 @@ export const Settings = carbon(CarbonSettings, 'settings')
 /** Carbon's empty `Checkbox`, a bare square: `Checkbox` is the control's. */
 export const Square = carbon(Checkbox, 'checkbox')
 export const Star = carbon(CarbonStar, 'star')
+/** A star that is on: a starred note, in pine. */
+export const StarFilled = carbon(CarbonStarFilled, 'star--filled')
 export const Sunrise = carbon(CarbonSunrise, 'sunrise')
 export const Table = carbon(CarbonTable, 'table')
 export const TagGroup = carbon(CarbonTagGroup, 'tag--group')

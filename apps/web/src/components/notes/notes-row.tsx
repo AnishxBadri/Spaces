@@ -19,13 +19,15 @@ import { filedLane, noteSheet } from '#/lib/notes/list-view'
  * - Narrower panes drop the lanes from the right of the title inward: the
  *   person below `lg`, the filing below `md`.
  * - With `onDeleteKey`, `⌫` (or Delete) on the focused row asks to delete
- *   it; a control in the trail, or a popover it opened, keeps its own keys.
+ *   it, and with `onStarKey`, `S` stars or unstars it; a control in the
+ *   trail, or a popover it opened, keeps its own keys.
  */
 export function NotesRow({
   row,
   day = row.updatedAt,
   trail,
   onDeleteKey,
+  onStarKey,
 }: {
   row: NotesListRow
   /** The day lane's day, ISO 8601: the one the list is sorted and banded by. */
@@ -34,24 +36,20 @@ export function NotesRow({
   trail?: ReactNode
   /** `⌫` on the focused row. */
   onDeleteKey?: (() => void) | undefined
+  /** `S` on the focused row. */
+  onStarKey?: (() => void) | undefined
 }) {
   const { now } = useClock()
   const filed = filedLane(row.filed)
-  function onKeyDown(e: KeyboardEvent<HTMLLIElement>) {
-    if (e.key !== 'Backspace' && e.key !== 'Delete') return
-    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
-    // Only the row's own link: a portalled popover still bubbles here.
-    if (!(e.target instanceof Element) || !e.target.matches('[data-note-link]'))
-      return
-    if (!e.currentTarget.contains(e.target)) return
-    e.preventDefault()
-    onDeleteKey?.()
-  }
+  const onKeyDown = noteKeys('[data-note-link]', {
+    onDelete: onDeleteKey,
+    onStar: onStarKey,
+  })
   return (
     <li
       data-row
       data-note-row={row.id}
-      onKeyDown={onDeleteKey === undefined ? undefined : onKeyDown}
+      onKeyDown={onKeyDown}
       className="group flex h-14 items-center gap-3 border-b border-rule pr-(--inset) transition-colors duration-100 ease-out-quart hover:bg-bone"
     >
       <Link
@@ -121,9 +119,46 @@ export function NotesRow({
           {fileDay(day, now)}
         </time>
       </Link>
-      <span data-note-trail className="flex w-14 shrink-0 justify-end">
+      <span
+        data-note-trail
+        className="flex w-14 shrink-0 items-center justify-end gap-2"
+      >
         {trail}
       </span>
     </li>
   )
+}
+
+/**
+ * A note's keys while its own link holds focus, for a row and a leaf alike:
+ * `⌫` (or Delete) asks to delete it, `S` stars or unstars it. Undefined when
+ * it binds neither.
+ * - Only the note's own link: a portalled popover still bubbles here, and a
+ *   control beside the link keeps its own keys.
+ */
+export function noteKeys(
+  link: string,
+  {
+    onDelete,
+    onStar,
+  }: {
+    onDelete?: (() => void) | undefined
+    onStar?: (() => void) | undefined
+  },
+): ((e: KeyboardEvent<HTMLElement>) => void) | undefined {
+  if (onDelete === undefined && onStar === undefined) return undefined
+  return (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
+    const run =
+      e.key === 'Backspace' || e.key === 'Delete'
+        ? onDelete
+        : e.key === 's' || e.key === 'S'
+          ? onStar
+          : undefined
+    if (run === undefined) return
+    if (!(e.target instanceof Element) || !e.target.matches(link)) return
+    if (!e.currentTarget.contains(e.target)) return
+    e.preventDefault()
+    run()
+  }
 }
