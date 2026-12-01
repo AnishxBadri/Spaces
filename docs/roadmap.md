@@ -62,6 +62,14 @@ Plus Email (project 35: the thread as message cards with the reply as its last c
 - `SPA-532` — on a new database the worker logs a missing-queue error (`chunk.embed-backfill`) at its first start. Project 40; `afk`.
 - `SPA-533` — Ask's `show_companies` tool still has a schema written by hand beside its decoder. Project 40; `afk`.
 - `SPA-534` — core's number and id checks carry their own JSON Schema keywords, and the web app's wrappers go. Project 40; `afk`.
+- `SPA-535` `notes-1` — the Notes page as one folder: kind tabs, date bands, two-line rows, a fixed pane (D122). Project 45; `afk`.
+- `SPA-536` `notes-2` — Filter, the arrange menu and search on the Notes page, from the shared list parts (D122). Project 45; `afk`, after SPA-535.
+- `SPA-537` `notes-3` — a note's row menu: `File under…`, open, copy link, and `Delete…` behind the drawn confirm with a History line (D122). Project 45; `afk`, after SPA-535.
+- `SPA-538` `notes-4` — starred notes and the tray of four leaves (D122). Project 45; `migration`, `afk`, after SPA-535 and SPA-537.
+- `SPA-539` `notes-5` — a note's page as a sheet: the margin rule, the letterhead, the bar with Ask (D122). Project 45; `afk`.
+- `SPA-540` `notes-6` — the note page's rail: `Filed under` as on a file, `Outline`, `Mentions`, `Visible to` (D122). Project 45; `afk`, after SPA-539 and SPA-537.
+- `SPA-541` `notes-7` — a meeting's write-up as a sheet: the date leaf, the `Meeting` row, action items in the margin (D122). Project 45; `afk`, after SPA-539.
+- `SPA-542` `notes-8` — the note window as the same sheet under the shared window head (D122). Project 45; `afk`, after SPA-539 and SPA-540.
 - `SPA-188` `ship-10` — install, upgrade and rollback docs. Project 16, In Progress. `docs/install.md` and `docs/upgrade.md` exist; check what is left.
 - `SPA-190` `ship-12` — one-click templates for Coolify, Railway, Render and Unraid. Project 16, In Progress; each needs a human deploy.
 
