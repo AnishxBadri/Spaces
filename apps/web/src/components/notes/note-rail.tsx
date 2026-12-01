@@ -2,8 +2,6 @@ import { Link, useRouter } from '@tanstack/react-router'
 import { useCallback, useMemo, useState } from 'react'
 import type { ComponentProps, ReactNode } from 'react'
 import { toast } from 'sonner'
-import { formatDay } from '@spaces/core/format'
-import { useClock } from '#/components/clock'
 import { KindIcon } from '#/components/kind-icon'
 import type { KindOf } from '#/components/kind-icon'
 import { PickPopover } from '#/components/record/details-add'
@@ -32,30 +30,11 @@ type SpaceChoice = {
 /** How many spaces the picker offers for one search. */
 const SPACES_SHOWN = 8
 
-/** Edits inside this long of the write are the writing, not an edit. */
-const EDIT_AFTER_MS = 60_000
-
 /**
  * The rail's 80px label lane: 8px over a 16px line, so a label's first line
  * sits on the centre of the 32px value row beside it.
  */
 const LABEL_LANE = 'w-20 shrink-0 py-2'
-
-export type HistoryRow = { event: string; at: string; who: string | null }
-
-/**
- * The note's life as its own rows record it: `Written` (the day and who),
- * then `Edited` (the day) once an edit lands past the first minute. Where it
- * landed from and what replaced it are the head's meta line.
- */
-export function noteHistory(note: NoteData): Array<HistoryRow> {
-  const rows: Array<HistoryRow> = [
-    { event: 'Written', at: note.createdAt, who: note.author },
-  ]
-  if (Date.parse(note.updatedAt) - Date.parse(note.createdAt) > EDIT_AFTER_MS)
-    rows.push({ event: 'Edited', at: note.updatedAt, who: null })
-  return rows
-}
 
 /** A rail record: what its name links to and what its icon reads. */
 type RailRecord = KindOf & {
@@ -434,29 +413,11 @@ function Visibility({ note }: { note: NoteData }) {
   )
 }
 
-function History({ note }: { note: NoteData }) {
-  const { today } = useClock()
-  return (
-    <LaneGroup name="history">
-      {noteHistory(note).map((h) => (
-        <LaneRow key={h.event} label={h.event}>
-          <Value>
-            <span className="truncate mono text-micro text-graphite">
-              {[formatDay(h.at, today), h.who]
-                .filter((part) => part !== null)
-                .join(' · ')}
-            </span>
-          </Value>
-        </LaneRow>
-      ))}
-    </LaneGroup>
-  )
-}
-
 /**
  * The note's rail, right of the body card on the bone ground and unboxed,
  * read as a property grid: where it is filed, what it mentions, what
- * mentions it, who may read it, when it was written and edited.
+ * mentions it and who may read it. When it was written and edited is the
+ * letterhead's byline.
  * - `px-3` in the ground's 12px gutter lands its labels on the 24px edge.
  * - Pinned under the folded head bar and the gutter, scrolling on its own
  *   only when it is taller than the window. Below `md` it stacks under the
@@ -491,7 +452,6 @@ export function NoteRail({
         onPreview={onPreview}
       />
       <Visibility note={note} />
-      <History note={note} />
     </aside>
   )
 }

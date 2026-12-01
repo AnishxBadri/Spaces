@@ -868,7 +868,6 @@ describe('E7 · one icon list, one brand mark', () => {
       'components/meetings/reply-mark.tsx',
       'components/note-kind-icon.tsx',
       'components/notes/note-glyph.tsx',
-      'components/notes/note-leaf.tsx',
       'components/provider-mark.tsx',
       'components/record/record-parts.tsx',
       'components/space-overview.tsx',

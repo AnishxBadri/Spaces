@@ -11,9 +11,11 @@ import { declared } from '#/test/tailwind-css'
  * BlockNote floats the menu left of the hovered block, so its left edge is
  * the block's left edge minus the menu's width. Two guards keep it off the
  * sidebar at every width the sidebar shows at (1440 and 1100 included):
- * - the editor's column starts at `NOTE_INSET` inside its own sheet, at
- *   least the menu's width, and the editor adds no inset of its own — so the
- *   menu stays inside the sheet; the head keeps the page's 24px edge;
+ * - in a window and on the mandate, the editor's column starts at
+ *   `NOTE_INSET` inside its own sheet, at least the menu's width, and the
+ *   editor adds no inset of its own — so the menu stays inside the sheet;
+ *   on a note's page the menu moves into the sheet's margin; every head
+ *   keeps the page's 24px edge;
  * - below `md`, where no hover shows the menu, the inset is the 24px edge;
  * - the chassis is its own stacking context on the z-scale, so a layer from
  *   `main` cannot paint over it even if one does cross.
@@ -88,27 +90,32 @@ describe('the note inset', () => {
   })
 })
 
-describe('a note page: the head on the page edge, the inset inside the card', () => {
-  it('on /notes/$id, the record head at 24px and the body column on the inset', () => {
-    // The head is every record head: no class of its own moves it.
-    const head = between(noteHead, '<RecordHeader', '/>\n  )')
-    expect(head).not.toMatch(/^ {6}className=/m)
+describe('a note page: the bar on the page edge, the side menu in the sheet’s margin', () => {
+  it('on /notes/$id, the bar at 24px and the text 24px past the 64px margin', () => {
+    // The bar is every 48px head: the page edge, no inset of its own.
+    const bar = between(noteHead, 'export function NoteBar', '</header>')
+    expect(bar).toContain('cn(BAR_HEAD, PAGE_EDGE)')
     expect(noteHead).not.toMatch(/NOTE_INSET|NOTE_EDGE/)
-    // The card holds the body column, and the column the editor's wrapper.
-    const card = between(noteSheet, 'data-note-card', '{editor}')
-    expect(card).toContain("cn('max-w-[72ch] pt-6 pr-8 pb-8', NOTE_INSET)")
-    expect(card).toContain('prose-note')
-    // The card adds no inset of its own and clips nothing.
-    const cardClass = /className="([^"]*)"/.exec(card)?.[1] ?? ''
-    expect(cardClass).not.toMatch(LEFT_INSET)
+    // A line is the margin, then the text cell 24px past the rule.
+    const line = between(noteSheet, 'export function SheetLine', '\n}\n')
+    expect(line).toContain('hidden w-16 shrink-0 md:block')
+    expect(line).toContain("'min-w-0 flex-1 pr-6 pl-6 md:pr-14'")
+    const text = between(noteSheet, 'data-sheet-text', '{editor}')
+    expect(text).toContain('pl-6')
+    expect(text).toContain('prose-note')
+    // The sheet clips nothing: BlockNote's floating sheets draw outside.
     expect(noteSheet).not.toMatch(/overflow-(hidden|clip)/)
-    // Nothing between the column and the editor moves the prose off it.
-    const column = between(
-      noteSheet,
-      "cn('max-w-[72ch] pt-6 pr-8 pb-8', NOTE_INSET)",
-      '{editor}',
-    )
-    expect(column.slice(column.indexOf('>'))).not.toMatch(LEFT_INSET)
+  })
+
+  it('moves the side menu left by the margin it would cross, onto the paper', () => {
+    // 64px of margin and 24px of text inset leave the block 88px in; the
+    // 48px menu moved 40px lands on the paper's inner edge, left of the rule.
+    const shift =
+      /\[data-sheet-text\] \.bn-side-menu \{\s*translate: -([\d.]+)rem 0;/.exec(
+        css,
+      )
+    expect(shift, 'the side menu translate in styles.css').not.toBeNull()
+    expect(64 + 24 - SIDE_MENU_PX - Number(shift?.[1]) * REM_PX).toBe(0)
   })
 
   it('on /mandate, the facts and the prose; the head keeps the page edge', () => {

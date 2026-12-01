@@ -1,8 +1,15 @@
 import { useNavigate, useRouter } from '@tanstack/react-router'
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { icon } from '#/components/icons'
+import { ChevronDown, icon } from '#/components/icons'
+import { NOTE_KIND_LABEL } from '#/components/note-kind-icon'
 import { SaveAsTemplateAction } from '#/components/templates'
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from '#/components/ui/dropdown-menu'
 import { MENU_RULE, MoreMenu } from '#/components/ui/more-menu'
 import type { MoreMenuCheck, MoreMenuEntry } from '#/components/ui/more-menu'
 import { saveNoteAsTemplate, setNoteKind } from '#/lib/server-fns'
@@ -63,6 +70,48 @@ export function useNoteKind(noteId: string, initial: NoteKind) {
     }
   }
   return { kind, busy, change }
+}
+
+/** A note's kind as `useNoteKind` holds it, shared by every control that changes it. */
+export type NoteKindControl = ReturnType<typeof useNoteKind>
+
+/**
+ * A memo's solid `MEMO ⌄` stamp, which is the kind menu: its two checked
+ * rows, as the `···` holds them.
+ */
+export function NoteKindStamp({ kind }: { kind: NoteKindControl }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          data-kind-stamp
+          disabled={kind.busy}
+          aria-label={`Kind: ${NOTE_KIND_LABEL[kind.kind]}`}
+          className="focus-ring stamp gap-1 pr-1"
+        >
+          {NOTE_KIND_LABEL[kind.kind]}
+          <ChevronDown aria-hidden className="size-4" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="min-w-36">
+        {noteKindEntries({
+          kind: kind.kind,
+          busy: kind.busy,
+          onKind: (next) => void kind.change(next),
+        }).map((entry) => (
+          <DropdownMenuCheckboxItem
+            key={entry.label}
+            checked={entry.checked}
+            disabled={entry.disabled === true}
+            onCheckedChange={entry.onCheckedChange}
+          >
+            {entry.label}
+          </DropdownMenuCheckboxItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
 }
 
 /**
@@ -137,12 +186,13 @@ export function noteMenuEntries({
 export function NoteMoreMenu({
   noteId,
   title,
-  kind: initialKind,
+  kind,
   saveNewVersion,
 }: {
   noteId: string
   title: string
-  kind: NoteKind
+  /** The page's kind, which the letterhead's stamp changes too. */
+  kind: NoteKindControl
   /**
    * Saves the pending edit, then the copy; resolves to the copy's id, or to
    * null when the pending edit did not land and no copy was made.
@@ -151,7 +201,6 @@ export function NoteMoreMenu({
 }) {
   const navigate = useNavigate()
   const { deleteNote, deleteDialog } = useDeleteNote()
-  const kind = useNoteKind(noteId, initialKind)
   const [templating, setTemplating] = useState(false)
   const [acting, setBusy] = useState(false)
   const busy = acting || kind.busy

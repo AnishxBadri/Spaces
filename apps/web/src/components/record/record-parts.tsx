@@ -76,7 +76,6 @@ export function RecordHeader({
   nameField,
   archived = false,
   badges,
-  stampAside,
   meta,
   className,
 }: {
@@ -95,8 +94,6 @@ export function RecordHeader({
   /** An archived record: the name goes graphite. */
   archived?: boolean
   badges?: ReactNode
-  /** An outlined state stamp beside the kind's: a private note's. */
-  stampAside?: ReactNode
   /** The one mono line after the rest: who wrote it, when, from where. */
   meta?: ReactNode
   /** The head's left edge, where the page's body holds a wider one. */
@@ -106,12 +103,7 @@ export function RecordHeader({
     <header className={cn(BAR_HEAD, PAGE_EDGE, className)}>
       <HeadLine
         mark={mark}
-        stamp={
-          <>
-            <Stamp {...stamp} />
-            {stampAside}
-          </>
-        }
+        stamp={<Stamp {...stamp} />}
         heading={
           <h1
             {...(typeof name === 'string' && nameField === undefined

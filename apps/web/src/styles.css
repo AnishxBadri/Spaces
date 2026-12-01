@@ -532,6 +532,15 @@
  * headline in a story list (wrapping, so a tighter leading) and the
  * feed's own text in the reader.
  */
+/** A note sheet's title: the serif at 30 on 38, a step over the page title. */
+@utility letterhead-serif {
+  font-family: var(--font-serif);
+  font-size: 1.875rem;
+  line-height: 2.375rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
 @utility headline-serif {
   font-family: var(--font-serif);
   font-size: 1.0625rem;
@@ -1234,6 +1243,27 @@
 
 .prose-note .bn-editor .bn-inline-content[data-content-type='paragraph'] {
   font-family: inherit;
+}
+
+/**
+ * A note sheet's text column (`NoteSheet`). The prose keeps a 680px measure
+ * block by block, so a table alone runs on to the sheet's right edge.
+ */
+[data-sheet-text] .bn-block-content:not([data-content-type='table']) {
+  max-width: 42.5rem;
+}
+
+/**
+ * From `md` the side menu (`+` and the drag handle) stands in the sheet's
+ * margin, on the paper's inner edge left of the pine rule, rather than
+ * across the rule. BlockNote floats the 48px menu against the block's left
+ * edge, which stands 88px in (the 64px margin, then 24px), so it moves 40px
+ * further left. `translate`, not `transform`, which floating-ui owns.
+ */
+@media (width >= 48rem) {
+  [data-sheet-text] .bn-side-menu {
+    translate: -2.5rem 0;
+  }
 }
 
 /**

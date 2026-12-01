@@ -1,10 +1,11 @@
 import { Link } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
-import { formatDay, formatTime } from '@spaces/core/format'
+import { formatDay, formatFullDay, formatTime } from '@spaces/core/format'
 import { useClock } from '#/components/clock'
+import { ChevronLeft } from '#/components/icons'
 import { ViaMark } from '#/components/open-in'
-import { BAR_HEAD_TITLE } from '#/components/page-header'
-import { RecordHeader } from '#/components/record/record-parts'
+import { BAR_HEAD, BarHeadActions, PAGE_EDGE } from '#/components/page-header'
+import { AskButton } from '#/components/ui/ask-control'
 import { cn } from '#/lib/utils'
 import type { getNote } from '#/lib/server-fns'
 
@@ -15,10 +16,8 @@ export type NoteKind = NoteData['kind']
 
 export type SaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'failed'
 
-const STAMPS: Record<NoteKind, string> = {
-  note: 'Note',
-  memo: 'Memo',
-}
+/** Edits inside this long of the write are the writing, not an edit. */
+const EDIT_AFTER_MS = 60_000
 
 /** The day and the time it was written: `13 Oct 14:02`. */
 function dayAndTime(at: string, today: string): string {
@@ -26,25 +25,49 @@ function dayAndTime(at: string, today: string): string {
 }
 
 /**
- * The one mono line on the title's line, shaped by the note's state:
- * - written here, `Anish · 13 Oct 14:02`;
- * - landed from a tool, `via Granola · Priya Raman · 13 Oct · Open in Granola ↗`;
- * - private, `■ Only you · 13 Oct 14:02`;
- * - replaced, the same line in graphite ending `→ <newer title> ›`.
+ * When the note was last edited, once an edit has landed past its first
+ * minute; null while it reads as it was written.
  */
-export function NoteMeta({ note }: { note: NoteData }) {
+export function noteEditedAt(
+  note: Pick<NoteData, 'createdAt' | 'updatedAt'>,
+): string | null {
+  return Date.parse(note.updatedAt) - Date.parse(note.createdAt) > EDIT_AFTER_MS
+    ? note.updatedAt
+    : null
+}
+
+/**
+ * The byline under the title, shaped by the note's state:
+ * - written here, `Anish Badri 13 Oct 14:02`;
+ * - landed from a tool, `via Granola · Priya Raman · 13 Oct · Open in Granola ↗`;
+ * - then `· edited 18 Oct` once it has been;
+ * - replaced, the same line ending `→ <newer title> ›`.
+ * Who may read it is the rail's, not the byline's.
+ */
+export function NoteByline({ note }: { note: NoteData }) {
   const { today } = useClock()
+  const edited = noteEditedAt(note)
   const replaced = note.replacedBy
-  const who = replaced === null ? 'text-foreground' : undefined
-  let lead: ReactNode
-  if (note.via !== null) {
-    lead = (
-      <>
+  return (
+    <p
+      data-note-byline={
+        replaced !== null ? 'replaced' : note.via !== null ? 'via' : 'written'
+      }
+      className="min-w-0"
+    >
+      {note.via !== null ? (
         <ViaMark via={note.via} />
-        <span> · {formatDay(note.createdAt, today)}</span>
+      ) : (
+        <span className="text-ui text-foreground">{note.author}</span>
+      )}{' '}
+      <span className="ml-1 mono text-micro text-graphite">
+        {note.via !== null
+          ? `· ${formatDay(note.createdAt, today)}`
+          : dayAndTime(note.createdAt, today)}
+        {edited === null ? null : ` · edited ${formatDay(edited, today)}`}
         {note.openIn === null ? null : (
           <>
-            <span> · </span>
+            {' · '}
             <a
               href={note.openIn.url}
               target="_blank"
@@ -55,52 +78,20 @@ export function NoteMeta({ note }: { note: NoteData }) {
             </a>
           </>
         )}
-      </>
-    )
-  } else if (note.isPrivate) {
-    lead = (
-      <>
-        <span aria-hidden className={who}>
-          ■{' '}
-        </span>
-        <span className={who}>Only you</span>
-        <span> · {dayAndTime(note.createdAt, today)}</span>
-      </>
-    )
-  } else {
-    lead = (
-      <>
-        <span className={who}>{note.author}</span>
-        <span> · {dayAndTime(note.createdAt, today)}</span>
-      </>
-    )
-  }
-  return (
-    <span
-      data-note-meta={
-        replaced !== null
-          ? 'replaced'
-          : note.via !== null
-            ? 'via'
-            : note.isPrivate
-              ? 'private'
-              : 'written'
-      }
-    >
-      {lead}
-      {replaced === null ? null : (
-        <>
-          <span> → </span>
-          <Link
-            to="/notes/$noteId"
-            params={{ noteId: replaced.id }}
-            className="focus-ring text-foreground hover:underline"
-          >
-            {replaced.title} ›
-          </Link>
-        </>
-      )}
-    </span>
+        {replaced === null ? null : (
+          <>
+            {' → '}
+            <Link
+              to="/notes/$noteId"
+              params={{ noteId: replaced.id }}
+              className="focus-ring text-foreground hover:underline"
+            >
+              {replaced.title} ›
+            </Link>
+          </>
+        )}
+      </span>
+    </p>
   )
 }
 
@@ -154,8 +145,8 @@ export function SaveWord({
 }
 
 /**
- * The title as the head's name field: serif at the head's step, on the
- * head's one line, as wide as what is typed. A pasted newline is a space.
+ * The title as the letterhead's name field: serif at 30, the text column's
+ * width. A pasted newline is a space.
  */
 export function NoteTitleField({
   value,
@@ -169,62 +160,89 @@ export function NoteTitleField({
       value={value}
       placeholder="Untitled"
       aria-label="Note title"
-      // `field-sizing: content` sizes it where the browser has it; `size` is
-      // the character count for the ones that do not.
-      size={Math.max(value.length, 'Untitled'.length)}
       onChange={(e) => onChange(e.target.value.replace(/\s*\n\s*/g, ' '))}
-      className={cn(
-        'block field-sizing-content max-w-full min-w-0 bg-transparent outline-none placeholder:text-graphite',
-        BAR_HEAD_TITLE,
-      )}
+      className="block w-full min-w-0 bg-transparent letterhead-serif outline-none placeholder:text-graphite"
     />
   )
 }
 
 /**
- * The note's record head, one line: the title as its name field, the kind
- * stamp (and an outlined `PRIVATE` beside it), the meta line, and at the
- * right only the save word and the `···`. The sidebar is the way back, so there is no back
- * link.
- * - On the page's 24px edge like every head, so the title holds its place
- *   from the Notes list; the prose keeps its own margin inside the card.
+ * The note page's one bar: `‹ Notes` at the left; at the right the save
+ * word, Ask on this note as the icon-only cell, and the `···`.
+ * - The record head's 48px bar, pinned while the page scrolls as one page
+ *   under it. It never folds into a second bar: the letterhead scrolls away
+ *   with the sheet, and this is what stays.
  */
-export function NoteHead({
-  note,
-  title,
-  onTitleChange,
+export function NoteBar({
   saveState,
   onRetry,
+  onAsk,
   menu,
 }: {
-  note: NoteData
-  title: string
-  onTitleChange: (next: string) => void
   saveState: SaveState
   /** Runs the failed save again. */
   onRetry: () => void
+  /** Opens Ask with this note attached. */
+  onAsk: () => void
   menu: ReactNode
 }) {
   return (
-    <RecordHeader
-      stamp={{ kind: STAMPS[note.kind] }}
-      stampAside={
-        note.isPrivate ? (
-          <span data-stamp="private" className="stamp stamp-outline">
-            Private
-          </span>
-        ) : undefined
-      }
-      name={title || 'Untitled'}
-      nameField={<NoteTitleField value={title} onChange={onTitleChange} />}
-      archived={note.replacedBy !== null}
-      meta={<NoteMeta note={note} />}
-      actions={
-        <span className="flex items-center gap-3">
+    <header data-note-bar className={cn(BAR_HEAD, PAGE_EDGE)}>
+      <Link
+        to="/notes"
+        className="focus-ring flex items-center gap-1.5 text-ui text-foreground hover:underline"
+      >
+        <ChevronLeft aria-hidden className="size-4 text-graphite" />
+        Notes
+      </Link>
+      <BarHeadActions>
+        <span className="mr-1">
           <SaveWord state={saveState} onRetry={onRetry} />
-          {menu}
         </span>
-      }
-    />
+        <AskButton size="sm" label="Ask about this" onClick={onAsk} />
+        {menu}
+      </BarHeadActions>
+    </header>
+  )
+}
+
+/**
+ * The sheet's letterhead: the stamp at the left and the date at the right
+ * (a plain note has no stamp, and its date stands alone at the left), then
+ * the title in serif and the byline. Nothing else: no word count, no
+ * section count.
+ */
+export function NoteLetterhead({
+  stamp,
+  writtenAt,
+  title,
+  byline,
+  replaced = false,
+}: {
+  /** A memo's `MEMO ⌄`, the kind menu; null for a plain note. */
+  stamp: ReactNode
+  writtenAt: string
+  title: ReactNode
+  byline: ReactNode
+  /** A note a newer version replaced: the title goes graphite. */
+  replaced?: boolean
+}) {
+  return (
+    <div data-letterhead>
+      <div className="flex h-5.5 items-center justify-between gap-3">
+        {stamp}
+        <time
+          dateTime={writtenAt}
+          data-letterhead-date
+          className="label-caps font-normal text-graphite"
+        >
+          {formatFullDay(writtenAt)}
+        </time>
+      </div>
+      <div className="flex flex-col gap-1.5 pt-3.5">
+        <h1 className={cn('min-w-0', replaced && 'text-graphite')}>{title}</h1>
+        {byline}
+      </div>
+    </div>
   )
 }

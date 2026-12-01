@@ -1,8 +1,7 @@
 import { Link } from '@tanstack/react-router'
-import { useId } from 'react'
 import type { ReactNode } from 'react'
 import { useClock } from '../clock'
-import { SHADOW_LEVEL, cellsFor } from '../dither'
+import { DitherShadow } from '../dither'
 import { Meeting, StarFilled } from '../icons'
 import { ProviderMark } from '../provider-mark'
 import { NoteMark, noteBrand } from './note-mark'
@@ -38,7 +37,6 @@ export function NoteLeaf({
   onDeleteKey?: (() => void) | undefined
 }) {
   const { now } = useClock()
-  const dither = useId()
   const filed = filedLane(row.filed)
   const sheet = noteSheet(row)
   const brand = noteBrand(row.via)
@@ -52,34 +50,11 @@ export function NoteLeaf({
       })}
       className="group relative h-53 min-w-0"
     >
-      <svg
-        aria-hidden
+      {/* Stands 6px off the leaf, down and right, behind its paper. */}
+      <DitherShadow
         data-leaf-shadow
-        shapeRendering="crispEdges"
-        // Stands 6px off the leaf, down and right, behind its paper.
-        className="pointer-events-none absolute top-1.5 left-1.5 size-full opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 group-has-[[data-state=open]]:opacity-100"
-      >
-        <defs>
-          <pattern
-            id={dither}
-            width="8"
-            height="8"
-            patternUnits="userSpaceOnUse"
-          >
-            {cellsFor(SHADOW_LEVEL).map(([x, y]) => (
-              <rect
-                key={`${x}-${y}`}
-                x={x}
-                y={y}
-                width="2"
-                height="2"
-                fill="var(--primary)"
-              />
-            ))}
-          </pattern>
-        </defs>
-        <rect width="100%" height="100%" fill={`url(#${dither})`} />
-      </svg>
+        className="top-1.5 left-1.5 size-full opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 group-has-[[data-state=open]]:opacity-100"
+      />
       <Link
         to="/notes/$noteId"
         params={{ noteId: row.id }}

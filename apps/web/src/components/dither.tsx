@@ -6,6 +6,10 @@
  * the same density are identical and nothing shimmers.
  */
 
+import { useId } from 'react'
+import type { ComponentProps } from 'react'
+import { cn } from '#/lib/utils'
+
 /** 4×4 Bayer thresholds, 0–15: fill a cell when its threshold < level. */
 export const BAYER = [
   [0, 8, 2, 10],
@@ -48,4 +52,43 @@ export function ditherShadowUrl(ink: string): string {
     `<rect x='${o}' y='${o}' width='100%' height='100%' fill='url(#d)'/>` +
     `<rect x='-${o}' y='-${o}' width='100%' height='100%'/></svg>`
   return `url("data:image/svg+xml,${svg.replace(/[<>#%]/g, (c) => encodeURIComponent(c))}")`
+}
+
+/**
+ * The pine dither shadow of the item that is open or under the pointer: a
+ * leaf in the Notes tray, the open note's sheet. Bayer 8 of 16 in 2px
+ * cells, filling its box; the caller sizes it to the thing it lifts and sets
+ * it off down and right, behind that thing's paper.
+ */
+export function DitherShadow({ className, ...props }: ComponentProps<'svg'>) {
+  const pattern = useId()
+  return (
+    <svg
+      aria-hidden
+      shapeRendering="crispEdges"
+      className={cn('pointer-events-none absolute', className)}
+      {...props}
+    >
+      <defs>
+        <pattern
+          id={pattern}
+          width="8"
+          height="8"
+          patternUnits="userSpaceOnUse"
+        >
+          {cellsFor(SHADOW_LEVEL).map(([x, y]) => (
+            <rect
+              key={`${x}-${y}`}
+              x={x}
+              y={y}
+              width="2"
+              height="2"
+              fill="var(--primary)"
+            />
+          ))}
+        </pattern>
+      </defs>
+      <rect width="100%" height="100%" fill={`url(#${pattern})`} />
+    </svg>
+  )
 }

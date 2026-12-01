@@ -8,22 +8,36 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ClockProvider } from '#/components/clock'
-import { NOTE_INSET } from '#/components/editor/note-column'
 import { MENU_RULE, MoreMenu, menuLayout } from '#/components/ui/more-menu'
 import type { MoreMenuEntry } from '#/components/ui/more-menu'
-import { NoteHead, SaveWord } from './note-head'
-import type { NoteData, SaveState } from './note-head'
-import { NoteMoreMenu, noteMenuEntries } from './note-menu'
-import { NoteRail, noteHistory } from './note-rail'
+import {
+  NoteBar,
+  NoteByline,
+  NoteLetterhead,
+  NoteTitleField,
+  SaveWord,
+  noteEditedAt,
+} from './note-head'
+import type { NoteData, NoteKind, SaveState } from './note-head'
+import {
+  NoteKindStamp,
+  NoteMoreMenu,
+  noteMenuEntries,
+  useNoteKind,
+} from './note-menu'
+import { NotePageFrame } from './note-page-frame'
+import { NoteRail } from './note-rail'
 import { NoteSheet } from './note-sheet'
 import type { NoteDeleteImpact } from '#/lib/notes/delete'
+import { noteHeadings } from '#/lib/notes/outline'
+import type { Json } from '@spaces/core/json'
 
 /**
- * The note page as its parts draw it: the record head in each of the meta
- * line's four states, the `···` in its order, the body card that is the
- * editor alone on the bone ground, and the label-lane rail on fixture notes
- * — plain, private, via a tool, replaced, unfiled. The moved controls run in a happy-dom `Window` on this
- * file's globals, against mocked server fns.
+ * The note page as its parts draw it: the one bar, the sheet with its
+ * letterhead in each of the byline's states, the margin's section numbers,
+ * the `···` in its order, and the label-lane rail on fixture notes — plain,
+ * private, via a tool, replaced, unfiled. The moved controls run in a
+ * happy-dom `Window` on this file's globals, against mocked server fns.
  */
 
 await vi.hoisted(async () => {
@@ -185,17 +199,40 @@ function menu(kind: NoteData['kind'] = 'note') {
   )
 }
 
-function head(note: NoteData, saveState: SaveState = 'idle'): string {
+function bar(saveState: SaveState = 'idle'): string {
   return renderToStaticMarkup(
     <ClockProvider now={NOW}>
-      <NoteHead
-        note={note}
-        title={note.title}
-        onTitleChange={noop}
+      <NoteBar
         saveState={saveState}
         onRetry={noop}
-        menu={menu(note.kind)}
+        onAsk={noop}
+        menu={menu()}
       />
+    </ClockProvider>,
+  )
+}
+
+/** The memo's stamp as the page wires it: the kind menu on the page's kind. */
+function KindStamp({ kind }: { kind: NoteKind }) {
+  return <NoteKindStamp kind={useNoteKind('n1', kind)} />
+}
+
+function Letterhead({ note }: { note: NoteData }) {
+  return (
+    <NoteLetterhead
+      stamp={note.kind === 'memo' ? <KindStamp kind={note.kind} /> : null}
+      writtenAt={note.createdAt}
+      title={<NoteTitleField value={note.title} onChange={noop} />}
+      byline={<NoteByline note={note} />}
+      replaced={note.replacedBy !== null}
+    />
+  )
+}
+
+function letterhead(note: NoteData): string {
+  return renderToStaticMarkup(
+    <ClockProvider now={NOW}>
+      <Letterhead note={note} />
     </ClockProvider>,
   )
 }
@@ -211,88 +248,33 @@ function text(el: Element | null | undefined): string {
   return (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
 }
 
-describe('the head', () => {
-  function check(note: NoteData) {
-    const html = head(note)
-    const root = dom(html)
+describe('the bar', () => {
+  it('holds `‹ Notes` at the left; the save word, Ask and the ··· at the right', () => {
+    const root = dom(bar())
     const header = root.querySelector('header')
-    expect(header).not.toBeNull()
-    // No back link, no Edit, Share or Delete button, no Segmented.
-    expect(root.querySelector('a[href="/notes"]')).toBeNull()
-    for (const b of root.querySelectorAll('button'))
-      expect(text(b)).not.toMatch(/^(Edit|Share|Delete)/)
-    expect(html).not.toContain('radiogroup')
-    // Right of the title: the save word and the ···, nothing else.
+    expect(header?.className.split(' ')).toEqual(
+      expect.arrayContaining(['h-12', 'px-6', 'md:sticky', 'md:top-0']),
+    )
+    expect(text(header?.querySelector('a[href="/notes"]'))).toBe('Notes')
+    // No title on the bar: the letterhead holds it.
+    expect(header?.querySelector('h1, input')).toBeNull()
     const actions = header?.querySelector('[data-head-actions]')
     expect(actions?.querySelector('[role="status"]')).not.toBeNull()
-    expect(
-      actions?.querySelectorAll('button').length,
-      'the ··· is the only button',
-    ).toBe(1)
-    expect(
-      actions?.querySelector('[aria-label="More for this note"]'),
-    ).not.toBeNull()
-    // The title is the editable name field, on the head's one line.
-    expect(
-      header?.querySelector('h1 input[aria-label="Note title"]'),
-    ).not.toBeNull()
-    return root
-  }
-
-  it('written here: the NOTE stamp alone and `Anish · 13 Oct 14:02`', () => {
-    const root = check(fixture())
-    const stamps = root.querySelectorAll('[data-stamp]')
-    expect([...stamps].map(text)).toEqual(['Note'])
-    const meta = root.querySelector('[data-note-meta]')
-    expect(meta?.getAttribute('data-note-meta')).toBe('written')
-    expect(text(meta)).toBe('Anish Badri · 13 Oct 14:02')
+    const buttons = [...(actions?.querySelectorAll('button') ?? [])]
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Ask about this',
+      'More for this note',
+    ])
+    // Ask is the icon-only cell: its words are the tooltip's.
+    expect(text(buttons[0])).toBe('')
+    expect(buttons[0]?.hasAttribute('data-ask-button')).toBe(true)
   })
 
-  it('stamps the kind: NOTE, MEMO', () => {
-    for (const [kind, word] of [
-      ['note', 'Note'],
-      ['memo', 'Memo'],
-    ] as const) {
-      const root = check(fixture({ kind }))
-      expect(text(root.querySelector('[data-stamp="live"]'))).toBe(word)
-    }
-  })
-
-  it('private: a second, outlined PRIVATE stamp and `■ Only you · 13 Oct 14:02`', () => {
-    const root = check(fixture({ isPrivate: true }))
-    const second = root.querySelector('[data-stamp="private"]')
-    expect(text(second)).toBe('Private')
-    expect(second?.className.split(' ')).toEqual(
-      expect.arrayContaining(['stamp', 'stamp-outline']),
-    )
-    // Both stamps share one place, after the name.
-    expect(second?.parentElement?.hasAttribute('data-head-stamps')).toBe(true)
-    const meta = root.querySelector('[data-note-meta]')
-    expect(meta?.getAttribute('data-note-meta')).toBe('private')
-    expect(text(meta)).toBe('■ Only you · 13 Oct 14:02')
-  })
-
-  it('via a tool: `via Granola · Priya Raman · 13 Oct · Open in Granola ↗`', () => {
-    const root = check(fixture(VIA))
-    const meta = root.querySelector('[data-note-meta]')
-    expect(meta?.getAttribute('data-note-meta')).toBe('via')
-    expect(text(meta)).toBe(
-      'via Granola · Priya Raman · 13 Oct · Open in Granola ↗',
-    )
-    expect(meta?.querySelector('a')?.getAttribute('href')).toBe(
-      'https://granola.example/n/1',
-    )
-  })
-
-  it('replaced: the title dims and the line ends on a link to the newer note', () => {
-    const root = check(fixture(REPLACED))
-    const meta = root.querySelector('[data-note-meta]')
-    expect(meta?.getAttribute('data-note-meta')).toBe('replaced')
-    expect(text(meta)).toBe('Anish Badri · 13 Oct 14:02 → Flent thesis v2 ›')
-    expect(meta?.querySelector('a')?.getAttribute('href')).toBe('/notes/n2')
-    expect(root.querySelector('h1')?.className).toContain('text-graphite')
-    // No "Replaced by →" paragraph of its own.
-    expect(text(root)).not.toContain('Replaced by')
+  it('opens Ask from the star cell', () => {
+    const onAsk = vi.fn()
+    mount(<NoteBar saveState="idle" onRetry={noop} onAsk={onAsk} menu={null} />)
+    click(document.querySelector('[aria-label="Ask about this"]'))
+    expect(onAsk).toHaveBeenCalledTimes(1)
   })
 
   it('says the save state in mono, and nothing before the first edit', () => {
@@ -332,35 +314,126 @@ describe('the head', () => {
   })
 })
 
-describe('the body', () => {
-  function sheet(): HTMLElement {
-    const note = fixture({
-      filedAgainst: [
-        {
-          id: 'c1',
-          name: 'Flent',
-          kind: 'company',
-          objectSlug: 'companies',
-          objectLabel: 'Company',
-          objectIcon: null,
-        },
-      ],
+describe('the letterhead', () => {
+  it('a plain note: the date alone, the title, `Anish Badri 13 Oct 14:02`', () => {
+    const root = dom(letterhead(fixture()))
+    expect(root.querySelector('[data-kind-stamp], [data-stamp]')).toBeNull()
+    expect(text(root.querySelector('[data-letterhead-date]'))).toBe(
+      '13 Oct 2026',
+    )
+    expect(
+      root.querySelector('h1 input[aria-label="Note title"]'),
+    ).not.toBeNull()
+    const byline = root.querySelector('[data-note-byline]')
+    expect(byline?.getAttribute('data-note-byline')).toBe('written')
+    expect(text(byline)).toBe('Anish Badri 13 Oct 14:02')
+    // Nothing printed under the note: no word count, no section count.
+    expect(text(root)).not.toMatch(/\bwords?\b|\bsections?\b/)
+  })
+
+  it('a memo: the solid MEMO ⌄ stamp, which is the kind menu, then the date', () => {
+    const root = dom(letterhead(fixture({ kind: 'memo' })))
+    const stamp = root.querySelector('[data-kind-stamp]')
+    expect(text(stamp)).toBe('Memo')
+    expect(stamp?.getAttribute('aria-label')).toBe('Kind: Memo')
+    expect(stamp?.className.split(' ')).toContain('stamp')
+    expect(
+      stamp?.nextElementSibling?.hasAttribute('data-letterhead-date'),
+    ).toBe(true)
+  })
+
+  it('changes the kind from the stamp through setNoteKind', async () => {
+    mount(<KindStamp kind="memo" />)
+    const trigger = document.querySelector('[data-kind-stamp]')
+    act(() => {
+      trigger?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+      )
     })
+    await settle()
+    const note = [...document.querySelectorAll('[role="menuitemcheckbox"]')]
+    expect(note.map(text)).toEqual(['Note', 'Memo'])
+    click(note[0])
+    await settle()
+    expect(fns.setNoteKind).toHaveBeenCalledWith({
+      data: { id: 'n1', kind: 'note' },
+    })
+  })
+
+  it('private: no stamp of its own, and the byline names the author', () => {
+    const root = dom(letterhead(fixture({ isPrivate: true })))
+    expect(root.querySelector('[data-stamp="private"]')).toBeNull()
+    expect(text(root)).not.toMatch(/Private|Only you/)
+    expect(text(root.querySelector('[data-note-byline]'))).toBe(
+      'Anish Badri 13 Oct 14:02',
+    )
+  })
+
+  it('via a tool: `via Granola · Priya Raman · 13 Oct · Open in Granola ↗`', () => {
+    const byline = dom(letterhead(fixture(VIA))).querySelector(
+      '[data-note-byline]',
+    )
+    expect(byline?.getAttribute('data-note-byline')).toBe('via')
+    expect(text(byline)).toBe(
+      'via Granola · Priya Raman · 13 Oct · Open in Granola ↗',
+    )
+    expect(byline?.querySelector('a')?.getAttribute('href')).toBe(
+      'https://granola.example/n/1',
+    )
+  })
+
+  it('edited: `edited <day>` once an edit lands past the first minute', () => {
+    const byline = (note: NoteData) =>
+      text(dom(letterhead(note)).querySelector('[data-note-byline]'))
+    // Saved inside the first minute is the writing, not an edit.
+    expect(byline(fixture({ updatedAt: oct(13, 14, 2) }))).toBe(
+      'Anish Badri 13 Oct 14:02',
+    )
+    expect(byline(fixture({ updatedAt: oct(15, 10, 0) }))).toBe(
+      'Anish Badri 13 Oct 14:02 · edited 15 Oct',
+    )
+    expect(noteEditedAt(fixture())).toBeNull()
+    expect(noteEditedAt(fixture({ updatedAt: oct(15, 10, 0) }))).toBe(
+      oct(15, 10, 0),
+    )
+  })
+
+  it('replaced: the title dims and the byline ends on a link to the newer note', () => {
+    const root = dom(letterhead(fixture(REPLACED)))
+    const byline = root.querySelector('[data-note-byline]')
+    expect(byline?.getAttribute('data-note-byline')).toBe('replaced')
+    expect(text(byline)).toBe('Anish Badri 13 Oct 14:02 → Flent thesis v2 ›')
+    expect(byline?.querySelector('a')?.getAttribute('href')).toBe('/notes/n2')
+    expect(root.querySelector('h1')?.className).toContain('text-graphite')
+    expect(text(root)).not.toContain('Replaced by')
+  })
+})
+
+describe('the sheet', () => {
+  function page(
+    note: NoteData,
+    { shadow = true }: { shadow?: boolean } = {},
+  ): HTMLElement {
     return dom(
       renderToStaticMarkup(
         <ClockProvider now={NOW}>
-          <NoteSheet
-            head={
-              <NoteHead
-                note={note}
-                title={note.title}
-                onTitleChange={noop}
+          <NotePageFrame
+            bar={
+              <NoteBar
                 saveState="idle"
                 onRetry={noop}
+                onAsk={noop}
                 menu={menu()}
               />
             }
-            editor={<div data-editor />}
+            sheet={
+              <NoteSheet
+                head={<Letterhead note={note} />}
+                rule={note.kind === 'memo' ? 'double' : 'single'}
+                editor={<div data-editor />}
+                shadow={shadow}
+              />
+            }
             rail={<aside data-rail />}
           />
         </ClockProvider>,
@@ -368,51 +441,143 @@ describe('the body', () => {
     )
   }
 
-  it('renders nothing between the title field and the editor', () => {
-    const root = sheet()
-    const body = root.querySelector('[data-note-body]')
-    // The body column is the editor's wrapper, and the wrapper the editor.
-    expect(body?.children).toHaveLength(1)
-    expect(body?.firstElementChild?.className).toBe('prose-note')
-    expect(body?.firstElementChild?.children).toHaveLength(1)
-    expect(body?.querySelector('[data-editor]')).not.toBeNull()
-    // The head holds the title, its meta line and the actions: no filing.
-    const header = root.querySelector('header')
-    expect(text(header)).not.toMatch(/Filed|Flent\b(?! thesis)/)
-    expect(header?.querySelector('[data-chip]')).toBeNull()
+  const FILED = fixture({
+    filedAgainst: [
+      {
+        id: 'c1',
+        name: 'Flent',
+        kind: 'company',
+        objectSlug: 'companies',
+        objectLabel: 'Company',
+        objectIcon: null,
+      },
+    ],
   })
 
-  it('stands the head on the 24px edge, and the body in one paper card on the bone ground', () => {
-    const root = sheet()
-    // The head is every record head: the page edge, no note inset.
-    const headClasses = root.querySelector('header')?.className.split(' ')
-    expect(headClasses).toContain('px-6')
-    expect(headClasses).not.toContain(NOTE_INSET)
-    expect(headClasses?.some((c) => /^(pl|ps)-/.test(c))).toBe(false)
-    // Under it, the record body's ground: bone, the 12px gutter round it.
-    const ground = root
-      .querySelector('[data-note-ground]')
-      ?.className.split(' ')
-    expect(ground).toEqual(
+  it('renders nothing between the closing rule and the editor', () => {
+    const root = page(FILED)
+    const column = root.querySelector('[data-sheet-text]')
+    expect(column?.children).toHaveLength(1)
+    expect(column?.firstElementChild?.className).toBe('prose-note')
+    expect(column?.firstElementChild?.children).toHaveLength(1)
+    expect(column?.querySelector('[data-editor]')).not.toBeNull()
+    // The letterhead holds the title and its byline: no filing.
+    const head = root.querySelector('[data-letterhead]')
+    expect(text(head)).not.toMatch(/Filed|Flent\b(?! thesis)/)
+    expect(head?.querySelector('[data-chip]')).toBeNull()
+  })
+
+  it('is paper in an ink outline beside the rail, a pine rule 64px in, casting the pine shadow', () => {
+    const root = page(FILED)
+    // The record body's ground: bone, the 12px gutter round it.
+    expect(
+      root.querySelector('[data-note-ground]')?.className.split(' '),
+    ).toEqual(
       expect.arrayContaining(['bg-bone', 'p-3', 'gap-3', 'md:flex-row']),
     )
-    // The card: paper in a 1px ink edge, the prose on its own gutter.
-    const card = root.querySelector('[data-note-card]')
-    expect(card?.className.split(' ')).toEqual(
+    const paper = root.querySelector('[data-sheet-paper]')
+    expect(paper?.className.split(' ')).toEqual(
       expect.arrayContaining(['border', 'border-hairline', 'bg-paper']),
     )
-    const body = card?.querySelector('[data-note-body]')
-    expect(body?.className.split(' ')).toEqual(
-      expect.arrayContaining([NOTE_INSET, 'max-w-[72ch]']),
-    )
-    expect(body?.className).not.toMatch(/\bmx-auto\b/)
+    expect(
+      root.querySelector('[data-sheet-rule]')?.className.split(' '),
+    ).toEqual(expect.arrayContaining(['w-16', 'border-r', 'border-primary']))
+    expect(root.querySelector('[data-sheet-shadow]')).not.toBeNull()
+    expect(
+      page(FILED, { shadow: false }).querySelector('[data-sheet-shadow]'),
+    ).toBeNull()
+    // The bar is the page's one head, on the 24px edge.
+    expect(root.querySelectorAll('header')).toHaveLength(1)
     // Nothing from the editor up to the page clips the floating sheets.
     for (
-      let el: Element | null | undefined = body;
-      el !== null && el !== undefined && el !== root;
+      let el: Element | null = root.querySelector('[data-editor]');
+      el !== null && el !== root;
       el = el.parentElement
     )
       expect(el.className).not.toMatch(/\boverflow-(hidden|clip)\b/)
+  })
+
+  it('closes the head with a double ink rule on a memo, a single one on a note', () => {
+    const close = (kind: NoteKind) =>
+      page(fixture({ kind })).querySelector('[data-sheet-close]')
+    expect(close('memo')?.getAttribute('data-sheet-close')).toBe('double')
+    expect(close('memo')?.className.split(' ')).toEqual(
+      expect.arrayContaining(['border-t', 'border-b', 'border-hairline']),
+    )
+    expect(close('note')?.getAttribute('data-sheet-close')).toBe('single')
+    expect(close('note')?.className.split(' ')).not.toContain('border-b')
+  })
+})
+
+describe('the margin’s section numbers', () => {
+  const heading = (id: string, words: string, children: Array<Json> = []) => ({
+    id,
+    type: 'heading',
+    props: { level: 2 },
+    content: [{ type: 'text', text: words, styles: {} }],
+    children,
+  })
+  const para = (id: string) => ({
+    id,
+    type: 'paragraph',
+    props: {},
+    content: [{ type: 'text', text: 'Body', styles: {} }],
+    children: [],
+  })
+
+  it('numbers every heading in reading order, from the document', () => {
+    const delivery = heading('h2', 'Delivery', [heading('h3', 'Trials')])
+    const body = [para('p1'), heading('h1', 'References'), para('p2'), delivery]
+    expect(
+      noteHeadings(body).map((h) => [h.number, h.id, h.text, h.level]),
+    ).toEqual([
+      [1, 'h1', 'References', 2],
+      [2, 'h2', 'Delivery', 2],
+      [3, 'h3', 'Trials', 2],
+    ])
+    // Removing one renumbers what follows; adding one does too.
+    expect(
+      noteHeadings([para('p1'), para('p2'), delivery]).map((h) => [
+        h.number,
+        h.id,
+      ]),
+    ).toEqual([
+      [1, 'h2'],
+      [2, 'h3'],
+    ])
+    expect(
+      noteHeadings([heading('h0', 'Thesis'), ...body]).map((h) => h.number),
+    ).toEqual([1, 2, 3, 4])
+  })
+
+  it('stands each number in the margin beside its heading, and none on a plain note', () => {
+    const sheet = (sections: ReturnType<typeof noteHeadings>) => (
+      <NoteSheet
+        head={null}
+        rule="single"
+        sections={sections}
+        editor={
+          <div>
+            <div data-id="h1">
+              <h2 className="bn-inline-content">References</h2>
+            </div>
+            <div data-id="h2">
+              <h2 className="bn-inline-content">Delivery</h2>
+            </div>
+          </div>
+        }
+      />
+    )
+    const sections = noteHeadings([
+      heading('h1', 'References'),
+      heading('h2', 'Delivery'),
+    ])
+    mount(sheet(sections))
+    const numbers = [...document.querySelectorAll('[data-section]')]
+    expect(numbers.map(text)).toEqual(['1', '2'])
+    expect(numbers[0]?.parentElement?.getAttribute('aria-hidden')).toBe('true')
+    act(() => mounted?.render(sheet([])))
+    expect(document.querySelector('[data-sheet-sections]')).toBeNull()
   })
 })
 
@@ -557,15 +722,20 @@ describe('the ··· menu', () => {
     Promise.resolve('n2'),
   )
 
-  function mountMenu(kind: NoteData['kind'] = 'note') {
-    mount(
+  /** The `···` on the page's kind, as the page holds it. */
+  function Menu({ kind }: { kind: NoteKind }) {
+    return (
       <NoteMoreMenu
         noteId="n1"
         title="Flent thesis"
-        kind={kind}
+        kind={useNoteKind('n1', kind)}
         saveNewVersion={saveNewVersion}
-      />,
+      />
     )
+  }
+
+  function mountMenu(kind: NoteKind = 'note') {
+    mount(<Menu kind={kind} />)
   }
 
   it('draws its rows in order, the current kind checked', async () => {
@@ -791,8 +961,6 @@ describe('the rail', () => {
       'Mentions',
       'Mentioned in',
       'Visible to',
-      'Written',
-      'Edited',
     ])
     for (const label of host.querySelectorAll('[data-rail-label]'))
       expect(label.className.split(' ')).toEqual(
@@ -931,32 +1099,10 @@ describe('the rail', () => {
     expect(group(secret, 'visibility')?.values).toEqual(['Only you'])
   })
 
-  it('Written and Edited: two rows, the day and who, then the day of the last edit', () => {
-    const history = (note: NoteData) => group(rail(note), 'history')
-    expect(history(fixture())).toEqual({
-      labels: ['Written'],
-      values: ['13 Oct · Anish Badri'],
-    })
-    // Saved inside the first minute is the writing, not an edit.
-    expect(history(fixture({ updatedAt: oct(13, 14, 2) }))?.labels).toEqual([
-      'Written',
-    ])
-    expect(history(fixture({ updatedAt: oct(15, 10, 0) }))).toEqual({
-      labels: ['Written', 'Edited'],
-      values: ['13 Oct · Anish Badri', '15 Oct'],
-    })
-    // Where it landed from and what replaced it are the head's meta line.
-    expect(history(fixture(VIA))).toEqual({
-      labels: ['Written'],
-      values: ['13 Oct · Priya Raman'],
-    })
-    expect(
-      history(fixture({ ...REPLACED, updatedAt: oct(15, 10, 0) }))?.labels,
-    ).toEqual(['Written', 'Edited'])
-    // No kind change is logged, so none is shown.
-    expect(noteHistory(fixture({ kind: 'memo' })).map((h) => h.event)).toEqual([
-      'Written',
-    ])
+  it('holds no Written or Edited rows: the letterhead’s byline says them', () => {
+    const host = rail(fixture({ updatedAt: oct(15, 10, 0) }))
+    expect(group(host, 'history')).toBeNull()
+    expect(text(host)).not.toMatch(/Written|Edited/)
   })
 })
 
