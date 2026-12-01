@@ -1,4 +1,5 @@
 import { Schema } from 'effect'
+import { tokens } from '#/lib/list/address'
 import type { FileType } from './files-tab'
 
 /**
@@ -175,15 +176,6 @@ export type FilesFiltersAddress = {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-/** The tokens of a comma list that are one of `allowed`, each once, in `allowed`'s order. */
-function tokens<T extends string>(
-  list: string | undefined,
-  allowed: ReadonlyArray<T>,
-): Array<T> {
-  const have = new Set((list ?? '').split(','))
-  return allowed.filter((t) => have.has(t))
-}
-
 /** The address read as filters; an unknown token is dropped, not an error. */
 export function filtersOf(address: FilesFiltersAddress): FilesFilters {
   const under = (address.under ?? '').split(',')
@@ -219,16 +211,4 @@ export function addressOf(f: FilesFilters): {
     by: f.by === null ? undefined : f.by,
     look: list(f.look),
   }
-}
-
-/** `values` with `value` added, or taken out when it is there. */
-export function toggled<T extends string>(
-  values: ReadonlyArray<T>,
-  value: T,
-  order: ReadonlyArray<T>,
-): Array<T> {
-  const next = new Set(values)
-  if (next.has(value)) next.delete(value)
-  else next.add(value)
-  return order.filter((v) => next.has(v))
 }

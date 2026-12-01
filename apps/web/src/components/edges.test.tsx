@@ -888,7 +888,7 @@ describe('E8 · a date band carries no count', () => {
   it('bands the Notes list with no count', () => {
     // Each date band prints its label alone: `This week`, `October`.
     expect(read('components/notes/notes-ledger.tsx')).toMatch(
-      /<Band label=\{band\.label\} className="[^"]*" \/>/,
+      /<Band\s+label=\{band\.label\}\s+className="[^"]*"\s*\/>/,
     )
   })
 })

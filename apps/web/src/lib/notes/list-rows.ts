@@ -1,5 +1,15 @@
 import { Effect } from 'effect'
-import { and, count, desc, eq, isNull, notExists, or, sql } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  isNull,
+  notExists,
+  or,
+  sql,
+} from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { entity, interaction, note, suggestion } from '@spaces/db/schema'
@@ -10,14 +20,18 @@ import { documentFilingEdgesProgram } from '#/lib/server/shared'
 import { writeUpRef } from '#/lib/tasks/action-items'
 import { notePreview } from './excerpt'
 import type { NoteFiling, NotesTab } from './list-view'
+import { NO_NOTES_FILTERS } from './notes-filter'
+import type { NotesFilters, NotesSort } from './notes-filter'
+import { notesFilterConditions, notesSearchSql } from './notes-filter-sql'
 import type { NoteKind } from './ordering'
 import { notesQuery } from './query'
 import { notesViaProgram } from './via'
 import type { NoteVia } from './via-mark'
 
 /**
- * The Notes page's list: every note the reader may read, last edited
- * first, with what each row prints (its first line, where it is filed, who
+ * The Notes page's list: every note the reader may read under the open
+ * tab, the filters and the search, in the sort's order, with what each row
+ * prints (its first line, where it is filed, who
  * wrote it when that is news, a write-up's recorder and pending action
  * items) and the tab counts.
  * - No kind predicate beyond the open tab: every kind is listed.
@@ -35,6 +49,12 @@ export type NotesListParams = {
   readonly viewer: { readonly id: string }
   /** The open folder tab. */
   readonly tab: NotesTab
+  /** The filters that are on; they narrow the tab counts too. None when absent. */
+  readonly filters?: NotesFilters
+  /** The rows' order; `Last edited` when absent. */
+  readonly sort?: NotesSort
+  /** Titles and text; empty or absent reads everything. */
+  readonly q?: string
 }
 
 export type NotesListRow = {
@@ -46,6 +66,10 @@ export type NotesListRow = {
   readonly firstLine: string
   /** ISO 8601, compared lexically: the day it was last edited. */
   readonly updatedAt: string
+  /** ISO 8601: the day it was written. */
+  readonly createdAt: string
+  /** Who wrote it, for the `Written by` bands. */
+  readonly author: { readonly id: string; readonly name: string }
   /** The `interaction.note_id` of a meeting or a call. */
   readonly writeUp: boolean
   /** The recorder that wrote it, or null for a note a person wrote. */
@@ -63,8 +87,13 @@ export type NotesListRow = {
 
 export type NotesList = {
   readonly rows: ReadonlyArray<NotesListRow>
-  /** Each tab's count. */
+  /** Each tab's count under the filters, whatever the search. */
   readonly counts: Readonly<Record<NotesTab, number>>
+  /** The names the filter chips print for the record and the member on. */
+  readonly named: {
+    readonly under: string | null
+    readonly by: string | null
+  }
 }
 
 /** How much of a body is read for its first line. */
@@ -77,7 +106,9 @@ const FIRST_LINE_CHARS = 140
 const writeUpSql = sql<boolean>`exists (select 1 from ${interaction} where ${interaction.noteId} = ${note.entityId} and ${interaction.kind} in ('meeting', 'call'))`
 
 /** What every read here narrows by: readable, live, and not an email's body. */
-function notesScope(viewer: { readonly id: string }): Array<SQL | undefined> {
+export function notesScope(viewer: {
+  readonly id: string
+}): Array<SQL | undefined> {
   return [
     isNull(entity.mergedIntoId),
     // canRead in SQL: shared, or private-and-mine.
@@ -107,11 +138,44 @@ function tabCondition(tab: NotesTab): SQL | undefined {
   }
 }
 
+/** The open tab and the search, the conditions every read past the scope takes. */
+export function notesSearchConditions(
+  tab: NotesTab,
+  q: string,
+): Array<SQL | undefined> {
+  return [tabCondition(tab), notesSearchSql(q) ?? undefined]
+}
+
+/** The rows' order, then the id for a stable list. */
+function orderOf(sort: NotesSort): Array<SQL> {
+  switch (sort) {
+    case 'edited':
+      return [desc(note.updatedAt), desc(note.entityId)]
+    case 'newest':
+      return [desc(entity.createdAt), desc(note.entityId)]
+    case 'oldest':
+      return [asc(entity.createdAt), asc(note.entityId)]
+    case 'title':
+      // An untitled note reads `Untitled`, and sorts where that word does.
+      return [
+        sql`lower(coalesce(nullif(${note.title}, ''), 'Untitled')) asc`,
+        desc(note.updatedAt),
+        desc(note.entityId),
+      ]
+  }
+}
+
 export const notesListProgram = Effect.fn('notesList')(function* (
   params: NotesListParams,
 ) {
   const { viewer, tab } = params
+  const filters = params.filters ?? NO_NOTES_FILTERS
+  const sort = params.sort ?? 'edited'
+  const q = (params.q ?? '').trim()
   const scope = notesScope(viewer)
+  // The tab counts follow the filters but not the search, so a search
+  // never empties the other tabs' counts.
+  const narrowed = [...scope, ...notesFilterConditions(filters, viewer)]
 
   const counted = (yield* notesQuery(() =>
     db
@@ -127,13 +191,14 @@ export const notesListProgram = Effect.fn('notesList')(function* (
       })
       .from(note)
       .innerJoin(entity, eq(entity.id, note.entityId))
-      .where(and(...scope)),
+      .where(and(...narrowed)),
   )).at(0) ?? { all: 0, memos: 0, writeUps: 0 }
   const counts: Record<NotesTab, number> = {
     all: counted.all,
     memos: counted.memos,
     'write-ups': counted.writeUps,
   }
+  const named = yield* namedFiltersProgram(filters)
 
   const rows = yield* notesQuery(() =>
     db
@@ -143,6 +208,7 @@ export const notesListProgram = Effect.fn('notesList')(function* (
         body: sql<string>`left(${note.bodyMd}, ${FIRST_LINE_BODY})`,
         kind: note.kind,
         updatedAt: note.updatedAt,
+        createdAt: entity.createdAt,
         authorId: note.authorId,
         author: user.name,
         visibility: note.visibility,
@@ -151,10 +217,10 @@ export const notesListProgram = Effect.fn('notesList')(function* (
       .from(note)
       .innerJoin(entity, eq(entity.id, note.entityId))
       .innerJoin(user, eq(user.id, note.authorId))
-      .where(and(...scope, tabCondition(tab)))
-      .orderBy(desc(note.updatedAt), desc(note.entityId)),
+      .where(and(...narrowed, ...notesSearchConditions(tab, q)))
+      .orderBy(...orderOf(sort)),
   )
-  if (rows.length === 0) return { rows: [], counts }
+  if (rows.length === 0) return { rows: [], counts, named } satisfies NotesList
 
   const ids = rows.map((r) => r.id)
   const filings = yield* documentFilingEdgesProgram(ids)
@@ -170,6 +236,8 @@ export const notesListProgram = Effect.fn('notesList')(function* (
       kind: r.kind,
       firstLine: notePreview(r.body, FIRST_LINE_CHARS),
       updatedAt: r.updatedAt.toISOString(),
+      createdAt: r.createdAt.toISOString(),
+      author: { id: r.authorId, name: r.author },
       writeUp: r.writeUp,
       via: via.get(r.id) ?? null,
       pendingItems: pending.get(r.id) ?? 0,
@@ -178,6 +246,7 @@ export const notesListProgram = Effect.fn('notesList')(function* (
         id: e.id,
         name: e.name,
         kind: e.kind,
+        entityKind: e.kind === 'record' ? e.entityKind : 'space',
       })),
       person:
         r.visibility === 'private'
@@ -187,7 +256,31 @@ export const notesListProgram = Effect.fn('notesList')(function* (
             : r.author,
     })),
     counts,
-  }
+    named,
+  } satisfies NotesList
+})
+
+/** The names of the record or space and the member a filter is on. */
+const namedFiltersProgram = Effect.fn('notesList.named')(function* (
+  filters: NotesFilters,
+) {
+  const { under, by } = filters
+  const record =
+    under === null
+      ? undefined
+      : (yield* notesQuery(() =>
+          db
+            .select({ name: entity.canonicalName })
+            .from(entity)
+            .where(eq(entity.id, under)),
+        )).at(0)
+  const member =
+    by === null
+      ? undefined
+      : (yield* notesQuery(() =>
+          db.select({ name: user.name }).from(user).where(eq(user.id, by)),
+        )).at(0)
+  return { under: record?.name ?? null, by: member?.name ?? null }
 })
 
 /**

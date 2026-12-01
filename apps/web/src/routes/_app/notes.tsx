@@ -1,7 +1,15 @@
 import { createFileRoute, useRouter } from '@tanstack/react-router'
-import { useId } from 'react'
+import { useId, useMemo } from 'react'
 import { EmptyState } from '#/components/empty-state'
+import { FilterChips } from '#/components/list/filter-chips'
+import { useSearchText } from '#/components/list/use-search-text'
 import { NewButton, SplitNewButton } from '#/components/new-button'
+import {
+  NotesArrange,
+  NotesFilter,
+  NotesSearch,
+  notesAppliedFilters,
+} from '#/components/notes/notes-filters'
 import { NotesLedger } from '#/components/notes/notes-ledger'
 import { NotesToolbar } from '#/components/notes/notes-toolbar'
 import { Card, ListPage, PageBody, PageHeader } from '#/components/page-header'
@@ -11,6 +19,17 @@ import { TemplatePicker } from '#/components/templates'
 import { createNote, createNoteFromTemplate, listNotes } from '#/lib/server-fns'
 import { notesSearch } from '#/lib/notes/list-view'
 import type { NotesTab } from '#/lib/notes/list-view'
+import {
+  NO_NOTES_FILTERS,
+  notesAddressOf,
+  notesFiltersOf,
+  notesFiltersOn,
+} from '#/lib/notes/notes-filter'
+import type {
+  NotesFilters,
+  NotesGroup,
+  NotesSort,
+} from '#/lib/notes/notes-filter'
 import { useHotkey } from '#/lib/use-hotkey'
 
 /** The open tab: `All` when the address names none. */
@@ -21,13 +40,33 @@ const tabOf = (tab: Exclude<NotesTab, 'all'> | undefined): NotesTab =>
  * `/notes`: every note the reader may read, as one folder. A fixed pane:
  * the head, the tab bar and the foot stay while the rows scroll inside the
  * folder, under date bands by the day each note was last edited.
- * - The address holds the tab (`?tab=memos`), so reload, Back and a link
- *   land on the same list; `loaderDeps` re-runs the loader when it changes.
+ * - The address holds the tab (`?tab=memos`), the search (`?q=`), the
+ *   filters (`?vis=private&by=me`), the grouping and the sort
+ *   (`?group=record&sort=title`), so reload, Back and a link land on the
+ *   same list; `loaderDeps` re-runs the loader when any changes. Each is
+ *   absent at its default, so the plain address stays `/notes`.
+ * - The grouping is drawn here from the rows; only the sort is read.
  */
 export const Route = createFileRoute('/_app/notes')({
   validateSearch: notesSearch,
-  loaderDeps: ({ search }) => ({ tab: tabOf(search.tab) }),
-  loader: ({ deps }) => listNotes({ data: { tab: deps.tab } }),
+  loaderDeps: ({ search }) => ({
+    tab: tabOf(search.tab),
+    q: search.q ?? '',
+    under: search.under,
+    by: search.by,
+    vis: search.vis,
+    has: search.has,
+    sort: search.sort ?? 'edited',
+  }),
+  loader: ({ deps }) =>
+    listNotes({
+      data: {
+        tab: deps.tab,
+        q: deps.q,
+        filters: notesFiltersOf(deps),
+        sort: deps.sort,
+      },
+    }),
   component: NotesPage,
   pendingComponent: NotesPending,
   errorComponent: NotesLoadFailed,
@@ -74,15 +113,64 @@ function NotesPage() {
   // The page's title and the open tab name the list to a screen reader.
   const titleId = useId()
   const tabId = useId()
-  const { rows, counts } = Route.useLoaderData()
-  const { tab = 'all' } = Route.useSearch()
+  const { rows, counts, named } = Route.useLoaderData()
+  const search = Route.useSearch()
+  const { tab = 'all', q = '', group = 'date', sort = 'edited' } = search
+  const { under, by, vis, has } = search
+  // One object per address, so the panel's counts read once per change.
+  const filters = useMemo(
+    () => notesFiltersOf({ under, by, vis, has }),
+    [under, by, vis, has],
+  )
   const navigate = Route.useNavigate()
+  const filtered = notesFiltersOn(filters) > 0
+  /**
+   * A search or a filter narrows the list: the tray steps aside for it.
+   * A search also drops the bands for one flat list of hits.
+   */
+  const narrowed = q !== '' || filtered
+
+  const go = (patch: {
+    tab?: Exclude<NotesTab, 'all'> | undefined
+    q?: string | undefined
+  }) =>
+    navigate({
+      search: (prev) => ({ ...prev, ...patch }),
+      replace: true,
+      resetScroll: false,
+    })
+  // A filter or an arrangement is its own history step, so Back undoes it.
+  const filterBy = (next: NotesFilters) =>
+    navigate({
+      search: (prev) => ({ ...prev, ...notesAddressOf(next) }),
+      resetScroll: false,
+    })
+  const arrange = (patch: {
+    group?: NotesGroup | undefined
+    sort?: NotesSort | undefined
+  }) =>
+    navigate({
+      search: (prev) => ({ ...prev, ...patch }),
+      resetScroll: false,
+    })
+  // One typed text for the search, however many fields the bar draws.
+  const typed = useSearchText(
+    q,
+    (text) => void go({ q: text === '' ? undefined : text }),
+  )
+  const found =
+    q === '' || !typed.settled
+      ? undefined
+      : `${rows.length.toLocaleString('en-US')} ${rows.length === 1 ? 'note' : 'notes'}`
 
   async function newNote() {
     const { id } = await createNote()
     void navigate({ to: '/notes/$noteId', params: { noteId: id } })
   }
   useHotkey('n', () => void newNote())
+
+  // First run: no notes at all, whatever is typed or filtered.
+  const none = counts.all === 0 && !narrowed
 
   return (
     <ListPage>
@@ -91,7 +179,7 @@ function NotesPage() {
         titleId={titleId}
         index
         action={
-          counts.all > 0 ? (
+          none ? null : (
             <SplitNewButton
               noun="note"
               shortcut="N"
@@ -112,10 +200,10 @@ function NotesPage() {
                 />
               )}
             />
-          ) : null
+          )
         }
       />
-      {counts.all === 0 ? (
+      {none ? (
         <EmptyState
           kind="notes"
           title="No notes yet"
@@ -126,23 +214,61 @@ function NotesPage() {
           <NotesToolbar
             tab={tab}
             counts={counts}
-            onTabChange={(t) =>
-              void navigate({
-                search: (prev) => ({
-                  ...prev,
-                  tab: t === 'all' ? undefined : t,
-                }),
-                replace: true,
-                resetScroll: false,
-              })
+            onTabChange={(t) => void go({ tab: t === 'all' ? undefined : t })}
+            filter={
+              <NotesFilter
+                tab={tab}
+                q={q}
+                filters={filters}
+                underName={named.under}
+                onChange={(next) => void filterBy(next)}
+              />
+            }
+            arrange={
+              <NotesArrange
+                group={group}
+                sort={sort}
+                onGroup={(g) =>
+                  void arrange({ group: g === 'date' ? undefined : g })
+                }
+                onSort={(s) =>
+                  void arrange({ sort: s === 'edited' ? undefined : s })
+                }
+              />
+            }
+            search={
+              <NotesSearch
+                text={typed.text}
+                onText={typed.setText}
+                found={found}
+              />
             }
             labelId={tabId}
           />
           <PageBody className="min-h-0 pt-0">
             <NotesLedger
               rows={rows}
+              head={
+                <FilterChips
+                  filters={notesAppliedFilters(
+                    filters,
+                    named,
+                    (next) => void filterBy(next),
+                  )}
+                  onClear={() => void filterBy(NO_NOTES_FILTERS)}
+                />
+              }
+              group={group}
+              sort={sort}
+              flat={q !== ''}
               labelledBy={`${titleId} ${tabId}`}
-              empty="Nothing here yet."
+              empty={
+                filtered
+                  ? 'Nothing matches that filter.'
+                  : q !== ''
+                    ? 'Nothing matches.'
+                    : 'Nothing here yet.'
+              }
             />
           </PageBody>
         </>

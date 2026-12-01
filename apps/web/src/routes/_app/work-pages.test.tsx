@@ -406,7 +406,12 @@ const aNote = (
     writeUp: boolean
     via: { tool: string; author: string } | null
     pendingItems: number
-    filed: Array<{ id: string; name: string; kind: 'record' | 'space' }>
+    filed: Array<{
+      id: string
+      name: string
+      kind: 'record' | 'space'
+      entityKind: string
+    }>
     person: string | null
     firstLine: string
   }> = {},
@@ -416,6 +421,8 @@ const aNote = (
   kind: 'note',
   firstLine: 'Body',
   updatedAt,
+  createdAt: updatedAt,
+  author: { id: 'notes-author', name: 'Anish Badri' },
   writeUp: false,
   via: null,
   pendingItems: 0,
@@ -424,7 +431,12 @@ const aNote = (
   ...more,
 })
 
-const filing = (name: string) => ({ id: name, name, kind: 'record' as const })
+const filing = (name: string) => ({
+  id: name,
+  name,
+  kind: 'record' as const,
+  entityKind: 'company',
+})
 
 describe('Notes', () => {
   it('is one folder of kind tabs over date bands, the rows scrolling inside it', async () => {
@@ -441,6 +453,7 @@ describe('Notes', () => {
     await mount('notes', '/notes', () => ({
       rows,
       counts: { all: 4, memos: 1, 'write-ups': 0 },
+      named: { under: null, by: null },
     }))
     await until('the head', () => title() === 'Notes')
     expect(headMeta()).toBeNull()
@@ -509,6 +522,7 @@ describe('Notes', () => {
         aNote(3, '2025-10-02T10:00:00.000Z', { filed: [filing('Flent')] }),
       ],
       counts: { all: 3, memos: 0, 'write-ups': 0 },
+      named: { under: null, by: null },
     }))
     await until('the rows', () =>
       Boolean(document.querySelector('[data-note-row]')),

@@ -21,9 +21,12 @@ import { filedLane, noteSheet } from '#/lib/notes/list-view'
  */
 export function NotesRow({
   row,
+  day = row.updatedAt,
   trail,
 }: {
   row: NotesListRow
+  /** The day lane's day, ISO 8601: the one the list is sorted and banded by. */
+  day?: string
   /** The hover controls, at the row's right end. */
   trail?: ReactNode
 }) {
@@ -95,10 +98,10 @@ export function NotesRow({
           {row.person}
         </span>
         <time
-          dateTime={row.updatedAt}
+          dateTime={day}
           className="w-14 shrink-0 text-right mono text-micro whitespace-nowrap text-graphite"
         >
-          {fileDay(row.updatedAt, now)}
+          {fileDay(day, now)}
         </time>
       </Link>
       <span data-note-trail className="flex w-14 shrink-0 justify-end">

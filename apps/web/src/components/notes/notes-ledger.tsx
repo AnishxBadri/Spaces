@@ -1,19 +1,31 @@
-import { useMemo } from 'react'
+import { useId, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useClock } from '../clock'
+import { KindIcon } from '../kind-icon'
 import { Band } from '../ledger-section'
+import { FoldBand } from '../list/fold-band'
 import { ListFoot } from '../table/list-foot'
 import { FolderBody } from '../ui/tabs'
 import { NotesRow } from './notes-row'
 import type { NotesListRow } from '#/lib/notes/list-rows'
-import { notesBands } from '#/lib/notes/list-view'
+import { notesBands, notesGroupBands } from '#/lib/notes/list-view'
+import type { NotesGroupBand } from '#/lib/notes/list-view'
+import { sortReadsWritten } from '#/lib/notes/notes-filter'
+import type { NotesGroup, NotesSort } from '#/lib/notes/notes-filter'
 
 /**
- * The Notes page's folder body: the tray's place, then the date bands
- * (`This week`, `Last week`, a band per month) by the day each note was
- * last edited, the rows scrolling inside the folder while the foot
- * (`43 notes`) holds its bottom. A band sticks under the tab bar while its
- * rows scroll under it.
+ * The Notes page's folder body: the filter chips when any are on, the
+ * tray's place, then the bands the grouping draws (dates, records, who
+ * wrote them, kinds, or none), the rows scrolling inside the folder while
+ * the foot (`43 notes`) holds its bottom. A date band sticks under the tab
+ * bar while its rows scroll under it.
+ * - Date bands read the day the sort reads: the day a note was written for
+ *   `Newest first` and `Oldest first`, else its last edit; each row's day
+ *   lane reads the same day.
+ * - A search is one flat list of hits, with no bands.
+ * - Grouped by record, each record or space is a band that folds, with its
+ *   count; a note under two stands in both. Which bands are folded lasts
+ *   while the list stays grouped by record; it is not kept in the address.
  * - From `md` the rows scroll here; below it the page scrolls as a phone
  *   expects, and nothing sticks.
  */
@@ -21,6 +33,10 @@ export function NotesLedger({
   rows,
   tray,
   rowTrail,
+  head,
+  group = 'date',
+  sort = 'edited',
+  flat = false,
   labelledBy,
   empty,
 }: {
@@ -29,16 +45,39 @@ export function NotesLedger({
   tray?: ReactNode
   /** A row's hover controls, in its last lane. */
   rowTrail?: ((row: NotesListRow) => ReactNode) | undefined
+  /** Over the rows, under the tab bar: the filters that are on. */
+  head?: ReactNode
+  group?: NotesGroup
+  sort?: NotesSort
+  /** One list with no bands: a search's hits. */
+  flat?: boolean
   /** The ids that name the list: the page's title and the open tab. */
   labelledBy: string
   /** What the folder says when the tab holds nothing. */
   empty: string
 }) {
   const { today } = useClock()
-  const bands = useMemo(() => notesBands(rows, today), [rows, today])
+  const written = sortReadsWritten(sort)
+  const dayOf = (row: NotesListRow) => (written ? row.createdAt : row.updatedAt)
+  const bands = useMemo(
+    () =>
+      flat
+        ? [{ key: 'hits', label: '', kind: null, rows: [...rows] }]
+        : group === 'date'
+          ? notesBands(rows, today, {
+              at: (row) => (written ? row.createdAt : row.updatedAt),
+              oldest: sort === 'oldest',
+            }).map((band) => ({ ...band, kind: null }))
+          : notesGroupBands(rows, group),
+    [rows, today, flat, group, written, sort],
+  )
+  const row = (r: NotesListRow) => (
+    <NotesRow key={r.id} row={r} day={dayOf(r)} trail={rowTrail?.(r)} />
+  )
 
   return (
     <FolderBody className="min-h-0 flex-1">
+      {head}
       <div
         role="region"
         aria-labelledby={labelledBy}
@@ -54,20 +93,38 @@ export function NotesLedger({
             {empty}
           </p>
         ) : null}
-        {bands.map((band) => (
-          <section
-            key={band.key}
-            aria-label={band.label}
-            data-notes-band={band.key}
-          >
-            <Band label={band.label} className="md:sticky md:top-0 md:z-10" />
-            <ol>
-              {band.rows.map((row) => (
-                <NotesRow key={row.id} row={row} trail={rowTrail?.(row)} />
-              ))}
-            </ol>
-          </section>
-        ))}
+        {!flat && group === 'record' ? (
+          <RecordBands bands={bands} row={row} />
+        ) : (
+          bands.map((band) => (
+            <section
+              key={band.key}
+              aria-label={band.label === '' ? 'Notes' : band.label}
+              data-notes-band={band.key}
+            >
+              {band.label === '' ? null : group === 'date' ? (
+                <Band
+                  label={band.label}
+                  className="md:sticky md:top-0 md:z-10"
+                />
+              ) : (
+                // A group's band counts its rows; a date band never does.
+                <Band
+                  label={
+                    <>
+                      {band.label}
+                      <span className="tabular ml-1.5 text-foreground">
+                        {band.rows.length}
+                      </span>
+                    </>
+                  }
+                  className="md:sticky md:top-0 md:z-10"
+                />
+              )}
+              <ol>{band.rows.map(row)}</ol>
+            </section>
+          ))
+        )}
       </div>
       <ListFoot
         folder
@@ -79,4 +136,54 @@ export function NotesLedger({
       />
     </FolderBody>
   )
+}
+
+/** One folding band per record or space, its count every note under it. */
+function RecordBands({
+  bands,
+  row,
+}: {
+  bands: ReadonlyArray<NotesGroupBand<NotesListRow>>
+  row: (r: NotesListRow) => ReactNode
+}) {
+  const base = useId()
+  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set())
+  return bands.map((band) => {
+    const open = !folded.has(band.key)
+    const rowsId = `${base}-${band.key}`
+    return (
+      <section
+        key={band.key}
+        aria-label={band.label}
+        data-notes-band={band.key}
+        data-folded={!open}
+      >
+        <FoldBand
+          label={band.label}
+          count={band.rows.length}
+          mark={
+            band.kind === null ? null : (
+              <KindIcon
+                of={{ kind: band.kind, objectLabel: null, objectIcon: null }}
+                className="text-graphite"
+              />
+            )
+          }
+          open={open}
+          onOpenChange={(next) =>
+            setFolded((prev) => {
+              const out = new Set(prev)
+              if (next) out.delete(band.key)
+              else out.add(band.key)
+              return out
+            })
+          }
+          controls={rowsId}
+        />
+        <ol id={rowsId} hidden={!open}>
+          {band.rows.map(row)}
+        </ol>
+      </section>
+    )
+  })
 }

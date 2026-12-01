@@ -4,7 +4,7 @@ import type { KeyboardEvent } from 'react'
 import { toast } from 'sonner'
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
 import { Checkmark, icon } from '../icons'
-import { KindIcon } from '../kind-icon'
+import { FilingKindIcon, FilingName } from '../filing-name'
 import { getFileUnderOptions } from '#/lib/server-fns'
 import type { FileUnderOption } from '#/lib/documents/file-under'
 import { setFiled } from '#/lib/documents/file-under-writes'
@@ -20,45 +20,6 @@ import { cn } from '#/lib/utils'
  */
 
 type Options = Awaited<ReturnType<typeof getFileUnderOptions>>
-
-/** A record's or a space's kind icon, as the rail and the popover lead with it. */
-export function FilingKindIcon({
-  option,
-  className,
-}: {
-  option: Pick<FileUnderOption, 'kind' | 'object'>
-  className?: string | undefined
-}) {
-  return (
-    <KindIcon
-      of={{
-        kind: option.kind,
-        objectLabel: option.object?.singular ?? null,
-        objectIcon: option.object?.icon ?? null,
-      }}
-      {...(className === undefined ? {} : { className })}
-    />
-  )
-}
-
-/** `Proptech › Property ops`: a space's parents in graphite, then its name. */
-export function FilingName({
-  option,
-  strong = false,
-}: {
-  option: Pick<FileUnderOption, 'name' | 'parents'>
-  /** The rail sets the name in medium; the popover in regular. */
-  strong?: boolean
-}) {
-  return (
-    <span className="min-w-0 flex-1 truncate text-ui">
-      {option.parents.length === 0 ? null : (
-        <span className="text-graphite">{`${option.parents.join(' › ')} › `}</span>
-      )}
-      <span className={cn(strong && 'font-medium')}>{option.name}</span>
-    </span>
-  )
-}
 
 /** The rail's last row, dashed: `+ File under…`, which opens the popover. */
 export function FileUnderButton({ documentId }: { documentId: string }) {

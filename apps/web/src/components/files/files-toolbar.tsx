@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { useSearchText } from '../list/use-search-text'
 import { FolderGround } from '../page-header'
 import { SearchField } from '../ui/search-field'
 import { Tabs } from '../ui/tabs'
@@ -47,26 +47,10 @@ export function FilesToolbar({
     label: filesTabLabel(t),
     count: counts[t],
   }))
-  // One typed text for both fields, the phone's and the desktop's: with one
-  // each, the hidden field answered the other's search with its own empty one.
-  const [text, setText] = useState(q)
-  const latest = useRef(onSearch)
-  latest.current = onSearch
-  // A search from outside (Back, a link) replaces the text only while the
-  // text still holds the search it replaces; typing ahead of a read wins.
-  const before = useRef(q)
-  useEffect(() => {
-    const was = before.current
-    before.current = q
-    setText((typed) => (typed.trim() === was ? q : typed))
-  }, [q])
-  useEffect(() => {
-    if (text.trim() === q) return
-    const timer = setTimeout(() => latest.current(text.trim()), SEARCH_QUIET_MS)
-    return () => clearTimeout(timer)
-  }, [text, q])
+  // One typed text for both fields, the phone's and the desktop's.
+  const { text, setText, settled } = useSearchText(q, onSearch)
   // Only while the field holds what the list was read with.
-  const shown = text.trim() === q ? found : undefined
+  const shown = settled ? found : undefined
 
   return (
     <FolderGround>
@@ -111,9 +95,6 @@ export function FilesToolbar({
     </FolderGround>
   )
 }
-
-/** How long the search waits after the last key before it reads again. */
-const SEARCH_QUIET_MS = 250
 
 function FilesSearch({
   text,

@@ -16,6 +16,7 @@ import { canRead, requireUser } from './shared'
 import { liveSpaceSql } from '#/lib/spaces/live'
 import { noteKindInput } from '#/lib/notes/kind-input'
 import { NOTES_TABS } from '#/lib/notes/list-view'
+import { NOTES_SORTS, NotesFiltersSchema } from '#/lib/notes/notes-filter'
 import { jsonValue } from '@spaces/core/json'
 import { uuidString } from '@spaces/core/attributes/registry'
 import { input } from './input'
@@ -94,16 +95,47 @@ export const listRecordNotes = createServerFn()
   })
 
 /**
- * The Notes page's list for the open tab, with every tab's count. The read
- * is `notesListProgram`; this only adds the reader.
+ * The Notes page's list for the open tab under the filters, the sort and
+ * the search, with every tab's count. The read is `notesListProgram`; this
+ * only adds the reader.
  */
 export const listNotes = createServerFn()
-  .validator(input(Schema.Struct({ tab: Schema.Literals(NOTES_TABS) })))
+  .validator(
+    input(
+      Schema.Struct({
+        tab: Schema.Literals(NOTES_TABS),
+        filters: NotesFiltersSchema,
+        sort: Schema.Literals(NOTES_SORTS),
+        q: Schema.String.check(Schema.isMaxLength(200)),
+      }),
+    ),
+  )
   .handler(async ({ data }) => {
     const u = await requireUser()
     const { notesListProgram } = await import('../notes/list-rows')
     const { effectFn } = await import('./effect')
     return effectFn(notesListProgram)({ ...data, viewer: u })
+  })
+
+/**
+ * The Notes `Filter` panel's counts under the open tab, the search and the
+ * other facets. Read when the panel opens; the work is `notesFacetsProgram`.
+ */
+export const listNotesFacets = createServerFn()
+  .validator(
+    input(
+      Schema.Struct({
+        tab: Schema.Literals(NOTES_TABS),
+        q: Schema.String.check(Schema.isMaxLength(200)),
+        filters: NotesFiltersSchema,
+      }),
+    ),
+  )
+  .handler(async ({ data }) => {
+    const u = await requireUser()
+    const { notesFacetsProgram } = await import('../notes/notes-facets')
+    const { effectFn } = await import('./effect')
+    return effectFn(notesFacetsProgram)({ ...data, viewer: u })
   })
 
 const getNoteProgram = Effect.fn('getNoteProgram')(function* (
