@@ -56,7 +56,9 @@ describe('no supersedes link without a user action', () => {
       'components/files/newer-version-dialog.tsx',
       'components/files/newer-version-select.tsx',
     ])
+    // "Save as new version" in a note's `···`, on its page and in its window.
     expect(matching(/\bsaveNoteAsNewVersion\(/)).toEqual([
+      'components/notes/note-window.tsx',
       'routes/_app/notes_.$noteId.tsx',
     ])
   })
