@@ -64,6 +64,15 @@ Plus Email (project 35: the thread as message cards with the reply as its last c
 - `SPA-534` — core's number and id checks carry their own JSON Schema keywords, and the web app's wrappers go. Project 40; `afk`.
 - `SPA-188` `ship-10` — install, upgrade and rollback docs. Project 16, In Progress. `docs/install.md` and `docs/upgrade.md` exist; check what is left.
 - `SPA-190` `ship-12` — one-click templates for Coolify, Railway, Render and Unraid. Project 16, In Progress; each needs a human deploy.
+- `SPA-543` — a note's space filings are read-gated, as its record filings are. Project 40; `afk`.
+- `SPA-544` — a note with text but no stored editor document opens showing its text, not an empty editor that overwrites it. Project 40; `afk`.
+- `SPA-545` — Ask's chips get a `note` kind, so a note attached from its page or window is not called a record. Project 40; `afk`.
+- `SPA-546` — the notice that refuses to delete the Mandate note says why in plain words, not the registry's reason. Project 40; `afk`.
+- `SPA-547` — `Mentions of me` in the Notes filter. Project 40; `hitl`: where a member's own person record lives.
+- `SPA-548` — a slow search on Notes or Files keeps the bar on screen and every letter typed. Project 40; `afk`.
+- `SPA-549` — grouped by record, a note's row leaves the band's name out of its filed lane, as Files does. Project 40; `afk`.
+- `SPA-550` — the Meetings filter uses the shared address list helpers. Project 40; `afk`.
+- `SPA-551` — the Notes list's action-item count leaves out a decision that is being held for Undo. Project 40; `afk`.
 
 ## Next, in order
 
