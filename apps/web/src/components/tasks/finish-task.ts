@@ -1,5 +1,5 @@
 import { useRouter } from '@tanstack/react-router'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { setTaskDone } from '#/lib/server-fns'
 
@@ -10,6 +10,8 @@ import { setTaskDone } from '#/lib/server-fns'
  * motion the row leaves at once, without the press. Unchecking a done row
  * (`reopen`) fades it out and writes; it needs no toast, since ticking it
  * again undoes it.
+ * - The toast's `Undo` outlives its row, and often its list: it reopens the
+ *   task all the same, and a reopen that fails says so until dismissed.
  * - `reload` re-reads the caller's list. A row keeps its phase until that
  *   read lands, so it never flashes back between the write and the reload.
  *   A list the router reads (Today) passes none: the router's one read is
@@ -51,6 +53,24 @@ export function useFinishTask({
     })
   }, [])
 
+  // The latest list, not the one the task was ticked on: a toast's `Undo`
+  // runs after a record's band may have moved to another record.
+  const reloadRef = useRef(reload)
+  useEffect(() => {
+    reloadRef.current = reload
+  }, [reload])
+
+  /** Re-reads the list, then the router for the shell's `n due`. */
+  const reread = useCallback(async () => {
+    const reloadList = reloadRef.current
+    if (reloadList === undefined) {
+      await router.invalidate().catch(() => undefined)
+      return
+    }
+    await reloadList().catch(() => undefined)
+    void router.invalidate()
+  }, [router])
+
   /** Writes, re-reads, then lets the row go: it is gone from the list by then. */
   const write = useCallback(
     async (id: string, done: boolean): Promise<boolean> => {
@@ -63,18 +83,25 @@ export function useFinishTask({
         )
         return false
       }
-      if (reload === undefined) {
-        await router.invalidate().catch(() => undefined)
-        setPhase(id, null)
-      } else {
-        await reload().catch(() => undefined)
-        setPhase(id, null)
-        // The shell's `n due` reads through the router.
-        void router.invalidate()
-      }
+      await reread()
+      setPhase(id, null)
       return true
     },
-    [reload, router, setPhase],
+    [reread, setPhase],
+  )
+
+  /** The toast's `Undo`: no row is left to hold a phase or show a failure. */
+  const undo = useCallback(
+    async (id: string) => {
+      try {
+        await setTaskDone({ data: { id, done: false } })
+      } catch {
+        toast.error('Could not reopen the task', { sticky: true })
+        return
+      }
+      await reread()
+    },
+    [reread],
   )
 
   const finish = useCallback(
@@ -89,13 +116,13 @@ export function useFinishTask({
           toast('Task done', {
             action: {
               label: 'Undo',
-              onClick: () => void write(task.id, false),
+              onClick: () => void undo(task.id),
             },
           })
         })
       }, press + exit)
     },
-    [setPhase, write],
+    [setPhase, undo, write],
   )
 
   const reopen = useCallback(
