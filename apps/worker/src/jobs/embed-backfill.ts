@@ -94,6 +94,13 @@ export const runEmbedBackfill = (
     }),
   )
 
+/**
+ * How long one run may stay active before pg-boss expires it; the heartbeat
+ * catches a dead worker long before. Under a day because pg-boss refuses an
+ * expiry of 24 hours or more, and a refused create leaves no queue.
+ */
+export const EMBED_BACKFILL_EXPIRE_SECONDS = 23 * 60 * 60
+
 /** Set on the queue at create, as every queue's policy is. */
 export const embedBackfillRetry: JobRetryPolicy = {
   limit: 2,

@@ -66,7 +66,11 @@ import {
 } from './jobs/enrichment-run'
 import { EnrichmentSourcesLive } from './plugins/enrichment-sources'
 import { ModelCallLive } from './plugins/model-call'
-import { embedBackfill, embedBackfillRetry } from './jobs/embed-backfill'
+import {
+  EMBED_BACKFILL_EXPIRE_SECONDS,
+  embedBackfill,
+  embedBackfillRetry,
+} from './jobs/embed-backfill'
 import { classifyDocument } from './jobs/classify-document'
 import { proposeLedgerEvent } from './jobs/ledger-event'
 import { suggestSpaces } from './jobs/suggest-spaces'
@@ -378,16 +382,22 @@ async function main() {
   // below for the deck reader's reason. A run can take hours, so expiry is a
   // heartbeat: a dead worker's job retries within a minute and the resumed run
   // skips every chunk already on the pin. No Layer — its I/O is `db`, `embed()`.
+  // `updateQueue` carries expiry, heartbeat and retry to a queue an earlier
+  // boot made; its policy stays whatever that boot gave it.
+  const embedBackfillQueue = {
+    expireInSeconds: EMBED_BACKFILL_EXPIRE_SECONDS,
+    heartbeatSeconds: 60,
+    retryLimit: embedBackfillRetry.limit,
+    retryDelay: embedBackfillRetry.delaySeconds,
+    retryBackoff: embedBackfillRetry.backoff,
+  }
   await boss
     .createQueue(QUEUES.embedBackfill, {
       policy: 'exclusive',
-      expireInSeconds: 24 * 60 * 60,
-      heartbeatSeconds: 60,
-      retryLimit: embedBackfillRetry.limit,
-      retryDelay: embedBackfillRetry.delaySeconds,
-      retryBackoff: embedBackfillRetry.backoff,
+      ...embedBackfillQueue,
     })
     .catch(() => {})
+  await boss.updateQueue(QUEUES.embedBackfill, embedBackfillQueue)
   await boss.work(
     QUEUES.embedBackfill,
     { batchSize: 1, includeMetadata: true },
