@@ -15,6 +15,7 @@ import { noteWidenedSql } from '@spaces/core/writes/read/can-read-sql'
 import { canRead, requireUser } from './shared'
 import { liveSpaceSql } from '#/lib/spaces/live'
 import { noteKindInput } from '#/lib/notes/kind-input'
+import { openedNoteBody } from '#/lib/notes/opened-body'
 import { NOTES_TABS } from '#/lib/notes/list-view'
 import { NOTES_SORTS, NotesFiltersSchema } from '#/lib/notes/notes-filter'
 import { jsonValue } from '@spaces/core/json'
@@ -151,6 +152,7 @@ const getNoteProgram = Effect.fn('getNoteProgram')(function* (
         id: note.entityId,
         title: note.title,
         bodyJson: note.bodyJson,
+        bodyMd: note.bodyMd,
         kind: note.kind,
         createdAt: entity.createdAt,
         updatedAt: note.updatedAt,
@@ -256,7 +258,7 @@ const getNoteProgram = Effect.fn('getNoteProgram')(function* (
   return {
     id: row.id,
     title: row.title,
-    bodyJson: row.bodyJson,
+    bodyJson: openedNoteBody(row),
     kind: row.kind,
     author: row.author,
     createdAt: row.createdAt.toISOString(),

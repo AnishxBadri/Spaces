@@ -2,6 +2,10 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { BlockNoteEditor } from '@blocknote/core'
+import { toJson } from '@spaces/core/json'
+import { noteBodyFromMarkdown } from '@spaces/core/notes/markdown-blocks'
+import { editorBlocks } from '#/test/note-blocks'
 import { SAVE_DEBOUNCE_MS, SAVE_RETRY_MS, useNoteSave } from './use-note-save'
 
 /**
@@ -207,6 +211,39 @@ describe('useNoteSave', () => {
     })
     expect(landed).toBe(true)
     expect(save.state).toBe('saved')
+  })
+
+  it('saves nothing when a note opens from its text, until an edit', async () => {
+    fns.saveNote.mockImplementation(land)
+    // A note stored with text and no document opens with the blocks its
+    // markdown converts to (`openedNoteBody`), mounted as the page mounts it.
+    const { bodyJson } = noteBodyFromMarkdown('Thermosiphon cooling.')
+    const editor = BlockNoteEditor.create({
+      initialContent: editorBlocks(bodyJson),
+    })
+    editor.onChange(() => {
+      const doc = toJson(JSON.parse(JSON.stringify(editor.document)))
+      save.edit({
+        document: Array.isArray(doc) ? doc : [],
+        blocksToMarkdownLossy: () => Promise.resolve('typed'),
+      })
+    })
+    const host = document.createElement('div')
+    document.body.append(host)
+    editor.mount(host)
+    expect(host.textContent).toContain('Thermosiphon cooling.')
+    await advance(SAVE_DEBOUNCE_MS * 3)
+    expect(fns.saveNote).not.toHaveBeenCalled()
+    expect(save.hasPending()).toBe(false)
+
+    editor.insertBlocks(
+      [{ type: 'paragraph', content: 'Two pilots.' }],
+      editor.document[0],
+      'after',
+    )
+    await advance(SAVE_DEBOUNCE_MS)
+    expect(fns.saveNote).toHaveBeenCalledTimes(1)
+    editor.unmount()
   })
 
   it('runs nothing after unmount', async () => {
