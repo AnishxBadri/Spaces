@@ -639,14 +639,23 @@ describe('the body states', () => {
 
   it('error: a destructive square, what failed, and Retry', () => {
     let retried = 0
+    // The server's records-wide line: the list words it as its own area.
+    const failure = Object.assign(new Error("Couldn't load records."), {
+      _tag: 'RecordsQueryFailed',
+    })
     mount({
-      notice: <ListErrorRow plural="Companies" onRetry={() => retried++} />,
+      notice: (
+        <ListErrorRow
+          area="companies"
+          error={failure}
+          onRetry={() => retried++}
+        />
+      ),
     })
     const row = one('[data-list-state="error"]')
     expect(row.querySelector('.bg-destructive')).not.toBeNull()
-    expect(row.textContent).toContain(
-      'Could not load companies · the database did not answer',
-    )
+    expect(row.textContent).toContain("Couldn't load companies.")
+    expect(row.textContent).not.toContain('records')
     // The rows give way to the error, and so does the foot.
     expect(document.querySelectorAll('tbody tr')).toHaveLength(0)
     const retry = row.querySelector('button')
@@ -654,6 +663,20 @@ describe('the body states', () => {
     expect(retry.textContent).toBe('Retry')
     act(() => retry.click())
     expect(retried).toBe(1)
+  })
+
+  it('error: says the database did not answer only when it was unreachable', () => {
+    const failure = Object.assign(new Error('The database did not answer.'), {
+      _tag: 'DatabaseUnreachable',
+    })
+    mount({
+      notice: (
+        <ListErrorRow area="companies" error={failure} onRetry={() => {}} />
+      ),
+    })
+    const row = one('[data-list-state="error"]')
+    expect(row.textContent).toContain('The database did not answer.')
+    expect(row.textContent).not.toContain('companies')
   })
 
   it('zero results: the sentence, and Clear filter in pine', () => {

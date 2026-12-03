@@ -424,7 +424,8 @@ function ObjectListPage() {
   const filtered = vs.conditions.length > 0 || q !== ''
   const notice = records.isError ? (
     <ListErrorRow
-      plural={object.plural}
+      area="records"
+      error={records.error}
       onRetry={() => void records.refetch()}
     />
   ) : records.data === undefined ? (

@@ -373,7 +373,11 @@ function PeoplePage() {
   const firstRun = allTotal === 0 && rows.length === 0
   const filtered = vs.conditions.length > 0 || q !== ''
   const notice = records.isError ? (
-    <ListErrorRow plural="People" onRetry={() => void records.refetch()} />
+    <ListErrorRow
+      area="people"
+      error={records.error}
+      onRetry={() => void records.refetch()}
+    />
   ) : records.data === undefined ? (
     <ListLoadingRow plural="People" />
   ) : rows.length === 0 ? (

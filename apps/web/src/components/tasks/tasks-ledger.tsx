@@ -31,7 +31,6 @@ import {
   TallTaskRow,
 } from './task-rows'
 import type { RowTask } from './task-rows'
-import { FAILURE_LINES } from '#/lib/failures'
 
 /**
  * The Tasks folder's body: the applied chips, then what holds still over
@@ -68,7 +67,7 @@ export type TaskRowActions = {
 
 export type TasksLedgerState =
   | { kind: 'loading' }
-  | { kind: 'failed'; onRetry: () => void }
+  | { kind: 'failed'; error: unknown; onRetry: () => void }
   | {
       kind: 'loaded'
       rows: ReadonlyArray<ListedTask>
@@ -125,8 +124,8 @@ export function TasksLedger({
           <ListLoadingRow plural="Tasks" />
         ) : state.kind === 'failed' ? (
           <ListErrorRow
-            plural="Tasks"
-            line={FAILURE_LINES.tasks}
+            area="tasks"
+            error={state.error}
             onRetry={state.onRetry}
           />
         ) : state.rows.length === 0 ? (

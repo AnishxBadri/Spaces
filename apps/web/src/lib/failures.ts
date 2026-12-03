@@ -21,6 +21,7 @@ export const FAILURE_LINES = {
   deals: "Couldn't load deals.",
   saveDeal: "Couldn't save the deal.",
   saveDraft: "Couldn't save the draft.",
+  drafts: "Couldn't load drafts.",
   emails: "Couldn't load emails.",
   saveEmail: "Couldn't save the email.",
   export: "Couldn't load the export.",
@@ -50,6 +51,7 @@ export const FAILURE_LINES = {
   saveRecord: "Couldn't save the record.",
   search: "Couldn't load search results.",
   settings: "Couldn't load settings.",
+  sources: "Couldn't load sources.",
   saveSettings: "Couldn't save the settings.",
   spaces: "Couldn't load spaces.",
   saveSpace: "Couldn't save the space.",
@@ -159,11 +161,16 @@ function isDriverError(failure: unknown): boolean {
 
 /**
  * The one line an error screen prints: the database being unreachable, else
- * the record kind's line, else the tagged failure's own line, which is its
- * area's. An untagged error is a bug's vocabulary and is never printed.
+ * the record kind's or the list's area's line, else the tagged failure's own
+ * line, which is its area's. An untagged error is a bug's vocabulary and is
+ * never printed.
  */
-export function failureLine(error: unknown, kind?: string): string {
+export function failureLine(
+  error: unknown,
+  kind?: string | { area: FailureArea },
+): string {
   if (isDatabaseUnreachable(error)) return UNREACHABLE_LINE
+  if (typeof kind === 'object') return FAILURE_LINES[kind.area]
   if (kind !== undefined)
     return kind in KIND_LINES ? KIND_LINES[kind] : KIND_LINES.Record
   const said = field(error, 'message')

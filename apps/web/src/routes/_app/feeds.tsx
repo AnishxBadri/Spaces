@@ -274,7 +274,8 @@ function FeedsPage() {
                 notice={
                   query.isError ? (
                     <ListErrorRow
-                      plural="Sources"
+                      area="sources"
+                      error={query.error}
                       onRetry={() => void query.refetch()}
                     />
                   ) : undefined

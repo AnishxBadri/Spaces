@@ -290,7 +290,11 @@ function TasksPage() {
             : {}),
         }
       : query.isError
-        ? { kind: 'failed', onRetry: () => void query.refetch() }
+        ? {
+            kind: 'failed',
+            error: query.error,
+            onRetry: () => void query.refetch(),
+          }
         : { kind: 'loading' }
 
   const actions: TaskRowActions = {

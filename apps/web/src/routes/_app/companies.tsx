@@ -404,7 +404,11 @@ function CompaniesPage() {
   const firstRun = allTotal === 0 && rows.length === 0
   const filtered = vs.conditions.length > 0 || q !== ''
   const notice = records.isError ? (
-    <ListErrorRow plural="Companies" onRetry={() => void records.refetch()} />
+    <ListErrorRow
+      area="companies"
+      error={records.error}
+      onRetry={() => void records.refetch()}
+    />
   ) : records.data === undefined ? (
     <ListLoadingRow plural="Companies" />
   ) : rows.length === 0 ? (

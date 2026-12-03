@@ -313,7 +313,11 @@ function MeetingsPage() {
             : {}),
         }
       : query.isError
-        ? { kind: 'failed', onRetry: () => void query.refetch() }
+        ? {
+            kind: 'failed',
+            error: query.error,
+            onRetry: () => void query.refetch(),
+          }
         : { kind: 'loading' }
 
   const read = { tab, whose, q, filters, tz: zone }

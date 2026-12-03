@@ -343,7 +343,11 @@ function RelationTable({
     )
 
   const notice = records.isError ? (
-    <ListErrorRow plural={def.name} onRetry={() => void records.refetch()} />
+    <ListErrorRow
+      area="records"
+      error={records.error}
+      onRetry={() => void records.refetch()}
+    />
   ) : records.data === undefined ? (
     <ListLoadingRow plural={def.name} />
   ) : undefined

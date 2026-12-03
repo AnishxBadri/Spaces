@@ -26,7 +26,6 @@ import type {
 } from '#/lib/meetings/list'
 import type { SetupAudience } from '#/lib/server-fns'
 import { cn } from '#/lib/utils'
-import { FAILURE_LINES } from '#/lib/failures'
 
 /** One row standing in for the list: nothing there, or what is missing. */
 const STATE_ROW =
@@ -35,7 +34,7 @@ const STATE_ROW =
 /** What the list pane is drawing. */
 export type LedgerState =
   | { kind: 'loading' }
-  | { kind: 'failed'; onRetry: () => void }
+  | { kind: 'failed'; error: unknown; onRetry: () => void }
   | {
       kind: 'loaded'
       rows: ReadonlyArray<ListedMeeting>
@@ -104,8 +103,8 @@ export function MeetingsLedger({
           <ListLoadingRow plural="Meetings" />
         ) : state.kind === 'failed' ? (
           <ListErrorRow
-            plural="Meetings"
-            line={FAILURE_LINES.meetings}
+            area="meetings"
+            error={state.error}
             onRetry={state.onRetry}
           />
         ) : state.rows.length === 0 && state.later.length === 0 ? (

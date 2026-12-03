@@ -1,5 +1,7 @@
 import { Twinkle } from '#/components/twinkle'
 import { Button } from '#/components/ui/button'
+import type { FailureArea } from '#/lib/failures'
+import { failureLine } from '#/lib/failures'
 
 /**
  * What a record table's body draws when it has no rows to show: the query
@@ -21,23 +23,25 @@ export function ListLoadingRow({ plural }: { plural: string }) {
   )
 }
 
-/** The list query failed: say so, and offer it again. */
+/**
+ * The list query failed: say so in `failureLine`'s words, the area's line or
+ * the database being unreachable, never the failure's own text, and offer
+ * it again.
+ */
 export function ListErrorRow({
-  plural,
-  line,
+  area,
+  error,
   onRetry,
 }: {
-  plural: string
-  /** The sentence in place of `Could not load <plural> · …`. */
-  line?: string | undefined
+  area: FailureArea
+  error: unknown
   onRetry: () => void
 }) {
   return (
     <div data-list-state="error" role="alert" className={ROW}>
       <span aria-hidden className="size-2 shrink-0 bg-destructive" />
       <span className="min-w-0 flex-1 truncate">
-        {line ??
-          `Could not load ${plural.toLowerCase()} · the database did not answer`}
+        {failureLine(error, { area })}
       </span>
       <Button size="sm" variant="outline" onClick={onRetry}>
         Retry

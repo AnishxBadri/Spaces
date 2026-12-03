@@ -119,7 +119,8 @@ function NotesLoadFailed({ error }: { error: unknown }) {
       <PageBody>
         <Card label="Notes" className={STATE_CARD}>
           <ListErrorRow
-            plural="Notes"
+            area="notes"
+            error={error}
             onRetry={() => void router.invalidate()}
           />
         </Card>

@@ -222,7 +222,7 @@ function EmailPage() {
         ) : (
           <DraftsFolder
             rows={drafts.data}
-            failed={drafts.isError}
+            error={drafts.error}
             onRetry={() => void drafts.refetch()}
             open={open}
             split={split}
@@ -321,7 +321,8 @@ function ThreadsFolder({
             <ListLoadingRow plural="Threads" />
           ) : query.isError && threads.length === 0 ? (
             <ListErrorRow
-              plural="Threads"
+              area="emails"
+              error={query.error}
               onRetry={() => void query.refetch()}
             />
           ) : threads.length === 0 ? (
@@ -436,7 +437,7 @@ function ThreadSearch({
 
 function DraftsFolder({
   rows,
-  failed,
+  error,
   onRetry,
   open,
   split,
@@ -445,7 +446,8 @@ function DraftsFolder({
   onClose,
 }: {
   rows: ReadonlyArray<DraftRow> | undefined
-  failed: boolean
+  /** The list's read failure; null while it has not failed. */
+  error: unknown
   onRetry: () => void
   open: string | null
   split: boolean | null
@@ -472,8 +474,8 @@ function DraftsFolder({
       <div data-draft-list className={LIST_PANE}>
         <div className="min-h-0 flex-1 overflow-y-auto">
           {rows === undefined ? (
-            failed ? (
-              <ListErrorRow plural="Drafts" onRetry={onRetry} />
+            error !== null ? (
+              <ListErrorRow area="drafts" error={error} onRetry={onRetry} />
             ) : (
               <ListLoadingRow plural="Drafts" />
             )
