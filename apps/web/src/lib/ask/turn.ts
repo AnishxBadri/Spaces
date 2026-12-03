@@ -294,7 +294,6 @@ const freezeRefsProgram = Effect.fn('ask.freezeRefs')(function* (
     )
   })
   if (cited.length === 0) return []
-  const records = cited.filter((r) => r.startsWith('record:'))
   const entityIds = [
     ...new Set(
       cited.flatMap((r) => {
@@ -321,17 +320,18 @@ const freezeRefsProgram = Effect.fn('ask.freezeRefs')(function* (
             .where(inArray(entity.id, entityIds)),
         )
   const byId = new Map(rows.map((r) => [r.id, r]))
-  const labels = yield* citationLabels(
-    reader,
-    cited.filter((r) => !r.startsWith('record:')),
-  ).pipe(Effect.orElseSucceed(() => new Map<string, string>()))
+  // Every kind, `record:` included, takes its label behind the reader's
+  // read rights; a ref left without one is not stored.
+  const labels = yield* citationLabels(reader, cited).pipe(
+    Effect.orElseSucceed(() => new Map<string, string>()),
+  )
   const out: Array<AskRef> = []
   for (const r of cited) {
     const id = r.startsWith('record:')
       ? r.slice('record:'.length)
       : entityOfRef(r)
     const row = id === null ? undefined : byId.get(id)
-    const label = records.includes(r) ? row?.name : labels.get(r)
+    const label = labels.get(r)
     if (label === undefined) continue
     out.push({
       ref: r,

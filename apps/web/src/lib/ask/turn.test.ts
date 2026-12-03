@@ -257,6 +257,57 @@ describe('an Ask turn', () => {
     expect(turn.refs.map((r) => r.ref)).toEqual([`record:${acme}`])
   })
 
+  it('stores no name for a cited record the reader may not read', async () => {
+    await route('normal', 'anthropic')
+    const acme = await aCompany('Acme Rockets')
+    const [ent] = await db
+      .insert(entity)
+      .values({ kind: 'note', canonicalName: 'Board fight at Acme' })
+      .returning({ id: entity.id })
+    await db.insert(note).values({
+      entityId: ent.id,
+      authorId: TEAMMATE.id,
+      title: 'Board fight at Acme',
+      visibility: 'private',
+    })
+    // A tool that reveals the private note's id: the turn touched it.
+    vi.spyOn(toolRegistry, 'call').mockReturnValue(
+      Effect.succeed({
+        value: { ids: [acme, ent.id] },
+        touches: [acme, ent.id],
+        refs: [],
+        found: 2,
+        input: '“Acme”',
+        card: null,
+        proposal: false,
+      }),
+    )
+    const model = agentModel(
+      { toolName: 'search_records', input: { query: 'Acme' } },
+      () => `Acme is real [record:${acme}]. A fight [record:${ent.id}].`,
+    )
+    const turn = endOf(
+      await collect(
+        askEvents({
+          userId: FIXTURE_ACTOR.id,
+          threadId: null,
+          question: 'q',
+          scope: [],
+          model,
+        }),
+      ),
+    )
+    expect(turn.refs.map((r) => [r.ref, r.label])).toEqual([
+      [`record:${acme}`, 'Acme Rockets'],
+    ])
+    const stored = await db
+      .select({ refs: askTurn.refs })
+      .from(askTurn)
+      .where(eq(askTurn.id, turn.id))
+    expect(stored.at(0)?.refs.map((r) => r.label)).toEqual(['Acme Rockets'])
+    expect(JSON.stringify(stored)).not.toContain('Board fight')
+  })
+
   it('reads "empty" with what was searched when nothing is found', async () => {
     await route('normal', 'anthropic')
     const model = agentModel(

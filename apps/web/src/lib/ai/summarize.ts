@@ -182,13 +182,17 @@ export const documentItems = Effect.fn('summarize.documentItems')(function* (
 const where = (page: number | null, idx: number): string =>
   page === null ? `part ${String(idx + 1)}` : `p.${String(page)}`
 
+/** Ask's citation of a whole record, `record:<entity id>`. */
+const RECORD_REF = 'record:'
+
 /** The cited entity, aliased `e` because `canReadNoteSql` reads `e`. */
 const readEntity = alias(entity, 'e')
 
 /**
  * The words each ref becomes in the body. A document chunk is its filename
  * and page ("DD pack.pdf, p.4") — the page, not the ref's chunk index,
- * because a person checks a citation against the PDF. Everything else is
+ * because a person checks a citation against the PDF. Ask's `record:<id>`,
+ * outside the ref grammar, is the record's name. Everything else is
  * `resolveRefsProgram`'s label; a missing target gets none, and is dropped.
  * The key-terms table's citation column reads the same words.
  * - A ref whose named entity `reader` may not read (`canReadNoteSql`: a
@@ -201,13 +205,24 @@ export const citationLabels = Effect.fn('summarize.citationLabels')(function* (
 ): Effect.fn.Return<Map<string, string>, SummarizeQueryFailed> {
   const labels = new Map<string, string>()
   const docs = new Map<string, Array<number>>()
+  const records = new Map<string, string>()
   const rest: Array<string> = []
   for (const r of refs) {
     const p = parseRef(r)
     if (p?.kind === 'doc')
       docs.set(p.entityId, [...(docs.get(p.entityId) ?? []), p.idx])
+    else if (r.startsWith(RECORD_REF) && r.length > RECORD_REF.length)
+      records.set(r, r.slice(RECORD_REF.length))
     else rest.push(r)
   }
+  if (records.size > 0)
+    for (const e of yield* query(() =>
+      db
+        .select({ id: entity.id, name: entity.canonicalName })
+        .from(entity)
+        .where(inArray(entity.id, [...new Set(records.values())])),
+    ))
+      for (const [r, id] of records) if (id === e.id) labels.set(r, e.name)
   if (docs.size > 0) {
     const ids = [...docs.keys()]
     const names = yield* query(() =>
@@ -256,6 +271,7 @@ export const citationLabels = Effect.fn('summarize.citationLabels')(function* (
     const p = parseRef(r)
     if (p?.kind === 'doc') named.set(r, p.entityId)
   }
+  for (const [r, id] of records) named.set(r, id)
   for (const r of resolved)
     if (r.entityId !== null) named.set(r.ref, r.entityId)
   const ids = [...new Set(named.values())]
