@@ -16,4 +16,14 @@ describe('notePreview', () => {
       'Call notes T',
     )
   })
+
+  it('reads an escaped mark as it was typed', () => {
+    expect(notePreview('2\\*3, snake\\_case and \\[x\\]', 140)).toBe(
+      '2*3, snake_case and [x]',
+    )
+  })
+
+  it('keeps an underscore inside a word and drops one around emphasis', () => {
+    expect(notePreview('dd_pack is _due_', 140)).toBe('dd_pack is due')
+  })
 })
