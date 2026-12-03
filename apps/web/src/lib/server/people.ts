@@ -4,15 +4,12 @@ import { and, desc, eq, isNull } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { entity, link, person } from '@spaces/db/schema'
 import { activity } from '@spaces/db/schema/activity'
-import { resolveEntity } from '@spaces/core/writes/entities/resolve'
 import {
   groupReferencedBy,
   referencedByRowsProgram,
   requireUser,
   withoutRelations,
 } from './shared'
-import { enqueueSourceEmbed } from '#/lib/ai/enqueue-embed'
-import { emitDomainEvent } from '#/lib/events/emit'
 import { pagedListInput, pageOptions } from '#/lib/views/page-input'
 import { recordSpaces } from '#/lib/spaces/filed-in'
 import type { Condition } from '@spaces/core/views/filter'
@@ -68,67 +65,11 @@ const createPersonInput = Schema.Struct({
   values: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
 })
 
-const createPersonProgram = Effect.fn('createPersonProgram')(function* (
-  data: typeof createPersonInput.Type,
-  actorId: string,
-) {
-  // Resolve, embed and emit fail as they always have: their messages are
-  // what the create dialog shows.
-  const { reembed, emit, ...result } = yield* Effect.promise(() =>
-    resolveEntity({
-      kind: 'person',
-      name: data.name,
-      keys: data.email ? { email: data.email } : undefined,
-      source: { class: 'manual' },
-      createdBy: actorId,
-      values: data.values,
-    }),
-  )
-  // The birth's embeddable values, queued once the resolve has returned —
-  // core hands them back rather than reaching the queue.
-  for (const s of reembed) yield* Effect.promise(() => enqueueSourceEmbed(s))
-  // A manual birth's `entity.created`; null on an attach.
-  yield* Effect.promise(() => emitDomainEvent(emit))
-  // The picked company joins the person's `companies` through the one
-  // write path — on an attach too, where birth values are not written.
-  const companyId = data.companyId
-  if (companyId) {
-    const { setPersonCompanyProgram } = yield* Effect.promise(
-      () => import('../people/companies'),
-    )
-    yield* setPersonCompanyProgram({
-      personId: result.entityId,
-      companyId,
-      action: 'link',
-      actor: { type: 'user', id: actorId },
-    })
-  }
-  if (result.action === 'created') {
-    yield* serverQuery(
-      () =>
-        db.insert(activity).values({
-          actorId,
-          verb: 'person.created',
-          subjectEntityId: result.entityId,
-        }),
-      'savePerson',
-    )
-  }
-  const [row] = yield* serverQuery(
-    () =>
-      db
-        .select({ name: entity.canonicalName })
-        .from(entity)
-        .where(eq(entity.id, result.entityId)),
-    'savePerson',
-  )
-  return { ...result, name: row.name }
-})
-
 export const createPerson = createServerFn({ method: 'POST' })
   .validator(input(createPersonInput))
   .handler(async ({ data }) => {
     const u = await requireUser()
+    const { createPersonProgram } = await import('../people/create')
     return Effect.runPromise(createPersonProgram(data, u.id))
   })
 

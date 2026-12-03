@@ -9,7 +9,7 @@ import { jsonString } from '@spaces/core/json'
 import { requireUser } from './shared'
 import { enqueueSourceEmbed } from '#/lib/ai/enqueue-embed'
 import { emitDomainEvent } from '#/lib/events/emit'
-import { dealLinked } from '@spaces/core/writes/events/dispatch'
+import { afterValuesWrite } from '#/lib/records/after-values-write'
 import { pagedListInput, pageOptions } from '#/lib/views/page-input'
 import type { SetValuesResult } from '@spaces/core/writes/attributes/values'
 import type { Condition } from '@spaces/core/views/filter'
@@ -321,23 +321,6 @@ export const getCompany = createServerFn()
     await requireUser()
     return Effect.runPromise(getCompanyProgram(data.id))
   })
-
-/**
- * After a values write commits: the embeddable values it set queued (core
- * hands them back rather than reaching the queue), and the domain events
- * for a deal's new party and an identity the record gained, which may
- * start auto-enrich. These fail as they always have.
- */
-const afterValuesWrite = Effect.fn('afterValuesWrite')(function* (
-  result: Pick<SetValuesResult, 'reembed' | 'dealParties' | 'identityAdded'>,
-) {
-  for (const s of result.reembed)
-    yield* Effect.promise(() => enqueueSourceEmbed(s))
-  for (const party of result.dealParties)
-    yield* Effect.promise(() => emitDomainEvent(dealLinked(party, 'manual')))
-  for (const added of result.identityAdded)
-    yield* Effect.promise(() => emitDomainEvent(added))
-})
 
 const updateRecordProgram = Effect.fn('updateRecordProgram')(function* (
   data: {
