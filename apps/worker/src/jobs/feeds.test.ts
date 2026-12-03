@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { Cause, Effect, Exit, Layer, Option } from 'effect'
 import { eq } from 'drizzle-orm'
+import { DrizzleQueryError } from 'drizzle-orm/errors'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@spaces/db'
 import { feed, feedItem, pendingBlob } from '@spaces/db/schema'
@@ -190,6 +191,37 @@ describe('feed.poll and feed.logos', () => {
     expect(polls.sent.filter((s) => s.queue === QUEUES.feedImages)).toEqual([
       { queue: QUEUES.feedImages, data: { itemIds: [due] }, key: undefined },
     ])
+  })
+
+  it("records the driver's own words when the feed store fails", async () => {
+    // Shaped as drizzle throws it: the SQL outside, the driver's error inside.
+    const driver = Object.assign(new Error('relation "feed" does not exist'), {
+      code: '42P01',
+      severity: 'ERROR',
+    })
+    const select = vi.spyOn(db, 'select').mockImplementation(() => {
+      throw new DrizzleQueryError('select "id" from "feed"', [], driver)
+    })
+    try {
+      const exit = await Effect.runPromiseExit(
+        feedPoll
+          .run({})
+          .pipe(
+            Effect.provide(
+              Layer.merge(recorder().layer, context(feedPoll.name)),
+            ),
+          ),
+      )
+      const failure = Exit.isFailure(exit)
+        ? Option.getOrUndefined(Cause.findErrorOption(exit.cause))
+        : undefined
+      expect(failure).toMatchObject({
+        _tag: 'JobRetryable',
+        reason: 'feed store: relation "feed" does not exist',
+      })
+    } finally {
+      select.mockRestore()
+    }
   })
 })
 

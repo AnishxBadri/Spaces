@@ -17,6 +17,7 @@ import {
 import type { FeedLogoFetched } from '#web/lib/feeds/images'
 import type { FeedPolled, FeedStoreFailed } from '#web/lib/feeds/poll'
 import { enqueue } from '#web/lib/queue'
+import { causeText } from '../cause-text'
 import { JobPermanent, JobRetryable } from '../run-job'
 import type { JobDef, JobRetryPolicy } from '../run-job'
 
@@ -42,8 +43,12 @@ export const feedEnqueue: Layer.Layer<Enqueue> = Enqueue.fromSender({
   enqueue: (queue, data, options) => enqueue(queue, data, options),
 })
 
+/**
+ * A store failure's reason carries the cause's own words: its message is the
+ * reader's plain line, and the reason is read by whoever debugs the job.
+ */
 const storeRetry = (e: FeedStoreFailed) =>
-  new JobRetryable({ reason: `feed store: ${e.message}` })
+  new JobRetryable({ reason: `feed store: ${causeText(e.cause)}` })
 
 /** One job per feed on `queue`, keyed by the feed. */
 const sendPerFeed = Effect.fn('feeds.sendPerFeed')(function* (
@@ -148,7 +153,7 @@ export const feedFetch: JobDef<typeof feedFetchData.Type, Enqueue> = {
       Effect.map(summaryOf),
       Effect.mapError((failed): JobRetryable | JobPermanent =>
         failed._tag === 'FeedStoreFailed'
-          ? new JobRetryable({ reason: `feed store: ${failed.message}` })
+          ? storeRetry(failed)
           : failed.retryable
             ? new JobRetryable({ reason: failed.message })
             : new JobPermanent({ reason: failed.message }),
@@ -171,9 +176,7 @@ export const feedPrune: JobDef<typeof scheduledData.Type> = {
       ),
       // A delete by cutoff re-runs as a no-op, so every failure is retryable.
       Effect.catchTag('FeedStoreFailed', (failed) =>
-        Effect.fail(
-          new JobRetryable({ reason: `feed store: ${failed.message}` }),
-        ),
+        Effect.fail(storeRetry(failed)),
       ),
     ),
 }
