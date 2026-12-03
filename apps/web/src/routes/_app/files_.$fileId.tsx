@@ -1,12 +1,10 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
+import type { ReactNode } from 'react'
 import { FileView } from '#/components/files/file-view'
 import { ChevronLeft } from '#/components/icons'
 import { ListPage } from '#/components/page-header'
-import {
-  RecordGone,
-  RecordHeadPending,
-  RecordLoadFailed,
-} from '#/components/record/record-parts'
+import { RecordGone, RecordLoadFailed } from '#/components/record/record-parts'
+import { Twinkle } from '#/components/twinkle'
 import { loadFilePage } from '#/lib/documents/file-page'
 
 /**
@@ -20,30 +18,63 @@ import { loadFilePage } from '#/lib/documents/file-page'
 export const Route = createFileRoute('/_app/files_/$fileId')({
   loader: ({ params }) => loadFilePage(params.fileId),
   component: FilePage,
-  pendingComponent: () => <RecordHeadPending kind="File" />,
-  notFoundComponent: () => (
-    <RecordGone kind="File" listTo="/files" listLabel="Open Files" />
+  // Every state stands under the page's own bar, so nothing moves when the
+  // file, or the word that it is not there, lands under it.
+  pendingComponent: () => (
+    <ListPage>
+      <FilesBar loading />
+    </ListPage>
   ),
-  errorComponent: ({ error }) => <RecordLoadFailed kind="File" error={error} />,
+  notFoundComponent: () => (
+    <FileState>
+      <RecordGone kind="File" listTo="/files" listLabel="Open Files" />
+    </FileState>
+  ),
+  errorComponent: ({ error }) => (
+    <FileState>
+      <RecordLoadFailed kind="File" error={error} />
+    </FileState>
+  ),
 })
 
 function FilePage() {
   const view = Route.useLoaderData()
   return (
     <ListPage>
-      <nav
-        aria-label="Back to Files"
-        className="flex h-9 shrink-0 items-center border-b border-rule bg-paper px-6"
-      >
-        <Link
-          to="/files"
-          className="focus-ring flex items-center gap-1.5 text-ui text-foreground hover:underline"
-        >
-          <ChevronLeft aria-hidden className="size-4 text-graphite" />
-          Files
-        </Link>
-      </nav>
+      <FilesBar />
       <FileView view={view} startPage={1} container="page" />
+    </ListPage>
+  )
+}
+
+/** The page's 36px bar: `‹ Files`, and while the file loads, the twinkle. */
+function FilesBar({ loading = false }: { loading?: boolean }) {
+  return (
+    <nav
+      aria-label="Back to Files"
+      className="flex h-9 shrink-0 items-center justify-between border-b border-rule bg-paper px-6"
+    >
+      <Link
+        to="/files"
+        className="focus-ring flex items-center gap-1.5 text-ui text-foreground hover:underline"
+      >
+        <ChevronLeft aria-hidden className="size-4 text-graphite" />
+        Files
+      </Link>
+      {loading ? <Twinkle label="Loading the file" /> : null}
+    </nav>
+  )
+}
+
+/**
+ * A state screen under the bar. Not the fixed pane: the screen's own
+ * full-height column would then overflow the pane by the bar.
+ */
+function FileState({ children }: { children: ReactNode }) {
+  return (
+    <ListPage fixed={false}>
+      <FilesBar />
+      {children}
     </ListPage>
   )
 }
