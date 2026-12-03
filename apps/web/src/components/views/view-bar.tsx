@@ -754,6 +754,7 @@ function ConditionValueEditor({
       def={single}
       value={value ?? null}
       variant="field"
+      stored={false}
       onSave={(v) => onChange(toConditionValue(v))}
     />
   )

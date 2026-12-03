@@ -175,6 +175,11 @@ type Props = {
   variant: Variant
   /** display names for record/actor reference ids */
   refNames?: RefNames | undefined
+  /**
+   * False where the value is not a record's, as in a filter condition: there
+   * is nothing to copy or open, so a url, email, domain or phone has neither.
+   */
+  stored?: boolean | undefined
 }
 
 /**
@@ -228,7 +233,14 @@ export function OptionChip({
   )
 }
 
-export function ValueEditor({ def, value, onSave, variant, refNames }: Props) {
+export function ValueEditor({
+  def,
+  value,
+  onSave,
+  variant,
+  refNames,
+  stored,
+}: Props) {
   switch (def.type) {
     case 'record_reference':
       return (
@@ -310,6 +322,7 @@ export function ValueEditor({ def, value, onSave, variant, refNames }: Props) {
             value={value}
             onSave={onSave}
             variant={variant}
+            stored={stored}
           />
         )
       return (
@@ -318,6 +331,7 @@ export function ValueEditor({ def, value, onSave, variant, refNames }: Props) {
           value={value}
           onSave={onSave}
           variant={variant}
+          stored={stored}
         />
       )
     case 'checkbox':
@@ -400,6 +414,7 @@ export function ValueEditor({ def, value, onSave, variant, refNames }: Props) {
           value={value}
           onSave={onSave}
           variant={variant}
+          stored={stored}
         />
       )
   }
@@ -474,7 +489,7 @@ function DateCellEditor({ def, value, onSave, variant }: Props) {
   )
 }
 
-function TextLikeEditor({ def, value, onSave, variant }: Props) {
+function TextLikeEditor({ def, value, onSave, variant, stored = true }: Props) {
   const display = value == null ? '' : String(value)
   const [draft, setDraft] = useState(display)
   const [focused, setFocused] = useState(false)
@@ -549,8 +564,10 @@ function TextLikeEditor({ def, value, onSave, variant }: Props) {
   const monoRow = variant === 'field' && MONO_VALUE_TYPES.has(def.type)
   const href = variant === 'field' && def.type === 'url' ? webHref(draft) : null
   // A single url, email, domain or phone copies as a multi-valued one does;
-  // a form is filling a record in, so it has no copy.
-  const copyable = variant !== 'form' && MONO_VALUE_TYPES.has(def.type)
+  // a form or a value no record holds has none, and the url's ↗ goes with
+  // the copy.
+  const copyable =
+    variant !== 'form' && stored && MONO_VALUE_TYPES.has(def.type)
   const [copied, copy] = useCopiedValue()
   const area = useRef<HTMLTextAreaElement>(null)
   useLayoutEffect(() => {
@@ -966,7 +983,13 @@ function focusNeighbour(row: Element | null) {
  * The write path cleans, de-duplicates and — on an identity attribute —
  * claims every element. A phone is added in E.164 and shown grouped.
  */
-function MultiTextPicker({ def, value, onSave, variant }: Props) {
+function MultiTextPicker({
+  def,
+  value,
+  onSave,
+  variant,
+  stored = true,
+}: Props) {
   const [selected, setSelected] = useState<Array<string>>(() =>
     Array.isArray(value) ? value.map(String) : [],
   )
@@ -1010,8 +1033,8 @@ function MultiTextPicker({ def, value, onSave, variant }: Props) {
   const more = selected.length - chips.length
   const first = chips.at(0)
   const lines = variant === 'field'
-  // A form is filling a record in, so it keeps the chevron and no copy.
-  const copyable = variant !== 'form'
+  // A form, or a value no record holds, keeps the chevron and no copy.
+  const copyable = variant !== 'form' && stored
 
   function write(next: Array<string>) {
     latest.current = next
