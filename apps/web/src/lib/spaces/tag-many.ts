@@ -1,6 +1,8 @@
 import { Effect, Schema } from 'effect'
 import { FAILURE_LINES } from '#/lib/failures'
 import { db } from '@spaces/db'
+import { NoteNotFound } from '#/lib/notes/delete'
+import { readIfNotes } from '#/lib/notes/filing'
 import type { DomainEvent } from '@spaces/sdk'
 import { isLiveSpace, tagByHand } from './tag'
 
@@ -51,6 +53,14 @@ export const tagManyProgram = Effect.fn('tagManyProgram')(function* (
     return yield* new TagManyRefused({ message: 'Nothing is selected' })
   if (!(yield* query(() => isLiveSpace(db, input.spaceId))))
     return yield* new TagManyRefused({ message: 'That space is gone' })
+  // A note among the ids answers as the single filing does, before any write.
+  yield* readIfNotes(actorId, ids).pipe(
+    Effect.mapError((failure) =>
+      failure instanceof NoteNotFound
+        ? new TagManyRefused({ message: failure.message })
+        : new TagManyFailed({ cause: failure }),
+    ),
+  )
   return yield* query(() =>
     db.transaction(async (tx) => {
       const out: TaggedMany = { tagged: [], emits: [] }

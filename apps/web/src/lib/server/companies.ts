@@ -461,48 +461,23 @@ const setRelationServerProgram = Effect.fn('setRelationServerProgram')(
 
 const spaceTagInput = input(Schema.Struct({ entityId: uuid, spaceId: uuid }))
 
+/** The work, and the note read gate, are `tagIntoSpaceProgram`'s. */
 export const tagIntoSpace = createServerFn({ method: 'POST' })
   .validator(spaceTagInput)
   .handler(async ({ data }) => {
     const u = await requireUser()
+    const { tagIntoSpaceProgram } = await import('../spaces/hand-tag')
     return Effect.runPromise(tagIntoSpaceProgram({ ...data, actorId: u.id }))
   })
 
-const tagIntoSpaceProgram = Effect.fn('tagIntoSpaceProgram')(
-  function* (filing: { entityId: string; spaceId: string; actorId: string }) {
-    // The hand tag, shared with Move here; its insert is `insertSpaceTag`.
-    const { tagByHand } = yield* Effect.promise(() => import('../spaces/tag'))
-    const { emit } = yield* serverQuery(
-      () => db.transaction((tx) => tagByHand(tx, filing)),
-      'saveSpace',
-    )
-    yield* Effect.promise(() => emitDomainEvent(emit))
-    return { ok: true }
-  },
-)
-
+/** The work, and the note read gate, are `untagFromSpaceProgram`'s. */
 export const untagFromSpace = createServerFn({ method: 'POST' })
   .validator(spaceTagInput)
   .handler(async ({ data }) => {
     const u = await requireUser()
+    const { untagFromSpaceProgram } = await import('../spaces/hand-tag')
     return Effect.runPromise(untagFromSpaceProgram({ ...data, actorId: u.id }))
   })
-
-const untagFromSpaceProgram = Effect.fn('untagFromSpaceProgram')(
-  function* (filing: { entityId: string; spaceId: string; actorId: string }) {
-    const { restampUntagged, untagByHand } = yield* Effect.promise(
-      () => import('../spaces/tag'),
-    )
-    yield* serverQuery(
-      () => db.transaction((tx) => untagByHand(tx, filing)),
-      'saveSpace',
-    )
-    yield* Effect.promise(() =>
-      restampUntagged(filing.entityId, filing.spaceId),
-    )
-    return { ok: true }
-  },
-)
 
 const tagManyIntoSpaceProgram = Effect.fn('tagManyIntoSpaceProgram')(function* (
   actorId: string,

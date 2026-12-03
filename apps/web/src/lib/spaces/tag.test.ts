@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 /**
  * No second write path to entity_space, held by grep: the `tagIntoSpace`
- * server fn and the `space_tag` accept branch both reach the table through
+ * program and the `space_tag` accept branch both reach the table through
  * `insertSpaceTag`, and neither spells an insert of its own.
  * - The allowlist is every production module inserting into `entity_space`.
  *   Only `insertSpaceTag`'s module *tags*; the others *file* at birth or on a
@@ -28,15 +28,15 @@ function walk(dir: string): Array<string> {
 
 describe('one entity_space insert for tagging', () => {
   it('tagIntoSpace tags through tagByHand, which calls insertSpaceTag', () => {
-    const src = read('lib/server/companies.ts')
-    const start = src.indexOf('export const tagIntoSpace')
-    const end = src.indexOf('export const untagFromSpace')
+    const src = read('lib/spaces/hand-tag.ts')
+    const start = src.indexOf('export const tagIntoSpaceProgram')
+    const end = src.indexOf('export const untagFromSpaceProgram')
     expect(start).toBeGreaterThan(-1)
     const body = src.slice(start, end)
     expect(body).toContain('tagByHand(')
     expect(body).toContain('emitDomainEvent(emit)')
-    expect(body).not.toMatch(INSERT)
     expect(src).not.toMatch(INSERT)
+    expect(read('lib/server/companies.ts')).not.toMatch(INSERT)
     const tag = read('lib/spaces/tag.ts')
     const hand = tag.slice(tag.indexOf('export async function tagByHand'))
     expect(hand).toContain('insertSpaceTag(tx')
@@ -117,7 +117,7 @@ describe('every filing change reaches chunk.sensitive', () => {
   })
 
   it('every hand untag restamps after the commit', () => {
-    // untagByHand runs in a transaction; its server fns restamp after it.
+    // untagByHand runs in a transaction; its programs restamp after it.
     const callers = (needle: string, own: string) =>
       walk(SRC)
         .filter((f) => !/\.test\.tsx?$/.test(f))
@@ -126,13 +126,13 @@ describe('every filing change reaches chunk.sensitive', () => {
         .filter((f) => f !== own)
         .sort()
     expect(callers('untagByHand', 'lib/spaces/tag.ts')).toEqual([
-      'lib/server/companies.ts',
+      'lib/spaces/hand-tag.ts',
       'lib/spaces/split.ts',
     ])
     expect(callers('moveHereProgram', 'lib/spaces/split.ts')).toEqual([
       'lib/server/spaces.ts',
     ])
-    for (const f of ['lib/server/companies.ts', 'lib/server/spaces.ts'])
+    for (const f of ['lib/spaces/hand-tag.ts', 'lib/server/spaces.ts'])
       expect(read(f), f).toContain('restampUntagged(')
   })
 })

@@ -1,5 +1,5 @@
 import { Effect, Schema } from 'effect'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { entity, link, note } from '@spaces/db/schema'
 import { activity } from '@spaces/db/schema/activity'
@@ -85,6 +85,29 @@ const readNote = Effect.fn('filing.readNote')(function* (
   const row = rows.at(0)
   if (!row || !canRead({ id: userId }, row))
     return yield* new NoteNotFound({ id })
+})
+
+/**
+ * The note half of a space filing: a note among `entityIds` the member may
+ * not read is refused as `readNote` refuses it, and any other entity passes
+ * untouched, because records join spaces through the same writes.
+ */
+export const readIfNotes = Effect.fn('filing.readIfNotes')(function* (
+  userId: string,
+  entityIds: ReadonlyArray<string>,
+): Effect.fn.Return<void, NoteNotFound | NotesQueryFailed> {
+  const rows = yield* query(() =>
+    db
+      .select({
+        id: note.entityId,
+        authorId: note.authorId,
+        visibility: note.visibility,
+      })
+      .from(note)
+      .where(inArray(note.entityId, [...entityIds])),
+  )
+  const hidden = rows.find((row) => !canRead({ id: userId }, row))
+  if (hidden) return yield* new NoteNotFound({ id: hidden.id })
 })
 
 /**
