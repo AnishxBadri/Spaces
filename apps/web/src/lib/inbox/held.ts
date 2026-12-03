@@ -106,6 +106,12 @@ export function heldView(decisions: Iterable<HeldDecision>): HeldView {
 /** Whether a row, a suggestion, a pair or a card is waiting out its hold. */
 export const isHeld = (view: HeldView, id: string): boolean => view.ids.has(id)
 
+/** How many of these ids are not waiting out a hold. */
+export const countUnheld = (
+  view: HeldView,
+  ids: ReadonlyArray<string>,
+): number => ids.filter((id) => !isHeld(view, id)).length
+
 /**
  * Whether a field change's field is held by a column accept — the same rows
  * `acceptColumnProgram` takes: every open patch proposing the slug, or only

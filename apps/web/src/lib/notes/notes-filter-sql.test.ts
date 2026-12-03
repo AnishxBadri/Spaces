@@ -213,7 +213,7 @@ describe('the Notes filters', () => {
     expect(files).toEqual([withFile])
     // The row's own mark agrees with the filter.
     const { rows } = await notesList({ viewer, tab: 'all' })
-    expect(rows.find((r) => r.id === writeUp)?.pendingItems).toBe(1)
+    expect(rows.find((r) => r.id === writeUp)?.pendingItems).toHaveLength(1)
     expect((await facets()).has).toEqual({
       items: items.length,
       files: files.length,

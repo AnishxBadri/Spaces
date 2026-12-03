@@ -4,6 +4,8 @@ import { useClock } from '../clock'
 import { NoteGlyph } from './note-glyph'
 import { noteBrand } from './note-mark'
 import { fileDay } from '#/lib/documents/files-ledger-view'
+import { useHeldView } from '#/lib/held-decisions'
+import { countUnheld } from '#/lib/inbox/held'
 import type { NotesListRow } from '#/lib/notes/list-rows'
 import { filedLane, noteSheet } from '#/lib/notes/list-view'
 
@@ -41,6 +43,11 @@ export function NotesRow({
 }) {
   const { now } = useClock()
   const filed = filedLane(row.filed)
+  // An item whose `Add task` or `Skip` is still held is already gone, as on
+  // the write-up, the meeting and Tasks; the commit re-reads the list before
+  // the hold lets go, so the count never climbs back.
+  const held = useHeldView()
+  const pendingItems = countUnheld(held, row.pendingItems)
   const onKeyDown = noteKeys('[data-note-link]', {
     onDelete: onDeleteKey,
     onStar: onStarKey,
@@ -67,14 +74,14 @@ export function NotesRow({
             >
               {row.title}
             </span>
-            {row.pendingItems > 0 ? (
+            {pendingItems > 0 ? (
               <span
                 data-note-pending
                 className="flex shrink-0 items-center gap-1.5 text-label text-graphite"
               >
                 <span aria-hidden className="size-1.5 shrink-0 bg-primary" />
-                {row.pendingItems}{' '}
-                {row.pendingItems === 1 ? 'action item' : 'action items'}
+                {pendingItems}{' '}
+                {pendingItems === 1 ? 'action item' : 'action items'}
               </span>
             ) : null}
           </span>

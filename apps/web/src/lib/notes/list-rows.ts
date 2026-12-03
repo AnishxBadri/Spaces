@@ -72,8 +72,11 @@ export type NotesListRow = {
   readonly writeUp: boolean
   /** The recorder that wrote it, or null for a note a person wrote. */
   readonly via: NoteVia | null
-  /** A write-up's action items nobody has made a task of or skipped. */
-  readonly pendingItems: number
+  /**
+   * A write-up's action items nobody has made a task of or skipped, by
+   * suggestion id, so the row can leave out a decision still being held.
+   */
+  readonly pendingItems: ReadonlyArray<string>
   /** Its records, then its spaces, each by name. */
   readonly filed: ReadonlyArray<NoteFiling>
   /**
@@ -249,7 +252,7 @@ export const notesListProgram = Effect.fn('notesList')(function* (
       author: { id: r.authorId, name: r.author },
       writeUp: r.writeUp,
       via: via.get(r.id) ?? null,
-      pendingItems: pending.get(r.id)?.length ?? 0,
+      pendingItems: (pending.get(r.id) ?? []).map((item) => item.id),
       // Records lead, then spaces, each by name, as a file's lane reads.
       filed: (filings.get(r.id) ?? []).map((e) => ({
         id: e.id,

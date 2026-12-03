@@ -405,7 +405,7 @@ const aNote = (
     kind: 'note' | 'memo'
     writeUp: boolean
     via: { tool: string; author: string } | null
-    pendingItems: number
+    pendingItems: ReadonlyArray<string>
     filed: Array<{
       id: string
       name: string
@@ -425,7 +425,7 @@ const aNote = (
   author: { id: 'notes-author', name: 'Anish Badri' },
   writeUp: false,
   via: null,
-  pendingItems: 0,
+  pendingItems: [],
   filed: [],
   person: null,
   starredAt: null,
@@ -446,7 +446,7 @@ describe('Notes', () => {
       aNote(2, '2026-10-13T10:00:00.000Z', {
         writeUp: true,
         via: { tool: 'Granola', author: 'Anish Badri' },
-        pendingItems: 2,
+        pendingItems: ['item-1', 'item-2'],
       }),
       aNote(3, '2026-10-08T10:00:00.000Z'),
       aNote(4, '2026-09-01T10:00:00.000Z'),

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HOLD_MS, createHeldDecisions } from './held-decisions'
 import type { HeldDeps } from './held-decisions'
-import { alreadyDecidedMessage } from './inbox/held'
+import { alreadyDecidedMessage, countUnheld, heldView } from './inbox/held'
 import type { HeldDecision } from './inbox/held'
 
 /**
@@ -168,5 +168,26 @@ describe('leaving', () => {
     expect(h.store.snapshot().size).toBe(0)
     await vi.advanceTimersByTimeAsync(HOLD_MS * 2)
     expect(commit).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a count of pending items', () => {
+  it('leaves out an item while its decision is held, and Undo puts it back', () => {
+    const h = harness()
+    const other = '00000000-0000-4000-8000-000000000002'
+    const counted = () =>
+      countUnheld(
+        heldView([...h.store.snapshot().values()].map((e) => e.decision)),
+        [ID, other],
+      )
+    expect(counted()).toBe(2)
+    h.store.hold(ID, {
+      decision: { verb: 'dismiss', id: ID },
+      commit: vi.fn(async () => undefined),
+      label: 'Skipped',
+    })
+    expect(counted()).toBe(1)
+    h.shown[0]?.undo()
+    expect(counted()).toBe(2)
   })
 })
