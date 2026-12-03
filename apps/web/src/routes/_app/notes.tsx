@@ -83,6 +83,10 @@ export const Route = createFileRoute('/_app/notes')({
       },
     }),
   component: NotesPage,
+  // Never swap the page for the pending screen on a slow read: a search, a
+  // filter or a tab is a new match like any arrival, and the swap would hide
+  // the search field mid-word. The page stays until the new rows land.
+  pendingMs: Infinity,
   pendingComponent: NotesPending,
   errorComponent: NotesLoadFailed,
 })
