@@ -18,7 +18,8 @@ import { isFilingTargetKind } from './filing'
  * Note deletion: hard delete, no trash, like documents and terms.
  * - The note and entity rows go; what the note fed survives, because
  *   `deleteEntityProgram` walks ENTITY_REFS (`link`, `entity_space`,
- *   `activity` cascade; `mandate.note` is `block` and refuses by name first).
+ *   `activity` cascade; `mandate.note` is `block` and refuses first, said to
+ *   the reader by `noteBlockedLine`).
  * - Each record and space it was filed under keeps a History line naming
  *   who deleted which note, written in the same transaction. A private
  *   note leaves none: the line would print its title to everyone.
@@ -38,11 +39,25 @@ export type NoteDeleteFailure =
   NoteNotFound | NotesQueryFailed | Blocked | DeleteQueryFailed
 
 /**
- * The sentence the client is shown. A `Blocked` answers in the registry's words, which is why
- * `DeleteStrategy.reason` is written as a sentence about the data.
+ * Why the note stays, in the reader's words, keyed on the registry entry that
+ * refused. The registry's own `reason` is written for developers (it names
+ * columns), so it never reaches the screen; a block with no line here gets
+ * the general one.
  */
+export function noteBlockedLine(refusal: Blocked): string {
+  switch (refusal.key) {
+    case 'mandate.note':
+      // The mandate page edits this note in place and offers no other note,
+      // so editing is the one thing to point at.
+      return 'The mandate is written in this note. Edit it on the Mandate page instead.'
+    default:
+      return "Something still uses this note, so it can't be deleted."
+  }
+}
+
+/** The sentence the client is shown for a failed preview or delete. */
 export function noteDeleteMessage(failure: unknown): string {
-  if (failure instanceof Blocked) return failure.reason
+  if (failure instanceof Blocked) return noteBlockedLine(failure)
   if (failure instanceof NoteNotFound) return 'Note not found'
   return 'Could not delete this note'
 }
@@ -62,7 +77,7 @@ export type NoteDeleteImpact = {
   title: string
   /** What it is filed under (records, then spaces), then the records it mentions. */
   leaves: Array<NoteLeave>
-  /** Set when the registry would refuse; the dialog says this instead of offering Delete. */
+  /** Set when the registry would refuse: the line the dialog says instead of offering Delete. */
   blockedReason: string | null
 }
 
@@ -173,7 +188,7 @@ export const noteDeleteImpactProgram = Effect.fn('noteDeleteImpactProgram')(
           role: 'mentioned' as const,
         })),
       ],
-      blockedReason: refusal === null ? null : refusal.reason,
+      blockedReason: refusal === null ? null : noteBlockedLine(refusal),
     }
   },
 )
@@ -190,7 +205,7 @@ export const deleteNoteProgram = Effect.fn('deleteNoteProgram')(function* (
   // Inside the delete's transaction, before the filings go: the lines name
   // each record and space as their subject and keep the title in `meta`,
   // with no object, since a line whose object is the note goes with it.
-  return yield* deleteEntityProgram(id, async (tx) => {
+  const deleted = deleteEntityProgram(id, async (tx) => {
     // A record's History is read by everyone who reads the record; a
     // private note's title was only ever its author's to read.
     if (isPrivate) return
@@ -213,4 +228,16 @@ export const deleteNoteProgram = Effect.fn('deleteNoteProgram')(function* (
       })),
     )
   })
+  // A refusal carries no cause, so `logFailure` passes it by; the registry's
+  // reason is kept here, for whoever reads the log, since the reader is
+  // shown `noteBlockedLine` instead.
+  return yield* deleted.pipe(
+    Effect.tapError((failure) =>
+      failure instanceof Blocked
+        ? Effect.logInfo(
+            `[Blocked] note ${id} delete refused by ${failure.key}: ${failure.reason}`,
+          )
+        : Effect.void,
+    ),
+  )
 })

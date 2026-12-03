@@ -314,8 +314,12 @@ describe('deleteNote', () => {
 
   it('refuses the mandate’s note by name, in words the dialog can show', async () => {
     const { Blocked } = await import('@spaces/core/writes/entities/delete')
-    const { deleteNoteProgram, noteDeleteImpactProgram, noteDeleteMessage } =
-      await import('./delete')
+    const {
+      deleteNoteProgram,
+      noteBlockedLine,
+      noteDeleteImpactProgram,
+      noteDeleteMessage,
+    } = await import('./delete')
     const { db } = await import('@spaces/db')
     const { entity, note } = await import('@spaces/db/schema')
     const { mandate } = await import('@spaces/db/schema/workspace')
@@ -342,20 +346,35 @@ describe('deleteNote', () => {
     expect(failure).toBeInstanceOf(Blocked)
     if (failure._tag !== 'Blocked') throw new Error('expected Blocked')
     expect(failure.key).toBe('mandate.note')
-    // What the server fn hands the client: the reason by name, not an empty
-    // `message` off a Schema.TaggedError.
-    expect(noteDeleteMessage(failure)).toBe(failure.reason)
-    expect(noteDeleteMessage(failure)).toMatch(/mandate/)
+    // What the server fn hands the client: the plain line, not an empty
+    // `message` off a Schema.TaggedError and not the registry's reason.
+    expect(noteDeleteMessage(failure)).toBe(noteBlockedLine(failure))
 
     // And the dialog learns it before it offers a button.
     const impact = await Effect.runPromise(
       noteDeleteImpactProgram(author, noteEnt.id),
     )
-    expect(impact.blockedReason).toBe(failure.reason)
+    expect(impact.blockedReason).toBe(noteBlockedLine(failure))
 
     expect(
       await db.select().from(note).where(eq(note.entityId, noteEnt.id)),
     ).toHaveLength(1)
+  })
+
+  it('says the mandate’s refusal in plain words, without the registry’s reason', async () => {
+    const { Blocked } = await import('@spaces/core/writes/entities/delete')
+    const { ENTITY_REFS } = await import('@spaces/db/entity-refs')
+    const { noteBlockedLine } = await import('./delete')
+    const ref = ENTITY_REFS.find((r) => r.key === 'mandate.note')
+    if (ref?.del.kind !== 'block') throw new Error('expected a block')
+
+    const line = noteBlockedLine(
+      new Blocked({ key: ref.key, reason: ref.del.reason }),
+    )
+    expect(line).toMatch(/mandate/i)
+    expect(line).not.toContain('mandate.note')
+    expect(line).not.toMatch(/\d{4}-\d{2}-\d{2}/)
+    expect(line).not.toContain(ref.del.reason)
   })
 
   it('answers “Note not found” for someone else’s private note', async () => {
