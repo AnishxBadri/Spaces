@@ -27,16 +27,10 @@ import {
   queryRecordsProgram,
   searchRecordsProgram,
 } from './tools-read'
-import {
-  decoderFor,
-  inRange,
-  integer,
-  modelSchema,
-  toolInputSchema,
-  uuid,
-} from './input-schema'
+import { decoderFor, modelSchema, toolInputSchema } from './input-schema'
 import type { ToolInputSchema } from './input-schema'
 import { advertise } from '#/lib/schema-keywords'
+import { between, int, uuidString } from '@spaces/core/attributes/registry'
 
 /**
  * The one tool table: every tool the external MCP server registers and Ask
@@ -193,7 +187,7 @@ const getContext = defineTool({
       }),
     ),
     budget: Schema.optional(
-      Schema.Number.check(integer, inRange(500, 100_000)).annotate({
+      Schema.Number.check(int, between(500, 100_000)).annotate({
         description: `Character budget; default ${String(DEFAULT_BUDGET_CHARS)}`,
       }),
     ),
@@ -234,7 +228,7 @@ const getRecord = defineTool({
   description:
     'One record, shaped by its object’s attribute registry: every attribute with its stored value and a readable rendering (the inverse half of a relationship marked derived, its value read from the other side), then its links in both directions and the spaces it is tagged into.',
   decoder: Schema.Struct({
-    id: uuid.annotate({ description: 'Record id (uuid)' }),
+    id: uuidString.annotate({ description: 'Record id (uuid)' }),
   }),
   annotations: readOnly,
   run: (caller, { id }) => getRecordProgram({ id: caller.userId }, id),

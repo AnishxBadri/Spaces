@@ -258,29 +258,40 @@ const atMost = (max: number, origin: 'string' | 'array') =>
       `Too big: expected ${origin} to have <=${max} ${unit[origin]}`,
   )
 
-/** A number that is not NaN and not infinite. */
+// Each check also names its JSON Schema keyword: a check without one is
+// invisible to Effect's generator, and a number with no check is listed as
+// also taking "NaN" and "Infinity".
+
+/** A number that is not NaN and not infinite; listed as `type: number`. */
 export const finite = Schema.makeFilter(
   (n: number) => Number.isFinite(n) || typeWords('number', n),
+  { toJsonSchema: () => ({ type: 'number' }) },
 )
 
-/** A whole number in the safe integer range. */
-export const int = Schema.makeFilter((n: number) => {
-  if (!Number.isInteger(n))
-    return 'Invalid input: expected int, received number'
-  if (n > Number.MAX_SAFE_INTEGER)
-    return `Too big: expected int to be <=${Number.MAX_SAFE_INTEGER}`
-  if (n < Number.MIN_SAFE_INTEGER)
-    return `Too small: expected int to be >=${Number.MIN_SAFE_INTEGER}`
-  return undefined
-})
-
-/** A number from `min` to `max`, inclusive. */
-export const between = (min: number, max: number) =>
-  Schema.makeFilter((n: number) => {
-    if (n < min) return `Too small: expected number to be >=${min}`
-    if (n > max) return `Too big: expected number to be <=${max}`
+/** A whole number in the safe integer range; listed as `type: integer`. */
+export const int = Schema.makeFilter(
+  (n: number) => {
+    if (!Number.isInteger(n))
+      return 'Invalid input: expected int, received number'
+    if (n > Number.MAX_SAFE_INTEGER)
+      return `Too big: expected int to be <=${Number.MAX_SAFE_INTEGER}`
+    if (n < Number.MIN_SAFE_INTEGER)
+      return `Too small: expected int to be >=${Number.MIN_SAFE_INTEGER}`
     return undefined
-  })
+  },
+  { toJsonSchema: () => ({ type: 'integer' }) },
+)
+
+/** A number from `min` to `max`, inclusive; listed as `minimum` and `maximum`. */
+export const between = (min: number, max: number) =>
+  Schema.makeFilter(
+    (n: number) => {
+      if (n < min) return `Too small: expected number to be >=${min}`
+      if (n > max) return `Too big: expected number to be <=${max}`
+      return undefined
+    },
+    { toJsonSchema: () => ({ minimum: min, maximum: max }) },
+  )
 
 const EMAIL =
   /^(?!\.)(?!.*\.\.)([A-Za-z0-9_'+\-.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9-]*\.)+[A-Za-z]{2,}$/
@@ -293,9 +304,15 @@ export const emailString = Schema.String.check(
 const UUID =
   /^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$/
 
-/** An RFC 9562 UUID, or the nil and max UUIDs (the max one lower-case). */
+/**
+ * An RFC 9562 UUID, or the nil and max UUIDs (the max one lower-case);
+ * listed with `format: uuid` beside its pattern.
+ */
 export const uuidString = Schema.String.check(
-  Schema.isPattern(UUID, { message: 'Invalid UUID' }),
+  Schema.isPattern(UUID, {
+    message: 'Invalid UUID',
+    toJsonSchema: () => ({ pattern: UUID.source, format: 'uuid' }),
+  }),
 )
 
 /**

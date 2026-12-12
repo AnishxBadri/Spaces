@@ -9,13 +9,6 @@ import {
 import type { Schema } from 'effect'
 import { jsonSchema } from 'ai'
 import type { JSONSchema7 } from 'ai'
-import {
-  between,
-  finite,
-  int,
-  uuidString,
-} from '@spaces/core/attributes/registry'
-import { advertise } from '#/lib/schema-keywords'
 
 /**
  * A tool's input as a client is shown it: JSON Schema draft-07 that Effect
@@ -33,29 +26,6 @@ export type ToolInputSchema = {
 const DRAFT_07 = JsonSchema.META_SCHEMA_URI_DRAFT_07
 
 export const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/
-
-// Core's number checks, unchanged, plus the keywords JSON Schema spells them
-// with: a check with no `toJsonSchema` is invisible to the generator, and a
-// number with no check is listed as also taking "NaN" and "Infinity".
-
-/** `int`, listed as `type: integer`. */
-export const integer = int.annotate({
-  toJsonSchema: () => ({ type: 'integer' }),
-})
-
-/** `finite`, listed as `type: number`. */
-export const finiteNumber = finite.annotate({
-  toJsonSchema: () => ({ type: 'number' }),
-})
-
-/** `between`, listed as `minimum` and `maximum`. */
-export const inRange = (minimum: number, maximum: number) =>
-  between(minimum, maximum).annotate({
-    toJsonSchema: () => ({ minimum, maximum }),
-  })
-
-/** `uuidString`, listed with `format: uuid` beside its pattern. */
-export const uuid = uuidString.check(advertise({ format: 'uuid' }))
 
 type Representation = SchemaRepresentation.Representation
 

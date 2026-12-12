@@ -10,7 +10,12 @@ import {
 } from '@spaces/db/schema'
 import { holding, investment } from '@spaces/db/schema/portfolio'
 import type { AttributeOptions, EntityValues } from '@spaces/db/schema'
-import { CORE_OBJECTS } from '@spaces/core/attributes/registry'
+import {
+  CORE_OBJECTS,
+  finite,
+  int,
+  uuidString,
+} from '@spaces/core/attributes/registry'
 import type { IdentityKey } from '@spaces/core/attributes/registry'
 import type { HoldingMetrics } from '@spaces/core/portfolio/metrics'
 import type { Ownership } from '@spaces/core/portfolio/ownership'
@@ -36,7 +41,7 @@ import type { FieldResolver } from '#/lib/views/sql'
 import { interactionStatField } from '#/lib/views/stat-fields'
 import type { InteractionStatField } from '#/lib/views/stat-fields'
 import type { SQL } from 'drizzle-orm'
-import { ISO_DAY, finiteNumber, integer, uuid } from './input-schema'
+import { ISO_DAY } from './input-schema'
 import {
   McpToolQueryFailed,
   McpToolRefused,
@@ -285,7 +290,7 @@ const nonEmpty = Schema.String.check(Schema.isMinLength(1))
 
 const conditionValue = Schema.Union([
   Schema.String,
-  Schema.Number.check(finiteNumber),
+  Schema.Number.check(finite),
   Schema.Boolean,
   Schema.Null,
   Schema.mutable(Schema.Array(Schema.String)),
@@ -347,7 +352,7 @@ export const queryRecordsInput = Schema.Struct({
     }),
   ),
   limit: Schema.optional(
-    Schema.Number.check(integer, Schema.isGreaterThanOrEqualTo(1)).annotate({
+    Schema.Number.check(int, Schema.isGreaterThanOrEqualTo(1)).annotate({
       description: `Rows to return; default 50, at most ${String(QUERY_RECORDS_MAX)} (more is clamped)`,
     }),
   ),
@@ -634,7 +639,7 @@ export const portfolioSummaryInput = Schema.Struct({
 
 /** `holding_detail`'s input, decoded at the MCP boundary. */
 export const holdingDetailInput = Schema.Struct({
-  holdingId: uuid.annotate({
+  holdingId: uuidString.annotate({
     description: 'A holding id, as portfolio_summary lists it',
   }),
   asOf: Schema.optional(asOfDay),
