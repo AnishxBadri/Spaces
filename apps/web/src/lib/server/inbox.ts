@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { duplicateCandidate } from '@spaces/db/schema'
 import { mergeEntities } from '@spaces/core/writes/entities/merge'
+import { logFailure } from '#/lib/failures'
 import { requireUser } from './shared'
 import { input } from './input'
 import { serverQueryIn } from './query'
@@ -171,15 +172,21 @@ const dismissProgram = Effect.fn('dismissProgram')(function* (
     () => import('../inbox/held-commit'),
   )
   // A pair merged or dismissed meanwhile is left as it stands. Whatever
-  // stopped it reaches the card as its message alone.
+  // stopped it reaches the card as its message alone, its cause the log.
   yield* dismissDuplicateProgram(candidateId, actorId).pipe(
     Effect.catchCause((cause) => {
       const err = Cause.squash(cause)
-      return Effect.fail(
-        new DismissFailed({
-          message:
-            err instanceof Error ? err.message : 'Could not dismiss the pair',
-        }),
+      return Effect.sync(() => logFailure(err)).pipe(
+        Effect.andThen(
+          Effect.fail(
+            new DismissFailed({
+              message:
+                err instanceof Error
+                  ? err.message
+                  : 'Could not dismiss the pair',
+            }),
+          ),
+        ),
       )
     }),
   )

@@ -6,6 +6,7 @@ import { company, entity, entityAlias, link } from '@spaces/db/schema'
 import { activity } from '@spaces/db/schema/activity'
 import { resolveEntity } from '@spaces/core/writes/entities/resolve'
 import { jsonString } from '@spaces/core/json'
+import { logFailure } from '#/lib/failures'
 import { requireUser } from './shared'
 import { enqueueSourceEmbed } from '#/lib/ai/enqueue-embed'
 import { emitDomainEvent } from '#/lib/events/emit'
@@ -469,15 +470,19 @@ const tagManyIntoSpaceProgram = Effect.fn('tagManyIntoSpaceProgram')(function* (
   const { tagManyMessage, tagManyProgram } = yield* Effect.promise(
     () => import('../spaces/tag-many'),
   )
-  // Whatever stopped the batch reaches the toast as `tagManyMessage` reads it.
+  // Whatever stopped the batch reaches the toast as `tagManyMessage` reads it,
+  // and its cause the log.
   const result = yield* tagManyProgram(actorId, data).pipe(
-    Effect.catchCause((cause) =>
-      Effect.fail(
-        new AddToSpaceRefused({
-          message: tagManyMessage(Cause.squash(cause)),
-        }),
-      ),
-    ),
+    Effect.catchCause((cause) => {
+      const failure = Cause.squash(cause)
+      return Effect.sync(() => logFailure(failure)).pipe(
+        Effect.andThen(
+          Effect.fail(
+            new AddToSpaceRefused({ message: tagManyMessage(failure) }),
+          ),
+        ),
+      )
+    }),
   )
   for (const emit of result.emits)
     yield* Effect.promise(() => emitDomainEvent(emit))

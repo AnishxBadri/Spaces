@@ -1,5 +1,4 @@
 import { createServerFn } from '@tanstack/react-start'
-import { Effect } from 'effect'
 import { requireAdmin, requireSettingsReader } from './shared'
 
 export type { WorkspaceExport } from '../import/workspace-export'
@@ -40,9 +39,8 @@ export const downloadWorkspaceExport = createServerFn({
   await requireAdmin()
   const { workspaceExportUrlProgram, workspaceExportMessage } =
     await import('../import/workspace-export')
-  return Effect.runPromise(
-    workspaceExportUrlProgram().pipe(
-      Effect.mapError((e) => new Error(workspaceExportMessage(e))),
-    ),
-  )
+  const { effectFn } = await import('./effect')
+  return effectFn(workspaceExportUrlProgram)().catch((failure: unknown) => {
+    throw new Error(workspaceExportMessage(failure))
+  })
 })

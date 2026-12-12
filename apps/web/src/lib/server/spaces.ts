@@ -158,10 +158,11 @@ export const runWatchNow = createServerFn({ method: 'POST' })
     const { runWatchNowProgram, WatchRunRefused } =
       await import('@spaces/core/writes/watches/run')
     const { webEnqueue } = await import('../enqueue-live')
+    const { effectFn } = await import('./effect')
     try {
-      return await Effect.runPromise(
-        runWatchNowProgram(data.watchId).pipe(Effect.provide(webEnqueue)),
-      )
+      return await effectFn((watchId: string) =>
+        runWatchNowProgram(watchId).pipe(Effect.provide(webEnqueue)),
+      )(data.watchId)
     } catch (failure) {
       throw new Error(
         failure instanceof WatchRunRefused

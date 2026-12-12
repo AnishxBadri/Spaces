@@ -1,12 +1,16 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { act } from 'react'
 import type { ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
+import { Effect } from 'effect'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { RecordLoadFailed } from '#/components/record/record-parts'
 import { towardClient } from '#/lib/failures'
 import { effectFn } from '#/lib/server/effect'
 import { serverQuery } from '#/lib/server/query'
+import type * as Shared from '#/lib/server/shared'
+import type * as TagMany from '#/lib/spaces/tag-many'
 
 /**
  * A query the driver refuses, from the program to the screen: the server
@@ -37,6 +41,25 @@ await vi.hoisted(async () => {
 vi.mock('@tanstack/react-router', () => ({
   useRouter: () => ({ invalidate: () => Promise.resolve() }),
 }))
+
+vi.mock('#/lib/server/shared', async (importOriginal) => ({
+  ...(await importOriginal<typeof Shared>()),
+  requireUser: () => Promise.resolve({ id: 'u1' }),
+}))
+
+// The batch's transaction fails with the driver's error as its cause.
+const tagManyDriver = Object.assign(new Error('deadlock detected'), {
+  code: '40P01',
+  severity: 'ERROR',
+})
+vi.mock('#/lib/spaces/tag-many', async (importOriginal) => {
+  const real = await importOriginal<typeof TagMany>()
+  return {
+    ...real,
+    tagManyProgram: () =>
+      Effect.fail(new real.TagManyFailed({ cause: tagManyDriver })),
+  }
+})
 
 let root: Root | null = null
 
@@ -96,5 +119,38 @@ describe('a query the driver refuses', () => {
     const el = mount(<RecordLoadFailed error={sent} />)
     expect(el.textContent).toContain("Couldn't load notes.")
     expect(el.textContent).not.toContain('relation')
+  })
+})
+
+describe('a handler that words its own failure', () => {
+  it('logs the cause before the sentence replaces it', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { tagManyIntoSpace } = await import('#/lib/server/companies')
+    // An uncompiled server fn reads its options from the Start context, which
+    // only a request sets; the storage it reads is a global, so a bare one
+    // stands in for the request.
+    const startStorage: unknown = Reflect.get(
+      globalThis,
+      Symbol.for('tanstack-start:start-storage-context'),
+    )
+    if (!(startStorage instanceof AsyncLocalStorage))
+      throw new Error('no Start storage')
+    const id = '0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11'
+    const failure = await startStorage
+      .run({ startOptions: {} }, () =>
+        tagManyIntoSpace({ data: { spaceId: id, entityIds: [id] } }),
+      )
+      .then(
+        () => null,
+        (e: unknown) => e,
+      )
+    expect(failure).toMatchObject({
+      _tag: 'AddToSpaceRefused',
+      message: 'Could not add to the space',
+    })
+    expect(log).toHaveBeenCalledWith(
+      "[TagManyFailed] Couldn't save the space.",
+      tagManyDriver,
+    )
   })
 })
