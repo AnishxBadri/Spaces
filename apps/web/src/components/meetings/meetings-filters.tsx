@@ -22,11 +22,11 @@ import {
   WRITE_UP_FILTERS,
   WRITE_UP_LABELS,
   meetingFiltersOn,
-  toggledValue,
 } from '#/lib/meetings/filter'
 import type { MeetingsFilters } from '#/lib/meetings/filter'
 import { monthsByYear, upcomingHorizon } from '#/lib/meetings/list'
 import type { MeetingsTab } from '#/lib/meetings/list'
+import { toggled } from '#/lib/list/address'
 import type { Whose } from '#/lib/list/whose'
 import { monthName } from '#/lib/timeline/weeks'
 import { listMeetingFacets, searchEntities } from '#/lib/server-fns'
@@ -216,13 +216,13 @@ function toggledFilter(
       const value = MEETING_KINDS.find((v) => v === chip)
       return value === undefined
         ? f
-        : { ...f, kind: toggledValue(f.kind, value, MEETING_KINDS) }
+        : { ...f, kind: toggled(f.kind, value, MEETING_KINDS) }
     }
     case 'writeUp': {
       const value = WRITE_UP_FILTERS.find((v) => v === chip)
       return value === undefined
         ? f
-        : { ...f, writeUp: toggledValue(f.writeUp, value, WRITE_UP_FILTERS) }
+        : { ...f, writeUp: toggled(f.writeUp, value, WRITE_UP_FILTERS) }
     }
     case 'cancelled':
       return { ...f, cancelled: !f.cancelled }
