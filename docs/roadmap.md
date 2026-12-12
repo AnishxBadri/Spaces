@@ -58,6 +58,17 @@ Plus Email (project 35: the thread as message cards with the reply as its last c
 - `SPA-547` — `Mentions of me` in the Notes filter. Project 40; `hitl`: where a member's own person record lives.
 - `SPA-549` — grouped by record, a note's row leaves the band's name out of its filed lane, as Files does. Project 40; `afk`.
 - `SPA-550` — the Meetings filter uses the shared address list helpers. Project 40; `afk`.
+- `SPA-552` — a note whose document was converted from text (by the open, Ask's `Save as note`, an accepted suggestion, a meeting brief) has no block ids, so it shows no Outline and no heading numbers until its first edit. Project 40; `afk`.
+- `SPA-553` — a text-only note saves as an empty template, and a note made from a template is written without its text, so search misses it until its first edit. Project 40; `afk`.
+- `SPA-554` — `Move here` on a space moves other members' private notes without the note read gate. Project 40; `hitl` (leave it, or gate it).
+- `SPA-555` — accepting a suggestion that links a person to a company drops the link's write result instead of handing it to `afterValuesWrite`; harmless today. Project 40; `afk`.
+- `SPA-556` — typed backticks in a note may not survive a save and reload: core's `parseInline` reads code spans before escapes. Project 40; `afk` (reproduce by test first).
+- `SPA-557` — a blocked file delete prints the registry's sentence, and a blocked term delete says `Couldn't load this page.` Project 40; `afk`.
+- `SPA-558` — five worker jobs record a fixed sentence and drop the cause they carry; the worker's `messageOf` copies fold into `causeText`. Project 40; `afk`.
+- `SPA-559` — the worker's `.catch(() => {})` on every queue create hides a refused option, and a plugin `timeout` of a day or more is refused by pg-boss unseen. Project 40; `afk`.
+- `SPA-560` — the create window and the create-deal dialog show the copy icon and `↗` on a record not yet saved. Project 40; `afk`.
+- `SPA-561` — a failed duplicate dismiss can print the database's text on the card, and `dismissDuplicateProgram` drops its cause at the source. Project 40; `afk`.
+- `SPA-562` — a first boot with two bundled builds of one plugin installs the older one and upgrades on the next boot. Project 40; `afk`.
 
 ## Next, in order
 
