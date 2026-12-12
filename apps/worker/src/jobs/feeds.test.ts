@@ -285,12 +285,18 @@ describe('the orphan sweep and feed pictures', () => {
       imageSha: shaOf(photo),
     })
     // An intent past its grace, as a worker that died before clearing it
-    // would leave.
-    const intents = () =>
-      db
+    // would leave. Dated back, since one written this millisecond is not yet
+    // before the sweep's cutoff.
+    const intents = () => {
+      const preparedAt = new Date(Date.now() - 60_000)
+      return db
         .insert(pendingBlob)
-        .values([{ sha: shaOf(logo) }, { sha: shaOf(photo) }])
+        .values([
+          { sha: shaOf(logo), preparedAt },
+          { sha: shaOf(photo), preparedAt },
+        ])
         .onConflictDoNothing()
+    }
     await intents()
 
     const held = await Effect.runPromise(
