@@ -27,6 +27,7 @@ import { filedLane, noteSheet } from '#/lib/notes/list-view'
 export function NotesRow({
   row,
   day = row.updatedAt,
+  band,
   trail,
   onDeleteKey,
   onStarKey,
@@ -34,6 +35,8 @@ export function NotesRow({
   row: NotesListRow
   /** The day lane's day, ISO 8601: the one the list is sorted and banded by. */
   day?: string
+  /** The record or space whose band it stands in: its lane leaves it out. */
+  band?: string | undefined
   /** The hover controls, at the row's right end. */
   trail?: ReactNode
   /** `⌫` on the focused row. */
@@ -42,7 +45,8 @@ export function NotesRow({
   onStarKey?: (() => void) | undefined
 }) {
   const { now } = useClock()
-  const filed = filedLane(row.filed)
+  // Filed only under its band, the lane is empty; `Unfiled` is for none.
+  const filed = filedLane(row.filed.filter((f) => f.id !== band))
   // An item whose `Add task` or `Skip` is still held is already gone, as on
   // the write-up, the meeting and Tasks; the commit re-reads the list before
   // the hold lets go, so the count never climbs back.
@@ -98,9 +102,9 @@ export function NotesRow({
           data-note-filed
           className="hidden w-55 shrink-0 items-baseline gap-2 md:flex"
         >
-          {filed === null ? (
+          {row.filed.length === 0 ? (
             <span className="text-label text-graphite">Unfiled</span>
-          ) : (
+          ) : filed === null ? null : (
             <>
               <span className="min-w-0 truncate text-label text-foreground">
                 {filed.name}

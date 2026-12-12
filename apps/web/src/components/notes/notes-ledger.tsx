@@ -24,8 +24,9 @@ import type { NotesGroup, NotesSort } from '#/lib/notes/notes-filter'
  *   lane reads the same day.
  * - A search is one flat list of hits, with no bands.
  * - Grouped by record, each record or space is a band that folds, with its
- *   count; a note under two stands in both. Which bands are folded lasts
- *   while the list stays grouped by record; it is not kept in the address.
+ *   count; a note under two stands in both, and its lane names only what
+ *   the band does not. Which bands are folded lasts while the list stays
+ *   grouped by record; it is not kept in the address.
  * - From `md` the rows scroll here; below it the page scrolls as a phone
  *   expects, and nothing sticks.
  */
@@ -80,11 +81,12 @@ export function NotesLedger({
           : notesGroupBands(rows, group),
     [rows, today, flat, group, written, sort],
   )
-  const row = (r: NotesListRow) => (
+  const row = (r: NotesListRow, band?: string) => (
     <NotesRow
       key={r.id}
       row={r}
       day={dayOf(r)}
+      band={band}
       trail={rowTrail?.(r)}
       onDeleteKey={onRowDelete === undefined ? undefined : () => onRowDelete(r)}
       onStarKey={onRowStar === undefined ? undefined : () => onRowStar(r)}
@@ -138,7 +140,7 @@ export function NotesLedger({
                   className="md:sticky md:top-0 md:z-10"
                 />
               )}
-              <ol>{band.rows.map(row)}</ol>
+              <ol>{band.rows.map((r) => row(r))}</ol>
             </section>
           ))
         )}
@@ -161,7 +163,7 @@ function RecordBands({
   row,
 }: {
   bands: ReadonlyArray<NotesGroupBand<NotesListRow>>
-  row: (r: NotesListRow) => ReactNode
+  row: (r: NotesListRow, band: string) => ReactNode
 }) {
   const base = useId()
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set())
@@ -198,7 +200,7 @@ function RecordBands({
           controls={rowsId}
         />
         <ol id={rowsId} hidden={!open}>
-          {band.rows.map(row)}
+          {band.rows.map((r) => row(r, band.key))}
         </ol>
       </section>
     )
