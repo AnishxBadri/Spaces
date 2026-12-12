@@ -1,7 +1,9 @@
 import { Effect } from 'effect'
 import { and, eq, isNull, or } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
 import { db } from '@spaces/db'
-import { entity, objectDef, space, view } from '@spaces/db/schema'
+import { entity, note, objectDef, space, view } from '@spaces/db/schema'
+import { canReadNoteSql } from '@spaces/core/writes/read/search'
 import { askQuery } from './query'
 import { NO_SCOPE, droppedLine } from './scope'
 import type { TurnScope } from './scope'
@@ -13,6 +15,9 @@ import type { AskScopeChip } from './types'
  * narrow.
  * - A space chip must name a space that still exists.
  * - A view chip must name a view over an object that the asker may read.
+ * - A note chip must name a note the asker may open, by the note page's own
+ *   rule. One they may not is dropped as "no longer there", the line a
+ *   deleted note prints, so the chip never confirms a private note exists.
  */
 
 export type ResolvedScope = {
@@ -52,6 +57,18 @@ const viewRow = (id: string, userId: string) =>
       ),
   ).pipe(Effect.map((rows) => rows.at(0) ?? null))
 
+/** The note, aliased `e` because `canReadNoteSql` reads `e`. */
+const noteEntity = alias(entity, 'e')
+
+const readableNote = (id: string, userId: string) =>
+  askQuery(() =>
+    db
+      .select({ id: noteEntity.id })
+      .from(noteEntity)
+      .innerJoin(note, eq(note.entityId, noteEntity.id))
+      .where(and(eq(noteEntity.id, id), canReadNoteSql(userId))),
+  ).pipe(Effect.map((rows) => rows.at(0) ?? null))
+
 export const resolveScopeProgram = Effect.fn('ask.resolveScope')(function* (
   userId: string,
   scope: ReadonlyArray<AskScopeChip>,
@@ -60,6 +77,15 @@ export const resolveScopeProgram = Effect.fn('ask.resolveScope')(function* (
   const kept: Array<AskScopeChip> = []
   const dropped: Array<{ chip: AskScopeChip; line: string }> = []
   for (const chip of scope) {
+    if (chip.kind === 'note' && chip.id !== null) {
+      const read = yield* Effect.result(readableNote(chip.id, userId))
+      if (read._tag === 'Failure')
+        dropped.push({ chip, line: droppedLine(chip, 'unread') })
+      else if (read.success === null)
+        dropped.push({ chip, line: droppedLine(chip, 'gone') })
+      else kept.push(chip)
+      continue
+    }
     if (chip.id === null || (chip.kind !== 'space' && chip.kind !== 'view')) {
       kept.push(chip)
       continue

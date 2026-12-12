@@ -3,8 +3,8 @@ import type { AskScopeChip } from './types'
 
 /**
  * What a turn's scope chips narrow, and how.
- * - A record, person, space or file chip is an entity: the turn's seed for
- *   `get_context`, and the first thing the egress gate reads.
+ * - A record, person, space, note or file chip is an entity: the turn's seed
+ *   for `get_context`, and the first thing the egress gate reads.
  * - A space chip is also `query_records`' default condition: filed in it or
  *   any space below it, unless the call names its own space.
  * - A view chip adds the saved view's conditions to `query_records` calls on

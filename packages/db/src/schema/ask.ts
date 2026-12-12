@@ -23,7 +23,8 @@ import { user } from './auth'
 
 /** A scope chip: what a turn was asked about. Null id is the whole workspace. */
 export type AskScopeChip = {
-  kind: 'record' | 'space' | 'person' | 'view' | 'file' | 'page' | 'web'
+  kind:
+    'record' | 'space' | 'person' | 'note' | 'view' | 'file' | 'page' | 'web'
   id: string | null
   name: string
   href: string | null

@@ -8,15 +8,18 @@ import {
   company,
   entity,
   entitySpace,
+  note,
   objectDef,
   space,
   view,
 } from '@spaces/db/schema'
+import { user } from '@spaces/db/schema/auth'
 import { FIXTURE_ACTOR } from '../../../vitest.seed'
 import { setAiRouteProgram } from '#/lib/ai/route'
 import { toolRegistry } from '#/lib/mcp/registry'
 import { NO_SCOPE, entityChips, scopeQueryInput, scopeSentences } from './scope'
 import type { TurnScope } from './scope'
+import { resolveScopeProgram } from './scope-read'
 import { askEvents } from './turn'
 import type { AskEvent, AskScopeChip } from './types'
 
@@ -421,5 +424,46 @@ describe('a scoped turn', () => {
     )
     expect(exit._tag).toBe('Failure')
     expect(JSON.stringify(exit)).toContain('Bad input for query_records')
+  })
+})
+
+describe('a note chip', () => {
+  it('is kept when the asker may open the note, and dropped as gone when they may not', async () => {
+    const teammate = {
+      id: 'member-teammate',
+      name: 'Priya',
+      email: 'priya@spaces.test',
+      emailVerified: true,
+    }
+    await db.insert(user).values(teammate)
+    const aNote = async (title: string, authorId: string) => {
+      const [ent] = await db
+        .insert(entity)
+        .values({ kind: 'note', canonicalName: title, createdBy: authorId })
+        .returning({ id: entity.id })
+      await db
+        .insert(note)
+        .values({ entityId: ent.id, title, authorId, visibility: 'private' })
+      return ent.id
+    }
+    const chip = (id: string, name: string): AskScopeChip => ({
+      kind: 'note',
+      id,
+      name,
+      href: `/notes/${id}`,
+    })
+    const own = chip(await aNote('Mine', FIXTURE_ACTOR.id), 'Mine')
+    const hers = chip(await aNote('Hers', teammate.id), 'Hers')
+    const gone = chip('00000000-0000-4000-8000-0000000000fe', 'Deleted')
+
+    const resolved = await Effect.runPromise(
+      resolveScopeProgram(FIXTURE_ACTOR.id, [own, hers, gone]),
+    )
+    expect(resolved.kept).toEqual([own])
+    // A private note reads exactly as one that does not exist.
+    expect(resolved.dropped.map((d) => d.line)).toEqual([
+      'Hers dropped — no longer there',
+      'Deleted dropped — no longer there',
+    ])
   })
 })

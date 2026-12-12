@@ -426,6 +426,20 @@ table('ask', [
   ],
   [
     'askQuestion',
+    'a note chip',
+    {
+      threadId: null,
+      question: 'q',
+      scope: [{ kind: 'note', id: ID, name: 'Call', href: `/notes/${ID}` }],
+    },
+    {
+      threadId: null,
+      question: 'q',
+      scope: [{ kind: 'note', id: ID, name: 'Call', href: `/notes/${ID}` }],
+    },
+  ],
+  [
+    'askQuestion',
     'a blank question',
     { threadId: null, question: '   ', scope: [] },
     REFUSED,

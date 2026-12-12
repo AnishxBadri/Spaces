@@ -37,6 +37,7 @@ import {
   RecordLoadFailed,
 } from '#/components/record/record-parts'
 import { addMention, openAsk } from '#/lib/ask/dock-store'
+import { noteChip } from '#/lib/ask/page-scope'
 import { fileInSpaceAction } from '#/lib/file-in-space'
 import { openModalId, modalSearch } from '#/lib/modal-search'
 import { loadNotePage } from '#/lib/notes/page-load'
@@ -121,13 +122,7 @@ function NotePage() {
             saveState={save.state}
             onRetry={save.retry}
             onAsk={() => {
-              // A note is an entity like a record: Ask reads it by its id.
-              addMention({
-                kind: 'record',
-                id: note.id,
-                name: title || 'Untitled',
-                href: `/notes/${note.id}`,
-              })
+              addMention(noteChip({ id: note.id, title }))
               openAsk()
             }}
             menu={

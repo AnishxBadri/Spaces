@@ -42,6 +42,7 @@ const scopeChip = Schema.Struct({
     'record',
     'space',
     'person',
+    'note',
     'view',
     'file',
     'page',

@@ -71,6 +71,17 @@ export const WEB_CHIP: AskScopeChip = {
   href: null,
 }
 
+/** A note as Ask's scope chip, from its page and its window's `Ask about this`. */
+export const noteChip = (note: {
+  id: string
+  title: string
+}): AskScopeChip => ({
+  kind: 'note',
+  id: note.id,
+  name: note.title || 'Untitled',
+  href: `/notes/${note.id}`,
+})
+
 /** A chip's words in the composer: the web names what it searches through (`Web · Exa`). */
 export function chipLabel(
   chip: AskScopeChip,

@@ -16,6 +16,7 @@ import {
 } from '#/components/ui/dialog'
 import { OpenAsPage, WindowControls } from '#/components/ui/window-controls'
 import { addMention, openAsk } from '#/lib/ask/dock-store'
+import { noteChip } from '#/lib/ask/page-scope'
 import { openModalId } from '#/lib/modal-search'
 import { noteFileUnder } from '#/lib/notes/file-under-writes'
 import {
@@ -421,14 +422,8 @@ function OpenNote({
         <AskButton
           label="Ask about this"
           onClick={() => {
-            // A note is an entity like a record: Ask reads it by its id. The
-            // dock stands beside the page, so the window makes way for it.
-            addMention({
-              kind: 'record',
-              id: note.id,
-              name: title || 'Untitled',
-              href: `/notes/${note.id}`,
-            })
+            // The dock stands beside the page, so the window makes way for it.
+            addMention(noteChip({ id: note.id, title }))
             openAsk()
             onDone()
           }}
