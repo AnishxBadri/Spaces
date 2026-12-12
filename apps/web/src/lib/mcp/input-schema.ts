@@ -30,7 +30,7 @@ export type ToolInputSchema = {
   [keyword: string]: unknown
 }
 
-export const DRAFT_07 = JsonSchema.META_SCHEMA_URI_DRAFT_07
+const DRAFT_07 = JsonSchema.META_SCHEMA_URI_DRAFT_07
 
 export const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/
 

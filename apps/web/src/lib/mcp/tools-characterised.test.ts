@@ -3,7 +3,7 @@ import { asSchema } from 'ai'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { showCompaniesInput } from '#/lib/ask/find'
+import { showCompanies, showCompaniesInput } from '#/lib/ask/find'
 import {
   ASK_TOOLS,
   MCP_TOOLS,
@@ -961,6 +961,12 @@ describe('Ask’s model', () => {
     }
     expect(await asSchema(showCompaniesInput).jsonSchema).toEqual(
       ASK_ONLY_SCHEMAS.show_companies,
+    )
+  })
+
+  it('is shown show_companies as generated from its decoder', async () => {
+    expect(await asSchema(showCompaniesInput).jsonSchema).toEqual(
+      toolInputSchema(showCompanies),
     )
   })
 

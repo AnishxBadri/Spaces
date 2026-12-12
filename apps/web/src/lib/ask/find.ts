@@ -1,4 +1,4 @@
-import { Effect, Schema } from 'effect'
+import { Effect, Schema, SchemaTransformation } from 'effect'
 import { FAILURE_LINES } from '#/lib/failures'
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { db } from '@spaces/db'
@@ -24,7 +24,12 @@ import {
   suggestionMessage,
 } from '#/lib/ai/propose'
 import { emitDomainEvent } from '#/lib/events/emit'
-import { DRAFT_07, decoderFor, modelSchema } from '#/lib/mcp/input-schema'
+import {
+  decoderFor,
+  modelSchema,
+  toolInputSchema,
+} from '#/lib/mcp/input-schema'
+import { advertise } from '#/lib/schema-keywords'
 import { askQuery } from './query'
 import type { AskQueryFailed } from './query'
 import type { AskCall, AskFindRow, AskFindTable, AskVia } from './types'
@@ -47,71 +52,71 @@ export const SHOW_COMPANIES = 'show_companies'
 /** The most rows one table holds. */
 export const FIND_MAX_ROWS = 50
 
-/** Trimmed, then between `min` and `max` long. */
-const trimmed = (min: number, max: number) =>
-  Schema.Trim.check(Schema.isMinLength(min), Schema.isMaxLength(max))
+/**
+ * Sent as a string and trimmed into `decoded`. The generator reads the sent
+ * side only, so it carries the description, and advertises as `keywords` the
+ * checks that hold after the trim.
+ */
+const trimmedTo = (
+  decoded: Schema.Trimmed,
+  keywords: { readonly [keyword: string]: unknown },
+  description?: string,
+) =>
+  Schema.String.annotate({
+    expected: 'a string that will be decoded as a trimmed string',
+  })
+    .check(advertise(keywords))
+    .annotate(description === undefined ? {} : { description })
+    .pipe(Schema.decodeTo(decoded, SchemaTransformation.trim()))
 
-const showCompanies = Schema.Struct({
+/** Trimmed, then between `min` and `max` long. */
+const trimmed = (min: number, max: number, description?: string) =>
+  trimmedTo(
+    Schema.Trimmed.check(Schema.isMinLength(min), Schema.isMaxLength(max)),
+    min === 0 ? { maxLength: max } : { minLength: min, maxLength: max },
+    description,
+  )
+
+/**
+ * What checks a `show_companies` call, and the one source of the schema the
+ * model is shown.
+ */
+export const showCompanies = Schema.Struct({
   companies: Schema.Array(
     Schema.Struct({
       name: trimmed(1, 300),
       domain: trimmed(1, 253),
-      line: trimmed(0, 300),
-      place: Schema.NullOr(trimmed(0, 120)),
+      line: trimmed(0, 300, 'What the company does, in one line'),
+      place: Schema.NullOr(trimmed(0, 120)).annotate({
+        description: 'Where it is based; null when the pages do not say',
+      }),
       // Held trimmed, as anything `URL` parses once trimmed.
       sources: Schema.Array(
-        Schema.Trim.check(
-          Schema.makeFilter((u: string) => URL.canParse(u), {
-            expected: 'a URL',
-          }),
-          Schema.isMaxLength(2000),
+        trimmedTo(
+          Schema.Trimmed.check(
+            Schema.makeFilter((u: string) => URL.canParse(u), {
+              expected: 'a URL',
+            }),
+            Schema.isMaxLength(2000),
+          ),
+          { maxLength: 2000, format: 'uri' },
         ),
-      ).check(Schema.isMinLength(1), Schema.isMaxLength(3)),
+      )
+        .check(Schema.isMinLength(1), Schema.isMaxLength(3))
+        .annotate({
+          description:
+            'One to three page URLs, exactly as a web tool returned them',
+        }),
     }),
   ).check(Schema.isMinLength(1), Schema.isMaxLength(FIND_MAX_ROWS)),
 })
 
-/** The `show_companies` tool's input, as the model is shown it and its call checked. */
+/**
+ * The `show_companies` tool's input: the model is shown the schema generated
+ * from its decoder, and its call is checked by that decoder.
+ */
 export const showCompaniesInput = modelSchema(
-  {
-    $schema: DRAFT_07,
-    type: 'object',
-    properties: {
-      companies: {
-        minItems: 1,
-        maxItems: FIND_MAX_ROWS,
-        type: 'array',
-        items: {
-          type: 'object',
-          properties: {
-            name: { type: 'string', minLength: 1, maxLength: 300 },
-            domain: { type: 'string', minLength: 1, maxLength: 253 },
-            line: {
-              type: 'string',
-              maxLength: 300,
-              description: 'What the company does, in one line',
-            },
-            place: {
-              anyOf: [{ type: 'string', maxLength: 120 }, { type: 'null' }],
-              description: 'Where it is based; null when the pages do not say',
-            },
-            sources: {
-              minItems: 1,
-              maxItems: 3,
-              type: 'array',
-              items: { type: 'string', maxLength: 2000, format: 'uri' },
-              description:
-                'One to three page URLs, exactly as a web tool returned them',
-            },
-          },
-          required: ['name', 'domain', 'line', 'place', 'sources'],
-          additionalProperties: false,
-        },
-      },
-    },
-    required: ['companies'],
-    additionalProperties: false,
-  },
+  toolInputSchema(showCompanies),
   decoderFor(showCompanies),
 )
 
