@@ -87,7 +87,8 @@ const SHOTS: ReadonlyArray<Shot> = [
   {
     file: 'documents.png',
     path: () => '/files',
-    ready: firstRow,
+    // Files is a ledger of rows, not a table.
+    ready: (page) => page.locator('[data-file-row]').first(),
     list: true,
   },
   { file: 'spaces.png', path: () => '/spaces', ready: heading },
