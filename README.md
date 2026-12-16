@@ -7,7 +7,7 @@
 
 <p align="center">
   <strong>The deal book you run yourself.</strong><br>
-  Self-hosted deal management for angel and private-capital investing.
+  Open-source deal management for angels and private-capital funds. Your box, your keys, your models.
 </p>
 
 <p align="center">
@@ -18,122 +18,247 @@
 </p>
 
 <p align="center">
-  <a href="#self-hosting">Self-host</a> ·
-  <a href="#what-you-get">Features</a> ·
-  <a href="#bring-your-own-keys">BYOK AI</a> ·
-  <a href="#whats-next">Roadmap</a> ·
-  <a href="docs/architecture.md">Architecture</a> ·
-  <a href="CONTRIBUTING.md">Contributing</a>
+  <a href="#features">Features</a> ·
+  <a href="#data">Data</a> ·
+  <a href="#keys-and-models">Keys and models</a> ·
+  <a href="#assistants">Assistants</a> ·
+  <a href="#plugins">Plugins</a> ·
+  <a href="#self-hosting">Self-hosting</a> ·
+  <a href="#roadmap">Roadmap</a> ·
+  <a href="docs/architecture.md">Architecture</a>
 </p>
 
 <p align="center">
-  <img src="docs/assets/screenshots/hero.png" alt="Spaces — Today" width="100%">
+  <img src="docs/assets/screenshots/hero.png" alt="Spaces, the Today page" width="100%">
 </p>
 
 ---
 
-Spaces is an open-source, self-hosted deal-management OS for angels and small
-funds. Think Affinity or TagHash, except you run it, you own the data, and
-every AI or data provider is bring-your-own-key. It is not a horizontal CRM.
-It is opinionated for investors, and that constraint is the product.
+Spaces is a deal-management system for angels and small funds that you host
+yourself. It covers the deal-flow and portfolio side of what Affinity or
+Taghash do, on a server you control, with every AI and data provider on your
+own key. It is built for investing and for nothing else. A general CRM tracks
+contacts and a sales funnel. Spaces tracks theses, companies, rounds,
+ownership and why you passed.
 
-Two halves sit on one graph:
+Two halves share one graph.
 
-- **Research** — spaces, notes, sources, a glossary. Slow, exploratory, no
-  pipeline. Your market map, compounding.
-- **Deals** — companies, people, deals, activity, a portfolio ledger. Fast,
-  structured, spreadsheet-grade.
+- **Research.** Spaces, notes, files, feeds and a glossary. Slow and
+  exploratory, with no pipeline. This is your market map.
+- **Deals.** Companies, people, deals, email, meetings, tasks and a portfolio
+  ledger. Fast and structured.
 
-The seam is the point: a company entering the pipeline already carries the
-months of research you filed on it. Everything stays on your box. Nothing
-phones home.
+A company that enters the pipeline already carries the research you filed on
+it. That join is the reason the two halves live in one product.
 
-## Why self-host
+> **Status.** Spaces is pre-release. The published image is `0.1.0`, and
+> `main` is several hundred commits ahead of it. This page describes `main`.
+> Until the next tag, the features below that `0.1.0` lacks need an image
+> built from `docker/Dockerfile`.
 
-- **Funds do not put deal terms, decks and cap tables in someone else's SaaS.**
-  Three containers on a box you control, one `./data` directory to back up.
-- **Confidential decks never leave the building.** Point the AI at a local
-  Ollama and deep-tech or defence material stays off third-party APIs.
-- **Provider terms sit between you and the provider.** Enrichment and AI keys
-  are yours; Spaces holds them encrypted and never proxies them.
-- **Open schema, no lock-in.** Postgres you can query, blobs you can copy,
-  AGPL-3.0 so it stays that way.
+## Ownership
 
-## What you get
+- **A fund does not put deal terms, decks and cap tables in someone else's
+  SaaS.** Spaces is three containers on a box you control and one `./data`
+  directory to back up.
+- **The schema is open.** Postgres you can query, files you can copy, and an
+  export of every object, shared note and shared file as one zip.
+- **Provider terms sit between you and the provider.** Your AI and enrichment
+  keys are stored encrypted on your disk. Spaces sends each request straight
+  to the provider and never routes it through a server of ours.
+- **AGPL-3.0.** Anyone who serves a modified version has to share the changes.
+- **Nothing phones home.** No telemetry, no licence check and no account with
+  us. The app contacts the plugin registry on GitHub only when a plugin
+  installs or updates.
 
-### Pipeline and deals
+## Features
 
-A deal is a first-class object born from a deck, screened against your
-mandate, moved through stages that keep their history. Pass and lost are
-remembered, so the same company coming back next year lands on what you
-thought last time.
+### Today and Review
 
-<img src="docs/assets/screenshots/deals.png" alt="Deals pipeline" width="100%">
+Today is the one page that asks for you. It lists what needs a decision,
+today's meetings with a prep brief, a portfolio summary and what is moving. Review
+holds everything a machine wants to write. A suggested value, a possible
+duplicate and a company a watch found all wait there until a person accepts
+or dismisses them.
 
-### Records that speak investing
+<img src="docs/assets/screenshots/review.png" alt="Review" width="100%">
 
-Companies and people are seeded with the attributes an investor actually
-tracks (stage, round, geography, sector), and every object takes custom
-attributes with validation, change history and reference links. Duplicates
-are found by fuzzy name, domain and LinkedIn and merged without losing a row.
+### Deals
 
-<img src="docs/assets/screenshots/company.png" alt="Company record" width="100%">
+A deal is one round in one company. It moves through stages that keep their
+history, and a quiet badge says when it falls outside your mandate. Passed and
+lost deals stay on the record, so a company that comes back next year lands on
+what you thought last time. A deal that reaches Invested opens a holding in
+the portfolio.
 
-### Notes with context
+<img src="docs/assets/screenshots/deals.png" alt="Deals" width="100%">
 
-Notion-grade block notes, filed against companies, people, deals or spaces.
-A note can be private to you. Mention a company and the assembler pulls the
-right context, cited, into anything the AI drafts.
+### Records
 
-<img src="docs/assets/screenshots/note.png" alt="A note" width="100%">
+Companies and people come with the attributes an investor tracks, such as
+stage, round, geography and sector. You can add your own attributes, and your
+own objects, for a fund, an LP or a thesis. Every value keeps who or what
+wrote it and when. An exact domain or email match attaches to the record you
+already have. A close name only suggests a duplicate, and a person decides.
+A merge loses no row.
 
-### Documents and search
+<img src="docs/assets/screenshots/company.png" alt="A company record" width="100%">
 
-Drop a deck, a memo, a data-room export. The worker extracts the text, the
-database indexes it (lexical, fuzzy and vector, all in Postgres), and a
-company's Files tab previews it without fetching anything off-origin.
+### Spaces
 
-<img src="docs/assets/screenshots/documents.png" alt="Documents" width="100%">
-
-### A portfolio ledger an auditor would recognise
-
-Investments, marks, distributions and FX rates are append-only events. A
-correction is a compensating event, never an edit. Ownership, cost, value,
-MOIC and IRR are computed live from the ledger as of any date.
-
-<img src="docs/assets/screenshots/portfolio.png" alt="Portfolio" width="100%">
-
-### Spaces: a taxonomy you own
-
-A hierarchy of sectors and theses that companies, notes and glossary terms
-file into. The starter taxonomy is deliberately tiny. Yours grows with the
-research.
+A space is a folder for a sector or a thesis. Spaces nest, and a company can
+be filed under several. Each space holds its own criteria, notes, files and
+feeds, and a watch can search the web for companies that belong in it. The
+starter set is tiny on purpose. Yours grows with the research.
 
 <img src="docs/assets/screenshots/spaces.png" alt="Spaces" width="100%">
 
-### Import from a spreadsheet
+### Notes
 
-Map the columns once, preview what would land, commit. A re-run of the same
-file writes nothing.
+Block notes filed under companies, people, deals or spaces. A note can be
+private to you, and a private note never reaches a prompt whose answer a
+teammate reads. Meeting write-ups carry their action items, and templates
+give a memo its headings.
+
+<img src="docs/assets/screenshots/note.png" alt="A note" width="100%">
+
+### Files
+
+Add a deck, a memo or a data-room export, or attach one from Google Drive or
+Box. The worker extracts the text, Postgres indexes it for exact, fuzzy and
+semantic search, and the viewer opens PDFs, images and workbooks in a window
+without fetching anything off-origin.
+
+<img src="docs/assets/screenshots/documents.png" alt="Files" width="100%">
+
+### Email and meetings
+
+Connect Gmail and Google Calendar, or forward mail to a mailbox the fund
+owns. Sync starts on the day you connect and writes nothing older. A thread
+appears once, on every record it involves, and each member decides whether
+teammates can read their message bodies. Granola write-ups file themselves
+under the meeting.
+
+### Portfolio
+
+Investments, marks, distributions and FX rates are append-only events. A
+correction is a compensating event, never an edit. Ownership, cost, value,
+MOIC, TVPI, DPI and IRR are computed from the ledger as of any date. Each
+event keeps the currency it was entered in, and totals convert at dated FX
+rates.
+
+<img src="docs/assets/screenshots/portfolio.png" alt="Portfolio" width="100%">
+
+### Ask and Cmd-K
+
+Cmd-K finds a record, a passage or an action and takes you there. Ask answers
+a question across everything you can read and cites each claim. Counts and
+money come from the database, never from the model's guess. When Ask wants to
+change something it offers a card, and you apply it or skip it.
+
+### Feeds and research
+
+RSS feeds are built in, with a reader, per-space sources and headlines on
+Today. With an Exa key, Ask can search the open web for companies, a space
+can keep a watch running, and a record can get a cited research brief.
+
+### Import and export
+
+Map a spreadsheet's columns once, preview what would land, then commit. A
+second run of the same file writes nothing. Airtable bases import through a
+plugin. Export, under Settings → General, writes one CSV per object, every
+shared note as markdown and every shared file to a zip.
 
 <img src="docs/assets/screenshots/import.png" alt="Import" width="100%">
 
-## Bring your own keys
+## Data
 
-Every provider is configured in the app under **Settings → AI**, stored
-encrypted with a master key that lives only on your disk, and never leaves
-your deployment as anything but a request you chose to make.
+"Your data never leaves" would be false the moment you paste a cloud AI key,
+so here is what leaves and when.
 
-| Lane       | Providers                                     | Notes                                                      |
-| ---------- | --------------------------------------------- | ---------------------------------------------------------- |
-| Language   | Anthropic, OpenAI, Google, OpenRouter, Ollama | routed by lane and sensitivity; local-only lanes for decks |
-| Embeddings | OpenAI, Google, Voyage, Ollama                | pinned to one dimension per deployment; re-embed is a job  |
-| Enrichment | Apollo (in progress, via the plugin SDK)      | provider terms are between you and the provider            |
+| What you use                 | What leaves your box                                              |
+| ---------------------------- | ----------------------------------------------------------------- |
+| No AI key                    | Nothing. Search, the pipeline and the ledger all still work.      |
+| A local model through Ollama | Nothing.                                                          |
+| A cloud model on your key    | The text of each call, sent to that provider under its API terms. |
+| Enrichment with Apollo       | A company's domain, or a person's email or LinkedIn URL.          |
+| Web research with Exa        | The search query, built from the space's brief.                   |
 
-AI writes are suggestions. Nothing the model produces lands on a record until
-you accept it.
+You control this per record. Mark a record or a space sensitive and its text
+goes only to the provider you set for sensitive work, such as a local model.
+With none set, the call is refused. A sensitive record is never sent to an
+enrichment source, to web research or to an outside assistant.
 
-<img src="docs/assets/screenshots/settings-ai.png" alt="AI providers" width="100%">
+Machine writes follow one rule. A sourced fact may fill an empty field, and
+it keeps the provider's raw answer as its receipt. Anything a model generated,
+and anything that disagrees with what a person wrote, waits in Review.
+
+## Cost
+
+There are no seats. You pay for one small server, and you pay each provider
+directly for what you use, with no markup from us.
+
+Spend is capped in the app. Each workspace and each integration has a daily
+token ceiling. Each enrichment source has a daily credit cap and, by default,
+reuses an answer for 90 days before asking again. A bulk enrich shows an estimate and
+asks before it spends. A run that hits a cap waits for the next day. It is
+never dropped.
+
+## Keys and models
+
+Providers are set in **Settings → Models**. Keys are encrypted with a master
+key that lives only on your disk. A feature whose key is missing is hidden,
+and everything else keeps working.
+
+| Lane       | Providers                                     | Notes                                                     |
+| ---------- | --------------------------------------------- | --------------------------------------------------------- |
+| Language   | Anthropic, OpenAI, Google, OpenRouter, Ollama | each lane has a default provider and a sensitive one      |
+| Embeddings | OpenAI, Google, Voyage, Ollama                | one dimension per deployment; changing model re-embeds    |
+| Enrichment | Apollo, Exa, the company's own website        | asked in your order, only for fields that are still empty |
+
+<img src="docs/assets/screenshots/settings-ai.png" alt="Model providers" width="100%">
+
+## Assistants
+
+Your own assistant can read Spaces over MCP. Create a token in **Settings →
+API tokens** and connect it:
+
+```bash
+claude mcp add --transport http spaces https://deals.example.com/api/mcp   --header "Authorization: Bearer <token>"
+```
+
+The assistant gets seven read tools: search, a record, a record's full
+context, the registry of objects and fields, filtered queries with exact
+counts, and two portfolio tools. It gets one write tool, which proposes
+values into Review. It runs as the token's owner, so it sees what that person
+sees and nothing more. Ask inside the app calls the same tools.
+
+Scripts use the REST API at `/api/v1`, described by an OpenAPI document and
+authenticated with the same tokens.
+
+## Plugins
+
+Integrations are plugins built on `@spaces/sdk`. A plugin fetches and
+translates. It never writes to a record on its own, and it never adds pages
+to the product. The host verifies a bundle's signature at install and its
+hash at every load, gives each job only the ports its manifest declares, and
+decides what is written from the claims the job returns.
+
+| Plugin            | Role                                             |
+| ----------------- | ------------------------------------------------ |
+| `apollo`          | company and person enrichment                    |
+| `exa`             | web search, space watches, research briefs       |
+| `gmail`           | mail sync and sending                            |
+| `google-calendar` | meetings                                         |
+| `google-drive`    | files attached from Drive, and a bound data room |
+| `box`             | files attached from Box                          |
+| `granola`         | meeting write-ups                                |
+| `airtable`        | import                                           |
+
+Plugins install from the running app into `./data/plugins` and run only on
+the worker. A plugin that fails to load is marked degraded with the reason,
+and the rest of the system carries on. The contract is in
+[`docs/spec-plugin-sdk.md`](docs/spec-plugin-sdk.md).
 
 ## Self-hosting
 
@@ -279,7 +404,7 @@ docker compose --profile ollama up -d
 docker compose exec ollama ollama pull nomic-embed-text
 ```
 
-Then save Ollama at `http://ollama:11434` under Settings → AI → Providers.
+Then save Ollama at `http://ollama:11434` under Settings → Models.
 
 ### One-click templates
 
@@ -290,52 +415,63 @@ platforms, under
 and [Unraid](deploy/unraid/spaces.xml). Each pins the published tag,
 provisions Postgres with pgvector 0.8 or newer, wires `APP_URL` to the
 platform's domain where the platform can say what it is, and keeps `/data`
-on a persistent volume. As of 2026-09-29 **none of the four has been
-deployed by a human yet**; the table in `deploy/README.md` says which have,
-and when.
+on a persistent volume. **None of the four has been deployed by a human
+yet.** The table in `deploy/README.md` says which have, and when.
 
-## What's next
+## Scope
 
-Shipped: everything above, on the entity graph, the attribute engine, the
-context assembler and the Effect-first backend. In progress, in order:
+Spaces does not do fund administration, capital calls, LP reporting, an LP
+portal or investor onboarding. Those are a different product for a different
+buyer. There is no hosted version today, no phone layout and no Outlook sync.
 
-- **Plugin SDK** — `@spaces/sdk`. Integrations install from the running app
-  into `./data/plugins`, run only on the worker, and feed the graph through
-  typed claim lanes. They never extend the product.
-- **Enrichment** — Apollo first, with a daily credit cap and a 90-day cache.
-- **Mail and calendar** — Gmail and Google Calendar as forward-only syncers,
-  with the privacy default decided before the second partner connects.
-- **Storage sources** — Drive and Box on one read port. A bound data room.
-- **Researcher lane** — Exa, budgeted and attributed, proposing never writing.
+## Roadmap
 
-What is shipped and what comes next is in
-[`docs/roadmap.md`](docs/roadmap.md). Not on the list: LP
-reporting, fund administration, a hosted SaaS. Different product, different
-buyer.
+What has shipped and what is open is in [`docs/roadmap.md`](docs/roadmap.md).
+Next, in order:
 
-## How it's built
+1. Settings, redesigned.
+2. Ask, redesigned.
+3. Portfolio, then Mandate and the other capital pages.
+4. Onboarding.
+
+Further out, these are being designed. None is built and none is promised.
+
+- **Workflows.** A space carries its own process. Filing a company under a
+  space runs that space's steps, such as enrich, research and a check against
+  its criteria, and every result lands in Review.
+- **Sequences.** A timed run of follow-ups one person starts on one record,
+  sent from their own mailbox, that stops when the other side replies.
+- **Decisions.** Yes or no, pick-one and score questions about a record, such
+  as thesis fit, answered with a confidence. They work on the key you already
+  have, and a dedicated decision model is an optional second key.
+- **Memory.** Standing guidance attached to the fund, a space or a person,
+  and facts that carry the date they were true.
+- **Assistants.** Sign-in for web assistants, and direct writes for low-stakes
+  things such as tasks and notes.
+
+## Stack
 
 ```
 Browser (React) ── typed server functions ──┐
                                             ├── Postgres 17 · data, jobs, search, vectors
-Worker (pg-boss · extraction · AI jobs) ────┘
-                                            └── ./data · blobs (local | S3) · secret.key
+Worker (pg-boss · extraction · AI · plugins)┘
+                                            └── ./data · blobs (local | S3) · plugins · secret.key
 ```
 
-TanStack Start and React 19 on the front; Effect on the back; Postgres 17 as
-the one stateful service (Drizzle, pg-boss, tsvector and pg_trgm, ltree,
-pgvector); Better Auth; BlockNote; TanStack Table. The monorepo is pnpm and
-Turborepo: `apps/web`, `apps/worker`, `apps/e2e`, `apps/site`, `packages/db`,
-`packages/core`, `packages/config`, with `packages/sdk` and `plugins/*`
-arriving with the SDK.
+TanStack Start and React 19 on the front, Effect on the back, and Postgres 17
+as the one stateful service, with Drizzle, pg-boss, tsvector, pg_trgm, ltree
+and pgvector. Better Auth for sessions, BlockNote for notes, TanStack Table
+for lists. The monorepo is pnpm and Turborepo: `apps/web`, `apps/worker`,
+`apps/e2e`, `apps/site`, `packages/core`, `packages/db`, `packages/sdk`,
+`packages/config` and `plugins/*`.
 
-- [`docs/architecture.md`](docs/architecture.md) — every model, the packages,
-  how a request flows and where things live, in one read
-- [`docs/decisions.md`](docs/decisions.md) — the decision ledger
-- [`CONTRIBUTING.md`](CONTRIBUTING.md) — dev setup, the gates, how to pick
-  up an issue
+- [`docs/architecture.md`](docs/architecture.md) covers every model, the
+  packages, how a request flows and where things live
+- [`docs/decisions.md`](docs/decisions.md) is the decision ledger
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) has dev setup, the gates and how to
+  pick up an issue
 
-## Developing
+## Development
 
 ```bash
 pnpm install
@@ -353,5 +489,5 @@ green before a commit. `pnpm e2e` drives the built app in Chromium and
 
 ## License
 
-[AGPL-3.0](LICENSE). Run it, change it, ship it; if you serve a modified
+[AGPL-3.0](LICENSE). Run it, change it, ship it. If you serve a modified
 version to others, share the changes.
