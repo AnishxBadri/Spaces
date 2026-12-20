@@ -50,6 +50,8 @@ import {
   nonEmpty,
   uuid,
 } from '../job-data'
+import { causeText } from '../cause-text'
+import { MAX_EXPIRE_SECONDS, createQueue } from '../create-queue'
 import { JobSkipped, runJob } from '../run-job'
 import type {
   JobBreaker,
@@ -63,7 +65,6 @@ import type {
 import { costOf, creditDefaults, guardAction } from './credit'
 import type { CreditPolicy } from './credit'
 import type { JobInput, JobOutput } from './host'
-import { messageOf } from './loader'
 
 /**
  * Queue registration: every declared job becomes a pg-boss queue worked
@@ -103,6 +104,8 @@ export type PluginQueuesOptions = {
 /** One declared job and the queue it is registered on. */
 export type PluginQueue = {
   readonly queue: PluginQueueName
+  /** The manifest's id: the plugin this queue belongs to. */
+  readonly plugin: string
   readonly job: string
   readonly declared: JobDeclaration
   /** An action job's `cost` hook; null when it has none or is not one. */
@@ -183,6 +186,7 @@ export const pluginQueues = (
   const keyed = keyedProviderOf(manifest)
   return Object.entries(manifest.jobs).map(([job, declared]) => ({
     queue: pluginQueueName(manifest.id, job, declared.interactive === true),
+    plugin: manifest.id,
     job,
     declared,
     cost:
@@ -221,6 +225,10 @@ const retryOf = (declared: JobDeclaration): JobRetryPolicy => ({
   backoff: true,
 })
 
+/** The expiry a manifest `timeout` asks for, before pg-boss's cap. */
+const askedExpireSeconds = (timeout: string): number =>
+  Math.ceil(durationMs(timeout) / 1000) + EXPIRE_MARGIN_SECONDS
+
 const queueOptions = (declared: JobDeclaration) => {
   const retry = retryOf(declared)
   return {
@@ -230,9 +238,22 @@ const queueOptions = (declared: JobDeclaration) => {
     expireInSeconds:
       declared.timeout === undefined
         ? DEFAULT_EXPIRE_SECONDS
-        : Math.ceil(durationMs(declared.timeout) / 1000) +
-          EXPIRE_MARGIN_SECONDS,
+        : Math.min(askedExpireSeconds(declared.timeout), MAX_EXPIRE_SECONDS),
   }
+}
+
+/**
+ * The line reporting a job whose `timeout` asks for an expiry pg-boss
+ * refuses, so its queue takes the longest pg-boss accepts; null when it fits.
+ */
+const expiryCapNote = (plan: PluginQueue): string | null => {
+  const timeout = plan.declared.timeout
+  if (
+    timeout === undefined ||
+    askedExpireSeconds(timeout) <= MAX_EXPIRE_SECONDS
+  )
+    return null
+  return `[plugins] ${plan.plugin}: job ${plan.job} declares a timeout of ${timeout}, but pg-boss expires a running job in under a day; its queue expires one after ${MAX_EXPIRE_SECONDS} seconds instead`
 }
 
 // ---------------------------------------------------------------------------
@@ -267,7 +288,7 @@ export const readScheduleInput = (
         .where(eq(integration.id, integrationId)),
     catch: (error) =>
       new JobRetryable({
-        reason: `could not read the ${job} cursor: ${messageOf(error)}`,
+        reason: `could not read the ${job} cursor: ${causeText(error)}`,
       }),
   }).pipe(
     Effect.map((rows) => {
@@ -326,7 +347,7 @@ const memberConnections = (provider: string, job: string) =>
         .orderBy(asc(accountConnection.createdAt)),
     catch: (error) =>
       new JobRetryable({
-        reason: `could not list the ${job} connections: ${messageOf(error)}`,
+        reason: `could not list the ${job} connections: ${causeText(error)}`,
       }),
   })
 
@@ -341,7 +362,7 @@ const readCursors = (integrationId: string, job: string) =>
       ).at(0)?.cursors ?? {},
     catch: (error) =>
       new JobRetryable({
-        reason: `could not read the ${job} cursors: ${messageOf(error)}`,
+        reason: `could not read the ${job} cursors: ${causeText(error)}`,
       }),
   })
 
@@ -498,7 +519,7 @@ const stagedRows = (batchId: string) =>
         .then((rows) => rows.at(0)?.rowCount ?? 0),
     catch: (error) =>
       new JobRetryable({
-        reason: `could not read import batch ${batchId}: ${messageOf(error)}`,
+        reason: `could not read import batch ${batchId}: ${causeText(error)}`,
       }),
   })
 
@@ -520,7 +541,7 @@ export const runFileJob = (
       try: () => storage().getBytes(data.blobSha),
       catch: (error) =>
         new JobRetryable({
-          reason: `${prefix}could not read the stored file: ${messageOf(error)}`,
+          reason: `${prefix}could not read the stored file: ${causeText(error)}`,
         }),
     })
     const input: FileInput = {
@@ -558,7 +579,7 @@ export const tickData = emptyObject
 export const watchState = Schema.Struct({ state: Schema.NullOr(jsonObject) })
 
 const watchFailed = (what: string) => (cause: unknown) =>
-  new JobRetryable({ reason: `could not ${what}: ${messageOf(cause)}` })
+  new JobRetryable({ reason: `could not ${what}: ${causeText(cause)}` })
 
 const markWatch = (
   watchId: string,
@@ -668,7 +689,7 @@ export const tickWatches = (
       Effect.mapError(
         (e) =>
           new JobRetryable({
-            reason: `could not read due watches: ${messageOf(e.cause)}`,
+            reason: `could not read due watches: ${causeText(e.cause)}`,
           }),
       ),
     )
@@ -925,18 +946,14 @@ export const registerQueues = Effect.fn('registerQueues')(function* (
     const cron = cronOf(plan)
     const tick = tickOf(plan)
     const queue = queueOptions(plan.declared)
+    const capped = expiryCapNote(plan)
+    if (capped !== null) yield* Effect.sync(() => console.warn(capped))
     yield* Effect.promise(() =>
-      boss
-        .createQueue(plan.queue, {
-          policy:
-            cron !== null
-              ? 'singleton'
-              : tick !== null
-                ? 'stately'
-                : 'standard',
-          ...queue,
-        })
-        .catch(() => undefined),
+      createQueue(boss, plan.queue, {
+        policy:
+          cron !== null ? 'singleton' : tick !== null ? 'stately' : 'standard',
+        ...queue,
+      }),
     )
     yield* Effect.tryPromise(() => boss.updateQueue(plan.queue, queue))
     yield* Effect.tryPromise(() =>
@@ -949,9 +966,7 @@ export const registerQueues = Effect.fn('registerQueues')(function* (
     }
     if (tick !== null) {
       yield* Effect.promise(() =>
-        boss
-          .createQueue(tick, { policy: 'singleton', retryLimit: 0 })
-          .catch(() => undefined),
+        createQueue(boss, tick, { policy: 'singleton', retryLimit: 0 }),
       )
       yield* Effect.tryPromise(() =>
         workTick(options, integrationId, plan, tick),

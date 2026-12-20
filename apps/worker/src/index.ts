@@ -17,6 +17,7 @@ import {
 import { listenPluginChanged } from './plugins/listen'
 import { makePluginReloader } from './plugins/reload'
 import { pgBossHost, runJob } from './run-job'
+import { createQueue } from './create-queue'
 import { scheduleCoreJobs } from './schedules'
 import { ExtractionStore, extractDocument } from './jobs/extract-document'
 import { clipDocument } from './jobs/clip-document'
@@ -152,16 +153,12 @@ async function main() {
   // document id, pg-boss refuses a second job for a deck while one is queued
   // or active. Created before the loop below, whose plain create would
   // otherwise make it `standard` first; a queue's policy is fixed at create.
-  await boss
-    .createQueue(QUEUES.readDeck, { policy: 'exclusive' })
-    .catch(() => {})
+  await createQueue(boss, QUEUES.readDeck, { policy: 'exclusive' })
   // Notes and embeddable attributes → chunks: `document.embed`'s
   // replace-stamp-embed for sources that are not documents. Born `stately`
   // (one queued, one active per `singletonKey`) before the plain create loop,
   // so a burst of note autosaves is one queued job reading the latest body.
-  await boss
-    .createQueue(QUEUES.embedSource, { policy: 'stately' })
-    .catch(() => {})
+  await createQueue(boss, QUEUES.embedSource, { policy: 'stately' })
   if (embedSource.retry)
     await boss.updateQueue(QUEUES.embedSource, {
       retryLimit: embedSource.retry.limit,
@@ -177,9 +174,7 @@ async function main() {
   // `singletonKey = entityId`, so a burst of unfilings is one queued job and
   // a change made while one runs still gets a run after it. Created before
   // the plain create loop below; a queue's policy is fixed at create.
-  await boss
-    .createQueue(QUEUES.restampSensitivity, { policy: 'stately' })
-    .catch(() => {})
+  await createQueue(boss, QUEUES.restampSensitivity, { policy: 'stately' })
   if (restampSensitivity.retry)
     await boss.updateQueue(QUEUES.restampSensitivity, {
       retryLimit: restampSensitivity.retry.limit,
@@ -196,12 +191,10 @@ async function main() {
   // after. A data room's walk is many downloads, so an hour before pg-boss
   // expires it. Created before the plain create loop below; a queue's policy
   // is fixed at create.
-  await boss
-    .createQueue(QUEUES.syncStorageBinding, {
-      policy: 'stately',
-      expireInSeconds: 60 * 60,
-    })
-    .catch(() => {})
+  await createQueue(boss, QUEUES.syncStorageBinding, {
+    policy: 'stately',
+    expireInSeconds: 60 * 60,
+  })
   if (syncStorageBinding.retry)
     await boss.updateQueue(QUEUES.syncStorageBinding, {
       retryLimit: syncStorageBinding.retry.limit,
@@ -224,9 +217,7 @@ async function main() {
   // re-files is one queued export. Backoff capped at an hour, about a day of
   // retries while no connection can write. Created before the plain create
   // loop below; a queue's policy is fixed at create.
-  await boss
-    .createQueue(QUEUES.exportDocument, { policy: 'stately' })
-    .catch(() => {})
+  await createQueue(boss, QUEUES.exportDocument, { policy: 'stately' })
   await boss.updateQueue(QUEUES.exportDocument, {
     retryLimit: exportDocumentRetry.limit,
     retryDelay: exportDocumentRetry.delaySeconds,
@@ -250,7 +241,7 @@ async function main() {
   // so a burst of opens or a flip sent twice is one queued fetch. Created
   // before the plain create loop below; a queue's policy is fixed at create.
   for (const def of [fetchRemoteBytes, retainBackfill]) {
-    await boss.createQueue(def.name, { policy: 'stately' }).catch(() => {})
+    await createQueue(boss, def.name, { policy: 'stately' })
     if (def.retry)
       await boss.updateQueue(def.name, {
         retryLimit: def.retry.limit,
@@ -274,13 +265,11 @@ async function main() {
   // never share one connection's cursor, and never retried — the next tick
   // is the retry. A page of new files is many downloads, so an hour before
   // pg-boss expires it. Created before the plain create loop below.
-  await boss
-    .createQueue(QUEUES.pollStorageChanges, {
-      policy: 'singleton',
-      expireInSeconds: 60 * 60,
-      retryLimit: pollStorageChangesRetry.limit,
-    })
-    .catch(() => {})
+  await createQueue(boss, QUEUES.pollStorageChanges, {
+    policy: 'singleton',
+    expireInSeconds: 60 * 60,
+    retryLimit: pollStorageChangesRetry.limit,
+  })
   await boss.updateQueue(QUEUES.pollStorageChanges, {
     retryLimit: pollStorageChangesRetry.limit,
     retryDelay: pollStorageChangesRetry.delaySeconds,
@@ -305,17 +294,11 @@ async function main() {
   // (plain: each job carries its own item ids), so a slow image host never
   // holds a fetch. A logo is `stately` per feed, sent on add and by the
   // weekly `feed.logos` fan-out. Created before the plain create loop below.
-  await boss
-    .createQueue(QUEUES.feedPoll, { policy: 'singleton' })
-    .catch(() => {})
-  await boss
-    .createQueue(QUEUES.feedFetch, { policy: 'stately' })
-    .catch(() => {})
-  await boss.createQueue(QUEUES.feedLogo, { policy: 'stately' }).catch(() => {})
-  await boss
-    .createQueue(QUEUES.feedLogos, { policy: 'singleton' })
-    .catch(() => {})
-  await boss.createQueue(QUEUES.feedImages).catch(() => {})
+  await createQueue(boss, QUEUES.feedPoll, { policy: 'singleton' })
+  await createQueue(boss, QUEUES.feedFetch, { policy: 'stately' })
+  await createQueue(boss, QUEUES.feedLogo, { policy: 'stately' })
+  await createQueue(boss, QUEUES.feedLogos, { policy: 'singleton' })
+  await createQueue(boss, QUEUES.feedImages)
   for (const def of [feedPoll, feedFetch, feedImages, feedLogo, feedLogos]) {
     const retry = def.retry
     if (retry)
@@ -355,9 +338,7 @@ async function main() {
   // process on the wired plugin host; the built-in Website reads through the
   // URL guard and the Extract lane. Created before the plain create loop
   // below; a queue's policy is fixed at create.
-  await boss
-    .createQueue(QUEUES.enrichmentRun, { policy: 'stately' })
-    .catch(() => {})
+  await createQueue(boss, QUEUES.enrichmentRun, { policy: 'stately' })
   if (enrichmentRun.retry)
     await boss.updateQueue(QUEUES.enrichmentRun, {
       retryLimit: enrichmentRun.retry.limit,
@@ -391,12 +372,10 @@ async function main() {
     retryDelay: embedBackfillRetry.delaySeconds,
     retryBackoff: embedBackfillRetry.backoff,
   }
-  await boss
-    .createQueue(QUEUES.embedBackfill, {
-      policy: 'exclusive',
-      ...embedBackfillQueue,
-    })
-    .catch(() => {})
+  await createQueue(boss, QUEUES.embedBackfill, {
+    policy: 'exclusive',
+    ...embedBackfillQueue,
+  })
   await boss.updateQueue(QUEUES.embedBackfill, embedBackfillQueue)
   await boss.work(
     QUEUES.embedBackfill,
@@ -409,9 +388,7 @@ async function main() {
   // below for the deck reader's reason; a queue's policy is fixed at create.
   // A model call per document, so a batch of one; never retried
   // (`classifyDocument.retry`). No Layer — its I/O is `db` and `complete()`.
-  await boss
-    .createQueue(QUEUES.classifyDocument, { policy: 'exclusive' })
-    .catch(() => {})
+  await createQueue(boss, QUEUES.classifyDocument, { policy: 'exclusive' })
   if (classifyDocument.retry)
     await boss.updateQueue(QUEUES.classifyDocument, {
       retryLimit: classifyDocument.retry.limit,
@@ -427,9 +404,7 @@ async function main() {
   // `onDocumentExtracted`, `exclusive` on `<documentId>:<revision>`, a model
   // call per job and never retried. No Layer — its I/O is `db` and
   // `complete()`.
-  await boss
-    .createQueue(QUEUES.proposeLedgerEvent, { policy: 'exclusive' })
-    .catch(() => {})
+  await createQueue(boss, QUEUES.proposeLedgerEvent, { policy: 'exclusive' })
   if (proposeLedgerEvent.retry)
     await boss.updateQueue(QUEUES.proposeLedgerEvent, {
       retryLimit: proposeLedgerEvent.retry.limit,
@@ -446,9 +421,7 @@ async function main() {
   // and no retries: every failure is permanent and every retry a frontier
   // call. Created before the plain create loop below; `updateQueue` carries
   // the retry policy to a queue an earlier boot made.
-  await boss
-    .createQueue(QUEUES.summarize, { policy: 'exclusive' })
-    .catch(() => {})
+  await createQueue(boss, QUEUES.summarize, { policy: 'exclusive' })
   if (summarize.retry)
     await boss.updateQueue(QUEUES.summarize, {
       retryLimit: summarize.retry.limit,
@@ -464,9 +437,7 @@ async function main() {
   // `singletonKey = interactionId`, so one email is one queued job; created
   // before the plain create loop below, which would make it `standard`. A
   // model call or two per email, so a batch of one. No Layer.
-  await boss
-    .createQueue(QUEUES.summarizeEmail, { policy: 'stately' })
-    .catch(() => {})
+  await createQueue(boss, QUEUES.summarizeEmail, { policy: 'stately' })
   if (summarizeEmail.retry)
     await boss.updateQueue(QUEUES.summarizeEmail, {
       retryLimit: summarizeEmail.retry.limit,
@@ -481,9 +452,7 @@ async function main() {
   // A recorded note's action items: `stately` with
   // `singletonKey = noteId`, so one note is one queued job; created before
   // the plain create loop below. One model call per note. No Layer.
-  await boss
-    .createQueue(QUEUES.recordedNoteTasks, { policy: 'stately' })
-    .catch(() => {})
+  await createQueue(boss, QUEUES.recordedNoteTasks, { policy: 'stately' })
   if (recordedNoteTasks.retry)
     await boss.updateQueue(QUEUES.recordedNoteTasks, {
       retryLimit: recordedNoteTasks.retry.limit,
@@ -498,13 +467,11 @@ async function main() {
   // Its nightly backfill: `singleton`, so two runs never walk one page; a
   // run can take a while, so the expiry is a heartbeat, as the embed
   // backfill's is. Never retried — the next night is the retry.
-  await boss
-    .createQueue(QUEUES.summarizeEmailBackfill, {
-      policy: 'singleton',
-      expireInSeconds: 6 * 60 * 60,
-      heartbeatSeconds: 60,
-    })
-    .catch(() => {})
+  await createQueue(boss, QUEUES.summarizeEmailBackfill, {
+    policy: 'singleton',
+    expireInSeconds: 6 * 60 * 60,
+    heartbeatSeconds: 60,
+  })
   await boss.work(
     QUEUES.summarizeEmailBackfill,
     { batchSize: 1, includeMetadata: true },
@@ -515,9 +482,7 @@ async function main() {
   // one is queued or active adds nothing. Created before the plain create
   // loop below for the deck reader's reason. One model call per record, a
   // batch of one, never retried (`suggestSpaces.retry`). No Layer.
-  await boss
-    .createQueue(QUEUES.suggestSpaces, { policy: 'exclusive' })
-    .catch(() => {})
+  await createQueue(boss, QUEUES.suggestSpaces, { policy: 'exclusive' })
   if (suggestSpaces.retry)
     await boss.updateQueue(QUEUES.suggestSpaces, {
       retryLimit: suggestSpaces.retry.limit,
@@ -534,9 +499,7 @@ async function main() {
   // is queued or active; no retries, since every failure is permanent and
   // every retry a model call. Created before the plain create loop below.
   // No Layer — its I/O is `db` and `complete()`.
-  await boss
-    .createQueue(QUEUES.extractKeyTerms, { policy: 'exclusive' })
-    .catch(() => {})
+  await createQueue(boss, QUEUES.extractKeyTerms, { policy: 'exclusive' })
   if (extractKeyTerms.retry)
     await boss.updateQueue(QUEUES.extractKeyTerms, {
       retryLimit: extractKeyTerms.retry.limit,
@@ -555,9 +518,7 @@ async function main() {
   // Created before the plain create loop below for the deck reader's reason.
   // A batch of one; its Layer is extraction's, because its write *is*
   // extraction's (`ExtractionStore.markExtracted` / `onExtracted`).
-  await boss
-    .createQueue(QUEUES.visionDocument, { policy: 'exclusive' })
-    .catch(() => {})
+  await createQueue(boss, QUEUES.visionDocument, { policy: 'exclusive' })
   if (visionDocument.retry)
     await boss.updateQueue(QUEUES.visionDocument, {
       retryLimit: visionDocument.retry.limit,
@@ -575,9 +536,7 @@ async function main() {
   // adds nothing. Created before the plain create loop below for the deck
   // reader's reason. A model call per cell, a batch of one, never retried
   // (`attributeRun.retry`). No Layer.
-  await boss
-    .createQueue(QUEUES.attributeRun, { policy: 'exclusive' })
-    .catch(() => {})
+  await createQueue(boss, QUEUES.attributeRun, { policy: 'exclusive' })
   if (attributeRun.retry)
     await boss.updateQueue(QUEUES.attributeRun, {
       retryLimit: attributeRun.retry.limit,
@@ -597,12 +556,10 @@ async function main() {
   // re-spend on every row the first attempt had not proposed. Hours, not
   // pg-boss's default 15 minutes, before an active run expires: it is one
   // lane call per row of a view. No Layer.
-  await boss
-    .createQueue(QUEUES.attributeColumnRun, {
-      policy: 'exclusive',
-      expireInSeconds: COLUMN_RUN_EXPIRE_SECONDS,
-    })
-    .catch(() => {})
+  await createQueue(boss, QUEUES.attributeColumnRun, {
+    policy: 'exclusive',
+    expireInSeconds: COLUMN_RUN_EXPIRE_SECONDS,
+  })
   if (attributeColumnRun.retry)
     await boss.updateQueue(QUEUES.attributeColumnRun, {
       retryLimit: attributeColumnRun.retry.limit,
@@ -622,12 +579,10 @@ async function main() {
   // schedule follows `mailbox.cadence_minutes`: synced here at boot and again
   // at the top of every poll, so with no mailbox row the queue exists and
   // nothing is scheduled into it.
-  await boss
-    .createQueue(QUEUES.pollMailbox, {
-      policy: 'singleton',
-      retryLimit: pollMailboxRetry.limit,
-    })
-    .catch(() => {})
+  await createQueue(boss, QUEUES.pollMailbox, {
+    policy: 'singleton',
+    retryLimit: pollMailboxRetry.limit,
+  })
   await boss.updateQueue(QUEUES.pollMailbox, {
     retryLimit: pollMailboxRetry.limit,
     retryDelay: pollMailboxRetry.delaySeconds,
@@ -644,13 +599,11 @@ async function main() {
   )
   // The import commit: keyed by the batch, so a double click is
   // refused by pg-boss; never retried — a failed row is re-run on its own.
-  await boss
-    .createQueue(QUEUES.importCommit, {
-      policy: 'exclusive',
-      retryLimit: 0,
-      expireInSeconds: IMPORT_COMMIT_EXPIRE_SECONDS,
-    })
-    .catch(() => {})
+  await createQueue(boss, QUEUES.importCommit, {
+    policy: 'exclusive',
+    retryLimit: 0,
+    expireInSeconds: IMPORT_COMMIT_EXPIRE_SECONDS,
+  })
   await boss.work(
     QUEUES.importCommit,
     { batchSize: 1, includeMetadata: true },
@@ -660,20 +613,20 @@ async function main() {
   // second press while one is queued or running is refused; never retried —
   // the admin presses again. Created before the plain create loop below; a
   // queue's policy is fixed at create.
-  await boss
-    .createQueue(QUEUES.exportWorkspace, {
-      policy: 'exclusive',
-      retryLimit: 0,
-      expireInSeconds: EXPORT_WORKSPACE_EXPIRE_SECONDS,
-    })
-    .catch(() => {})
+  await createQueue(boss, QUEUES.exportWorkspace, {
+    policy: 'exclusive',
+    retryLimit: 0,
+    expireInSeconds: EXPORT_WORKSPACE_EXPIRE_SECONDS,
+  })
   await boss.work(
     QUEUES.exportWorkspace,
     { batchSize: 1, includeMetadata: true },
     runJob(exportWorkspace, { host, layer: Layer.empty }),
   )
+  // Every other queue, `standard`; one made above or on an earlier boot is
+  // left as it is.
   for (const queue of Object.values(QUEUES)) {
-    await boss.createQueue(queue).catch(() => {}) // idempotent across boots
+    await createQueue(boss, queue)
   }
 
   // JobDef.retry is the queue's policy, not the wrapper's: JobRetryable just
