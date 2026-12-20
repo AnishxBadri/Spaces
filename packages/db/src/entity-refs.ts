@@ -113,6 +113,8 @@ export type DeleteStrategy =
  *   (the attribute's ref).
  * - `doc_chunk` means a `doc:<id>#<idx>` ref only; the ranker's per-document
  *   cap (`docOfRef`) reads it so.
+ * - `criteria` and `guidance` are standing lines (`line:<id>`) read from the
+ *   spaces on a record's paths; like `mandate` and `glossary`, they stand.
  */
 export type ContextKind =
   | 'attribute'
@@ -124,6 +126,8 @@ export type ContextKind =
   | 'task'
   | 'mandate'
   | 'glossary'
+  | 'criteria'
+  | 'guidance'
 
 /** Hop distance from the seed record; `standing` = curated source, unranked. */
 export type ContextHop = 0 | 1 | 2 | 'standing'
@@ -472,8 +476,8 @@ export const ENTITY_REFS: ReadonlyArray<EntityRef> = [
     // criteria history and its guidance — and leave one live criteria line.
     merge: { kind: 'none', why: 'space kind is not mergeable' },
     del: { kind: 'cascade' }, // what a space said means nothing once it is gone
-    // Standing text the space brief reads, in the mandate's band.
-    context: { role: 'item', kind: 'mandate', hop: 'standing' },
+    // A record reads the criteria and guidance of the spaces on its paths.
+    context: { role: 'item', kind: 'criteria', hop: 'standing' },
   },
   {
     key: 'standing_line.term',

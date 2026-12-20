@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_WEIGHTS, PEER_MAX, SIMILAR_SHARE, rank } from './rank'
+import {
+  DEFAULT_WEIGHTS,
+  LINES_MAX,
+  PEER_MAX,
+  SIMILAR_SHARE,
+  STANDING_SHARE,
+  rank,
+} from './rank'
 import type { Candidate } from './rank'
 import { ref } from './ref'
 
@@ -129,6 +136,9 @@ const fixture: ReadonlyArray<Candidate> = [
 
 const order = (r: ReturnType<typeof rank>) => r.items.map((i) => i.ref)
 
+/** The fixture without its standing sources: the mandate always stands. */
+const graphOnly = fixture.filter((c) => c.hop !== 'standing')
+
 describe('rank', () => {
   it('what the analyzer would see for Frostbyte (snapshot)', () => {
     const r = rank(fixture, { asOf: ASOF, budgetChars: 4000 })
@@ -202,7 +212,7 @@ describe('rank', () => {
   })
 
   it('attributes are the floor: taken before a higher-scored memo when tight', () => {
-    const tight = rank(fixture, {
+    const tight = rank(graphOnly, {
       asOf: ASOF,
       budgetChars: 90,
       standingShare: 0,
@@ -236,12 +246,9 @@ describe('rank', () => {
     expect(order(r)).toEqual(['doc:doc-a#0', 'doc:doc-b#0', 'doc:doc-a#1'])
   })
 
-  it('standing sources get a reserved slice; overflow is reported, unused returns to the pool', () => {
-    const r = rank(fixture, {
-      asOf: ASOF,
-      budgetChars: 300,
-      standingShare: 0.2,
-    })
+  it('standing sources get a reserved share; overflow is reported, unused returns to the pool', () => {
+    expect(STANDING_SHARE).toBe(0.3)
+    const r = rank(fixture, { asOf: ASOF, budgetChars: 200 })
     // 60 chars reserved: mandate (55) fits, glossary does not
     expect(r.items[0].kind).toBe('mandate')
     expect(r.dropped).toContainEqual({
@@ -475,7 +482,7 @@ describe('rank', () => {
         order(roomy).indexOf('attr:co-same-new:peer'),
       )
       // Room for the floor and what outranks the peers, not for the peers.
-      const tight = rank([...fixture, ...peers], {
+      const tight = rank([...graphOnly, ...peers], {
         asOf: ASOF,
         budgetChars: 220,
         standingShare: 0,
@@ -494,6 +501,97 @@ describe('rank', () => {
         peerMax: 3,
       })
       expect(peerRefs(capped)).toEqual(peerRefs(roomy).slice(0, 3))
+    })
+  })
+
+  describe('the standing share', () => {
+    const line = (
+      kind: 'criteria' | 'guidance',
+      id: string,
+      text: string,
+    ): Candidate => ({
+      ref: ref.line(id),
+      kind,
+      text,
+      entityIds: [],
+      at: null,
+      hop: 'standing',
+    })
+    const mandate = (text: string): Candidate => ({
+      ref: ref.mandate('m'),
+      kind: 'mandate',
+      text,
+      entityIds: [],
+      at: null,
+      hop: 'standing',
+    })
+    const term: Candidate = {
+      ref: ref.term('t'),
+      kind: 'glossary',
+      text: 'ARR: annual recurring revenue',
+      entityIds: ['t'],
+      at: null,
+      hop: 'standing',
+    }
+
+    it('fills mandate, criteria, guidance, terms; lines keep the order handed', () => {
+      const r = rank(
+        [
+          term,
+          line('guidance', 'g-z', 'Guidance · the fund: plain words'),
+          line('criteria', 'c-z', 'Criteria · A › B › C: grid storage'),
+          line('criteria', 'c-a', 'Criteria · A: energy'),
+          mandate('Mandate: Stages: Seed.'),
+        ],
+        { asOf: ASOF, budgetChars: 8000 },
+      )
+      expect(order(r)).toEqual([
+        ref.mandate('m'),
+        ref.line('c-z'),
+        ref.line('c-a'),
+        ref.line('g-z'),
+        ref.term('t'),
+      ])
+    })
+
+    it('drops the farthest line when the share is too small for all', () => {
+      // Nearest first, as the assembler hands them: C, then B, then A.
+      const lines = ['C', 'B', 'A'].map((s) =>
+        line('criteria', s, `Criteria · ${s}: ${'x'.repeat(86)}`),
+      )
+      // 100-char lines; a 700 budget reserves 210: two fit.
+      const r = rank(lines, { asOf: ASOF, budgetChars: 700 })
+      expect(order(r)).toEqual([ref.line('C'), ref.line('B')])
+      expect(r.dropped).toEqual([
+        { ref: ref.line('A'), reason: 'standing_budget' },
+      ])
+    })
+
+    it('enters twelve lines at most, criteria and guidance together', () => {
+      const lines = Array.from({ length: LINES_MAX + 1 }, (_, i) =>
+        line(i < 7 ? 'criteria' : 'guidance', `l${i}`, `line ${i}`),
+      )
+      const r = rank(lines, { asOf: ASOF, budgetChars: 8000 })
+      expect(r.items).toHaveLength(LINES_MAX)
+      expect(r.dropped).toEqual([
+        { ref: ref.line(`l${LINES_MAX}`), reason: 'standing_budget' },
+      ])
+    })
+
+    it('cuts a long mandate to half the share, head whole, never dropping it', () => {
+      const head = 'Mandate: Stages: Seed. Geos: IN. Check ₹80L–₹2Cr.'
+      const text = `${head}\n${'b'.repeat(2000)}`
+      const r = rank([mandate(text)], { asOf: ASOF, budgetChars: 8000 })
+      const m = r.items.at(0)
+      expect(m?.kind).toBe('mandate')
+      // 8,000 × 0.3 = 2,400 reserved; the mandate takes at most 1,200.
+      expect(m?.text.length).toBe(1200)
+      expect(m?.text.startsWith(`${head}\n`)).toBe(true)
+      expect(m?.text.endsWith('…')).toBe(true)
+      // Too small for any body: the head stands alone, and still stands.
+      const tiny = rank([mandate(text)], { asOf: ASOF, budgetChars: 100 })
+      expect(tiny.items.map((i) => i.text)).toEqual([head])
+      expect(tiny.dropped).toEqual([])
     })
   })
 

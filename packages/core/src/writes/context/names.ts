@@ -8,12 +8,15 @@ import {
   entity,
   mandate,
   note,
+  space,
+  standingLine,
   term,
 } from '@spaces/db/schema'
 import { ContextQueryFailed } from '../../context/errors'
 import { cite } from '../../context/cite'
-import type { CiteLookup } from '../../context/cite'
+import type { CiteLookup, LineName } from '../../context/cite'
 import { parseRef } from '../../context/ref'
+import { pathLabel, spaceNamesAbove } from './spaces'
 
 /**
  * The one ref resolver: stored refs — `suggestion.refs`,
@@ -35,6 +38,9 @@ import { parseRef } from '../../context/ref'
  *   (with their survivors), then document filenames, note titles, term
  *   names, attribute display names and mandates — each only when a ref needs
  *   it. Twenty refs cost what two do.
+ * - **Standing lines.** `line:<id>` resolves whether the line is live or
+ *   ended: an ended line is history, not a deleted target. It lands on its
+ *   space or term, or nowhere for a line on the fund or a person.
  */
 
 export type ResolvedRef = {
@@ -63,12 +69,17 @@ const query = <T>(run: () => Promise<T>) =>
 
 const survivorEntity = alias(entity, 'survivor')
 
+/** A line id is a uuid; anything else would fail the column's cast. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 type Loaded = {
   lookup: CiteLookup
   /** Every ref'd entity id that exists → the survivor it lands on. */
   landsOn: Map<string, string>
   /** Every ref'd mandate id that exists → its note entity. */
   mandateNote: Map<string, string>
+  /** Every ref'd standing line that exists → its space or term, if any. */
+  lineOn: Map<string, string | null>
 }
 
 const loadRefNames = Effect.fn('loadRefNames')(function* (
@@ -76,6 +87,7 @@ const loadRefNames = Effect.fn('loadRefNames')(function* (
 ): Effect.fn.Return<Loaded, ContextQueryFailed> {
   const entityIds = new Set<string>()
   const mandateIds = new Set<string>()
+  const lineIds = new Set<string>()
   const attrEntityIds = new Set<string>()
   for (const r of refs) {
     const p = parseRef(r)
@@ -93,6 +105,9 @@ const loadRefNames = Effect.fn('loadRefNames')(function* (
         break
       case 'mandate':
         mandateIds.add(p.id)
+        break
+      case 'line':
+        lineIds.add(p.id)
         break
       case 'event':
       case 'interaction':
@@ -205,6 +220,41 @@ const loadRefNames = Effect.fn('loadRefNames')(function* (
       mandateNote.set(m.id, m.noteId)
     }
 
+  // standing lines, ended ones too, with the words for where each sits
+  const lines = new Map<string, LineName>()
+  const lineOn = new Map<string, string | null>()
+  const lineUuids = [...lineIds].filter((id) => UUID.test(id))
+  if (lineUuids.length > 0) {
+    const rows = yield* query(() =>
+      db
+        .select({
+          id: standingLine.id,
+          kind: standingLine.kind,
+          spaceId: standingLine.spaceId,
+          termId: standingLine.termId,
+          userId: standingLine.userId,
+          path: space.path,
+          term: term.name,
+        })
+        .from(standingLine)
+        .leftJoin(space, eq(space.entityId, standingLine.spaceId))
+        .leftJoin(term, eq(term.entityId, standingLine.termId))
+        .where(inArray(standingLine.id, lineUuids)),
+    )
+    const spaceNames = yield* spaceNamesAbove(
+      rows.flatMap((r) => (r.path === null ? [] : [r.path])),
+    )
+    for (const r of rows) {
+      lines.set(r.id, {
+        kind: r.kind,
+        space: r.path === null ? null : pathLabel(r.path, spaceNames),
+        term: r.term,
+        personal: r.userId !== null,
+      })
+      lineOn.set(r.id, r.spaceId ?? r.termId)
+    }
+  }
+
   // attribute display names, on the objects an attr ref's record belongs to
   const objectIds = new Set<string>()
   for (const id of attrEntityIds) {
@@ -229,9 +279,11 @@ const loadRefNames = Effect.fn('loadRefNames')(function* (
   return {
     landsOn,
     mandateNote,
+    lineOn,
     lookup: {
       name: (id) => names.get(id),
       mergedInto: (id) => mergedInto.get(id),
+      line: (id) => lines.get(id),
       attribute: (entityId, slug) => {
         const objectId = objectOf.get(entityId)
         return objectId === undefined
@@ -250,7 +302,7 @@ export const resolveRefsProgram = Effect.fn('resolveRefsProgram')(function* (
   refs: ReadonlyArray<string>,
 ): Effect.fn.Return<Array<ResolvedRef>, ContextQueryFailed> {
   if (refs.length === 0) return []
-  const { lookup, landsOn, mandateNote } = yield* loadRefNames(refs)
+  const { lookup, landsOn, mandateNote, lineOn } = yield* loadRefNames(refs)
   const landed = (r: string, entityId: string | undefined): ResolvedRef =>
     entityId === undefined
       ? { ref: r, entityId: null, label: MISSING_LABEL, missing: true }
@@ -273,6 +325,11 @@ export const resolveRefsProgram = Effect.fn('resolveRefsProgram')(function* (
         return landed(r, landsOn.get(p.entityId))
       case 'mandate':
         return landed(r, mandateNote.get(p.id))
+      case 'line': {
+        const on = lineOn.get(p.id)
+        if (on === undefined) return landed(r, undefined)
+        return on === null ? unlanded(r) : landed(r, on)
+      }
       case 'event':
       case 'interaction':
       case 'task':

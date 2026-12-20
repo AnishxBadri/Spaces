@@ -23,6 +23,33 @@ export type CiteLookup = {
   mergedInto: NameLookup
   /** An attribute's display name on a record's object. */
   attribute: (entityId: string, slug: string) => string | undefined
+  /** What a standing line is and where it sits, ended or live. */
+  line: (id: string) => LineName | undefined
+}
+
+/**
+ * A standing line's address in words: the space's full path
+ * (`Energy › Storage`), the term's name, or neither for a line on the fund
+ * or on a person.
+ */
+export type LineName = {
+  kind: 'criteria' | 'definition' | 'guidance'
+  space: string | null
+  term: string | null
+  /** A guidance line on a person, private to them. */
+  personal: boolean
+}
+
+/** `Criteria · Energy › Storage`, `Guidance · the fund`, `Definition · ARR`. */
+export function lineLabel(line: LineName): string {
+  switch (line.kind) {
+    case 'criteria':
+      return `Criteria · ${line.space ?? 'a space'}`
+    case 'definition':
+      return `Definition · ${line.term ?? 'a term'}`
+    case 'guidance':
+      return `Guidance · ${line.space ?? (line.personal ? 'personal' : 'the fund')}`
+  }
 }
 
 /** Longer than any real merge chain; guards a cycle in bad data. */
@@ -71,6 +98,10 @@ export function cite(refString: string, lookup: CiteLookup): string {
       return n === undefined || n.trim().toLowerCase() === 'mandate'
         ? 'the mandate'
         : `the mandate · ${n}`
+    }
+    case 'line': {
+      const line = lookup.line(p.id)
+      return line === undefined ? 'a standing line' : lineLabel(line)
     }
     case 'event':
       return 'record history'

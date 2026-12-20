@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
-import { inArray } from 'drizzle-orm'
+import { eq, inArray } from 'drizzle-orm'
 import { db } from '@spaces/db'
-import { entity } from '@spaces/db/schema'
+import { entity, space } from '@spaces/db/schema'
 import type { SpaceBriefNode } from '@spaces/sdk'
 import { ContextEntityNotFound } from '../../context/errors'
 import type { ContextLeak, ContextQueryFailed } from '../../context/errors'
@@ -9,12 +9,21 @@ import type { Candidate, RankResult } from '../../context/rank'
 import { ref } from '../../context/ref'
 import { defsOfObjects, keyValuesLine, stageIndex } from './position'
 import { spaceSubjectProgram } from './space-brief'
-import { mandateCandidate, query, rankChecked, revealed } from './spaces'
+import {
+  liveChainOf,
+  mandateCandidate,
+  nearestFirst,
+  query,
+  rankChecked,
+  revealed,
+  standingLinesOf,
+} from './spaces'
 import type { NoteGate } from './spaces'
 
 /**
- * A space as the assembler's subject: its path, subspace tree with
- * counts, companies grouped by stage, memos and terms, from the brief.
+ * A space as the assembler's subject: its path, criteria, subspace tree
+ * with counts, companies grouped by stage, memos, its ancestors' criteria
+ * and terms, from the brief.
  * - Read as the asker: memos by `canRead`; nothing sensitive is cut, the
  *   result is marked sensitive instead and its egress gate decides.
  * - Every piece is a candidate, ranked and capped like any other.
@@ -188,9 +197,23 @@ export const assembleSpaceProgram = Effect.fn('assembleSpaceProgram')(
       })
     }
 
-    // ---------- standing: the mandate, and the path's terms ----------
+    // ---------- standing: the mandate, the ancestors' criteria, terms ----------
     const mandate = yield* mandateCandidate(opts.user.id, noteRows)
     if (mandate !== null) candidates.push(mandate)
+    // Its own criteria is a hop-0 fact above; its ancestors' stand, nearest
+    // first, as they would for a company filed here.
+    const own = (yield* query(() =>
+      db.select({ path: space.path }).from(space).where(eq(space.entityId, id)),
+    )).at(0)
+    if (own !== undefined) {
+      const above = (yield* liveChainOf([own.path])).filter((s) => s.id !== id)
+      candidates.push(
+        ...(yield* standingLinesOf(nearestFirst(above, [own.path]), {
+          readerId: opts.user.id,
+          guidance: false,
+        })),
+      )
+    }
     for (const t of brief.terms)
       candidates.push({
         ref: t.ref,

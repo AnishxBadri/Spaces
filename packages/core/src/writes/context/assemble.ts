@@ -48,12 +48,14 @@ import {
   liveChainOf,
   mandateCandidate,
   memosTaggedIn,
+  nearestFirst,
   query,
   rankChecked,
   readableDocument,
   readableNote,
   revealed,
   sensitiveChecked,
+  standingLinesOf,
 } from './spaces'
 import type { NoteGate } from './spaces'
 
@@ -711,8 +713,9 @@ export const assembleProgram = Effect.fn('assembleProgram')(function* (
   candidates.push(
     ...(yield* positionAndPeersProgram({ id: seedId, objectId, values }, tags)),
   )
+  const chain =
+    tags.length > 0 ? yield* liveChainOf(tags.map((t) => t.path)) : []
   if (tags.length > 0) {
-    const chain = yield* liveChainOf(tags.map((t) => t.path))
     const direct = new Set(tags.map((t) => t.spaceId))
     const memos = yield* memosTaggedIn(
       chain.map((s) => s.id),
@@ -780,9 +783,20 @@ export const assembleProgram = Effect.fn('assembleProgram')(function* (
     })
   }
 
-  // ---------- standing: mandate + glossary ----------
+  // ---------- standing: mandate, the path's lines, glossary ----------
   const standingMandate = yield* mandateCandidate(userId, noteRows)
   if (standingMandate !== null) candidates.push(standingMandate)
+  // Criteria and guidance flow down the tree: every live space on every
+  // path the record is filed under speaks, nearest first.
+  candidates.push(
+    ...(yield* standingLinesOf(
+      nearestFirst(
+        chain,
+        tags.map((t) => t.path),
+      ),
+      { readerId: userId, guidance: true },
+    )),
+  )
   const haystack =
     `${opts.taskText ?? ''}\n${attrText.join('\n')}`.toLowerCase()
   for (const t of yield* query(() =>

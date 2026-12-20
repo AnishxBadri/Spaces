@@ -5,6 +5,7 @@ import type {
   ContextKind,
 } from './types'
 import { docOfRef, parseRef } from './ref'
+import { truncate } from './render'
 
 /**
  * The ranker, the pure half of the context assembler: candidates in, ranked
@@ -14,8 +15,11 @@ import { docOfRef, parseRef } from './ref'
  * - Score = hop × edge × kind prior × recency, × `superseded` when a newer
  *   version replaces the item. A lexical lane, when the task carried text,
  *   is fused by reciprocal rank fusion.
- * - Standing sources (mandate, glossary) take a reserved slice of the budget.
- *   Hop-0 attributes land first; one chunk per document before any second.
+ * - Standing sources take a reserved share of the budget, filled in a fixed
+ *   order: the mandate (cut to half the share, never dropped), the path's
+ *   criteria and guidance lines (in the order handed, {@link LINES_MAX} at
+ *   most), then glossary terms. Hop-0 attributes land first; one chunk per
+ *   document before any second.
  * - The similar lane holds other records' items, so it scores `similar` ×
  *   embedding similarity and takes its own capped slice right after the
  *   hop-0 floor: neither it nor the graph can crowd the other out.
@@ -50,7 +54,7 @@ export type Weights = {
    * above it; above 0 because nothing is deleted and it is still true history.
    */
   superseded: number
-  prior: Record<Exclude<ContextKind, 'mandate' | 'glossary'>, number>
+  prior: Record<Exclude<ContextKind, StandingKind>, number>
   /**
    * The judgment-memory lane's prior, in place of hop × edge × kind: another
    * record's close_reason is never as much about this record as this
@@ -97,6 +101,8 @@ export const DEFAULT_WEIGHTS: Weights = {
     memo: 365,
     mandate: null,
     glossary: null,
+    criteria: null,
+    guidance: null,
   },
   similar: 0.5,
   peerStep: 0.9,
@@ -108,7 +114,7 @@ export type RankOptions = {
   asOf: string
   /** Characters. Callers convert from tokens (× 4). */
   budgetChars: number
-  /** Share of budget reserved for standing sources. Default 0.2. */
+  /** Share of budget reserved for standing sources. Default {@link STANDING_SHARE}. */
   standingShare?: number
   /**
    * Most of the budget the similar lane may take. Default
@@ -133,6 +139,18 @@ export type RankedItem = ContextItem & {
 export type DropReason =
   'budget' | 'standing_budget' | 'similar_budget' | 'peer_cap'
 
+/** The standing sources' reserved share of `budgetChars`. */
+export const STANDING_SHARE = 0.3
+
+/** Most criteria and guidance lines that stand, together. */
+export const LINES_MAX = 12
+
+/** The kinds that stand rather than rank, in the order they fill the share. */
+const STANDING_ORDER = ['mandate', 'criteria', 'guidance', 'glossary'] as const
+type StandingKind = (typeof STANDING_ORDER)[number]
+const isStanding = (kind: ContextKind): kind is StandingKind =>
+  STANDING_ORDER.some((k) => k === kind)
+
 /** The similar lane's cap, as a share of `budgetChars`. */
 export const SIMILAR_SHARE = 0.15
 
@@ -140,7 +158,7 @@ export const SIMILAR_SHARE = 0.15
 export const PEER_MAX = 5
 
 export type RankResult = {
-  /** Standing items first (mandate, then glossary), then ranked. */
+  /** Standing items first (mandate, criteria, guidance, glossary), then ranked. */
   items: ReadonlyArray<RankedItem>
   dropped: ReadonlyArray<{ ref: string; reason: DropReason }>
   /** Characters used, for the caller's own accounting. */
@@ -164,8 +182,7 @@ function recency(
 }
 
 function structural(c: Candidate, asOfMs: number, w: Weights): number {
-  if (c.hop === 'standing') return 0
-  if (c.kind === 'mandate' || c.kind === 'glossary') return 0
+  if (c.hop === 'standing' || isStanding(c.kind)) return 0
   const demote = c.superseded === true ? w.superseded : 1
   if (c.hop === 'similar') return w.similar * (c.similarity ?? 0) * demote
   const edge = c.hop === 0 ? 1 : c.edge ? w.edge[c.edge] : 1
@@ -222,7 +239,7 @@ export function rank(
   const w: Weights = { ...DEFAULT_WEIGHTS, ...opts.weights }
   const asOfMs = Date.parse(opts.asOf)
   if (Number.isNaN(asOfMs)) throw new Error(`rank: asOf is not a date`)
-  const share = opts.standingShare ?? 0.2
+  const share = opts.standingShare ?? STANDING_SHARE
 
   // Dedupe by ref: the walk can reach one row by two edges. Keep the first
   // in input order — callers emit hop 0 before hop 1.
@@ -232,8 +249,7 @@ export function rank(
   )
 
   const standing = unique.filter(
-    (c) =>
-      c.hop === 'standing' || c.kind === 'mandate' || c.kind === 'glossary',
+    (c) => c.hop === 'standing' || isStanding(c.kind),
   )
   const similar = unique.filter(
     (c) => c.hop === 'similar' && !standing.includes(c),
@@ -287,7 +303,11 @@ export function rank(
   })
   similarRanked.sort(compare)
 
-  // Standing: mandate first, then glossary; within a kind by ref.
+  // Standing, in the fixed order of its kinds. Criteria and guidance keep
+  // the order they came in (nearest space first); a mandate or a term sorts
+  // by ref. The sort is stable, so a tie keeps input order.
+  const kindAt = (k: ContextKind) =>
+    isStanding(k) ? STANDING_ORDER.indexOf(k) : STANDING_ORDER.length
   const standingRanked: Array<RankedItem> = standing
     .map((c) => ({
       ...strip(c),
@@ -295,31 +315,35 @@ export function rank(
       structural: null,
       score: null,
     }))
-    .sort((a, b) =>
-      a.kind !== b.kind
-        ? a.kind === 'mandate'
-          ? -1
-          : 1
-        : a.ref < b.ref
-          ? -1
-          : a.ref > b.ref
-            ? 1
-            : 0,
-    )
+    .sort((a, b) => {
+      if (a.kind !== b.kind) return kindAt(a.kind) - kindAt(b.kind)
+      if (a.kind === 'criteria' || a.kind === 'guidance') return 0
+      return a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0
+    })
 
   // ---------- budget ----------
   const out: Array<RankedItem> = []
   let used = 0
 
-  // Reserved slice for standing sources; whatever it doesn't use returns
-  // to the pool.
+  // Reserved share for standing sources; whatever it doesn't use returns
+  // to the pool. The mandate is cut to fit, never dropped; every other
+  // standing item fits whole or is dropped.
   const standingBudget = Math.floor(opts.budgetChars * share)
   let standingUsed = 0
+  let lines = 0
   for (const s of standingRanked) {
+    if (s.kind === 'mandate') {
+      const cut = { ...s, text: cutMandate(s.text, standingBudget / 2) }
+      out.push(cut)
+      standingUsed += cut.text.length
+      continue
+    }
+    const isLine = s.kind === 'criteria' || s.kind === 'guidance'
     const n = s.text.length
-    if (standingUsed + n <= standingBudget) {
+    if (standingUsed + n <= standingBudget && (!isLine || lines < LINES_MAX)) {
       out.push(s)
       standingUsed += n
+      if (isLine) lines += 1
     } else dropped.push({ ref: s.ref, reason: 'standing_budget' })
   }
   used += standingUsed
@@ -389,6 +413,21 @@ export function rank(
     dropped,
     usedChars: used,
   }
+}
+
+/**
+ * The mandate within `cap` characters: its head line (stages, geos, check)
+ * whole, whatever the cap, and its body cut to the room left.
+ */
+function cutMandate(text: string, cap: number): string {
+  if (text.length <= cap) return text
+  const nl = text.indexOf('\n')
+  if (nl < 0) return text
+  const head = text.slice(0, nl)
+  const room = Math.floor(cap) - head.length - 1
+  // Room for no more than an ellipsis: the head stands alone.
+  if (room < 2) return head
+  return `${head}\n${truncate(text.slice(nl + 1), room)}`
 }
 
 function strip(c: Candidate): ContextItem {

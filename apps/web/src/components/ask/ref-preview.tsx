@@ -1,4 +1,10 @@
-import { Chat, DocumentBlank, Hashtag, Paragraph } from '#/components/icons'
+import {
+  Book,
+  Chat,
+  DocumentBlank,
+  Hashtag,
+  Paragraph,
+} from '#/components/icons'
 import { HoverCard } from 'radix-ui'
 import { useEffect, useState } from 'react'
 import type { ReactElement } from 'react'
@@ -19,7 +25,14 @@ import type { AskRefPreview } from '#/lib/server-fns'
  * - Only refs that name a passage preview; a record chip is its own link.
  */
 
-const PREVIEWED = new Set(['doc', 'note', 'memo', 'interaction', 'attr'])
+const PREVIEWED = new Set([
+  'doc',
+  'note',
+  'memo',
+  'interaction',
+  'attr',
+  'line',
+])
 
 /** True when a ref names something the hover can show a passage of. */
 export function previewable(ref: string): boolean {
@@ -64,6 +77,7 @@ const GLYPH = {
   note: Paragraph,
   interaction: Chat,
   attribute: Hashtag,
+  line: Book,
 } as const
 
 /** The sheet's body once the read is back; exported for its test. */

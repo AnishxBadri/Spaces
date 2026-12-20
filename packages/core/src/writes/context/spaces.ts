@@ -2,7 +2,16 @@ import { Effect } from 'effect'
 import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { db } from '@spaces/db'
-import { chunk, document, link, mandate, note, space } from '@spaces/db/schema'
+import {
+  chunk,
+  document,
+  entity,
+  link,
+  mandate,
+  note,
+  space,
+} from '@spaces/db/schema'
+import { lineLabel } from '../../context/cite'
 import { ContextLeak, ContextQueryFailed } from '../../context/errors'
 import { rank } from '../../context/rank'
 import type { Candidate, RankResult } from '../../context/rank'
@@ -11,6 +20,7 @@ import { truncate } from '../../context/render'
 import { fmtMoney } from '../../portfolio/format'
 import { canRead } from '../../read-policy'
 import { documentWidenedSql, noteWidenedSql } from '../read/can-read-sql'
+import { liveCriteriaOn, liveGuidanceFor } from '../standing/read'
 
 /**
  * The builders the assembler, its space subject and the watch brief share:
@@ -61,6 +71,120 @@ export const liveChainOf = (paths: ReadonlyArray<string>) =>
       )
       .orderBy(asc(space.path)),
   )
+
+/**
+ * The name of every space at or above any of `paths`, archived ones
+ * included, keyed by path: what `pathLabel` reads.
+ */
+export const spaceNamesAbove = (paths: ReadonlyArray<string>) =>
+  query(async () =>
+    paths.length === 0
+      ? []
+      : db
+          .select({ path: space.path, name: entity.canonicalName })
+          .from(space)
+          .innerJoin(entity, eq(entity.id, space.entityId))
+          .where(or(...paths.map((p) => sql`${space.path} @> ${p}`)))
+          .orderBy(asc(space.path)),
+  ).pipe(Effect.map((rows) => new Map(rows.map((r) => [r.path, r.name]))))
+
+/** A space's full path in words, root first: `Energy › Storage`. */
+export const pathLabel = (
+  path: string,
+  names: ReadonlyMap<string, string>,
+): string => {
+  const labels = path.split('.')
+  return labels
+    .flatMap((_, i) => {
+      const name = names.get(labels.slice(0, i + 1).join('.'))
+      return name === undefined ? [] : [name]
+    })
+    .join(' › ')
+}
+
+/**
+ * Spaces nearest first: by how many levels each sits above the nearest of
+ * `filed` (0 is a filed space itself), then by path. A space above two
+ * filings takes the nearer distance, once.
+ */
+export const nearestFirst = <TSpace extends { path: string }>(
+  spaces: ReadonlyArray<TSpace>,
+  filed: ReadonlyArray<string>,
+): Array<TSpace> => {
+  const depth = (p: string) => p.split('.').length
+  const distance = (s: TSpace) =>
+    Math.min(
+      ...filed
+        .filter((f) => f === s.path || f.startsWith(`${s.path}.`))
+        .map((f) => depth(f) - depth(s.path)),
+    )
+  return spaces
+    .map((s) => ({ s, d: distance(s) }))
+    .filter((x) => Number.isFinite(x.d))
+    .sort((a, b) => (a.d !== b.d ? a.d - b.d : a.s.path < b.s.path ? -1 : 1))
+    .map((x) => x.s)
+}
+
+/** What a criteria or guidance line enters as, before the ranker's share. */
+export const LINE_MAX = 280
+
+/**
+ * The standing lines a question reads from some spaces, as standing items:
+ * - each space's live criteria, in the order given (nearest first);
+ * - with `guidance`, the reader's own guidance, then each space's in the
+ *   same order, then the fund's. Another member's personal line is never
+ *   read.
+ * Each is `Criteria · Energy › Storage: <text>`, the text cut to
+ * {@link LINE_MAX}; the ranker decides how many stand.
+ */
+export const standingLinesOf = Effect.fn('standingLinesOf')(function* (
+  spaces: ReadonlyArray<{ id: string; path: string }>,
+  opts: { readerId: string; guidance: boolean },
+) {
+  const out: Array<Candidate> = []
+  const ids = spaces.map((s) => s.id)
+  const names = yield* spaceNamesAbove(spaces.map((s) => s.path))
+  const labelOf = new Map(spaces.map((s) => [s.id, pathLabel(s.path, names)]))
+  const line = (
+    kind: 'criteria' | 'guidance',
+    l: { id: string; text: string; createdAt: Date },
+    where: { spaceId: string | null; personal: boolean },
+  ): Candidate => {
+    const on =
+      where.spaceId === null ? null : (labelOf.get(where.spaceId) ?? null)
+    return {
+      ref: ref.line(l.id),
+      kind,
+      text: `${lineLabel({ kind, space: on, term: null, personal: where.personal })}: ${truncate(l.text, LINE_MAX)}`,
+      entityIds: where.spaceId === null ? [] : [where.spaceId],
+      at: l.createdAt.toISOString(),
+      hop: 'standing',
+    }
+  }
+
+  if (ids.length > 0) {
+    const criteria = yield* query(() => liveCriteriaOn(db, ids))
+    for (const s of spaces) {
+      const c = criteria.find((r) => r.spaceId === s.id)
+      if (c !== undefined)
+        out.push(line('criteria', c, { spaceId: s.id, personal: false }))
+    }
+  }
+  if (!opts.guidance) return out
+
+  const guidance = yield* query(() => liveGuidanceFor(db, opts.readerId, ids))
+  for (const g of guidance)
+    if (g.userId === opts.readerId)
+      out.push(line('guidance', g, { spaceId: null, personal: true }))
+  for (const s of spaces)
+    for (const g of guidance)
+      if (g.userId === null && g.spaceId === s.id)
+        out.push(line('guidance', g, { spaceId: s.id, personal: false }))
+  for (const g of guidance)
+    if (g.userId === null && g.spaceId === null)
+      out.push(line('guidance', g, { spaceId: null, personal: false }))
+  return out
+})
 
 /** The memos tagged into these spaces that `readerId` may read. */
 export const memosTaggedIn = (

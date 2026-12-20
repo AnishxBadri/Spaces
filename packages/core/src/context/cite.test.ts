@@ -29,6 +29,15 @@ const lookup: CiteLookup = {
   name: (id) => names.get(id),
   mergedInto: (id) => merged.get(id),
   attribute: (entityId, slug) => attrs.get(`${entityId}:${slug}`),
+  line: (id) =>
+    id === 'line-criteria'
+      ? {
+          kind: 'criteria',
+          space: 'Energy › Storage',
+          term: null,
+          personal: false,
+        }
+      : undefined,
 }
 
 describe('cite', () => {
@@ -47,6 +56,13 @@ describe('cite', () => {
 
   it('names a glossary term by the term', () => {
     expect(cite(ref.term(TERM), lookup)).toBe('Power density')
+  })
+
+  it('names a criteria line by its space’s path', () => {
+    expect(cite(ref.line('line-criteria'), lookup)).toBe(
+      'Criteria · Energy › Storage',
+    )
+    expect(cite(ref.line('unknown'), lookup)).toBe('a standing line')
   })
 
   it('follows a merged loser to the winner', () => {

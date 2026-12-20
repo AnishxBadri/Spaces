@@ -1,0 +1,287 @@
+import { randomUUID } from 'node:crypto'
+import { describe, expect, it } from 'vitest'
+
+/**
+ * A record reads the standing lines of every space on its paths: each live
+ * space's criteria nearest first, the asker's own guidance, each space's,
+ * then the fund's, and the mandate cut to its half of the standing share.
+ * One file, so its spaces, lines and mandate meet no other file's.
+ */
+
+const ASOF = '2026-09-10T00:00:00Z'
+
+const fixtures = async () => {
+  const { Effect } = await import('effect')
+  const { db } = await import('@spaces/db')
+  const { entity, entitySpace, space, standingLine } =
+    await import('@spaces/db/schema')
+  const { user } = await import('@spaces/db/schema/auth')
+  const { assembleProgram } = await import('./assemble')
+  const { recordContextProgram } = await import('./record')
+  const { resolveRefsProgram } = await import('./names')
+  const { setSpaceCriteriaLine } = await import('../standing/write')
+  const { SimilarLaneEmpty } = await import('../../context/similar-lane')
+
+  const me = (await db.select({ id: user.id }).from(user).limit(1)).at(0)
+  if (!me) throw new Error('the test seed has no user')
+  const tag = randomUUID().slice(0, 8)
+
+  const aSpace = async (
+    name: string,
+    parent?: { id: string; path: string },
+  ) => {
+    const e = (
+      await db
+        .insert(entity)
+        .values({ kind: 'space', canonicalName: name })
+        .returning({ id: entity.id })
+    ).at(0)
+    if (!e) throw new Error('no space')
+    const slug = `${name.toLowerCase()}_${tag}`
+    const path = parent ? `${parent.path}.${slug}` : slug
+    await db
+      .insert(space)
+      .values({ entityId: e.id, parentId: parent?.id ?? null, slug, path })
+    return { id: e.id, path }
+  }
+  const criteria = (spaceId: string, text: string) =>
+    db.transaction((tx) => setSpaceCriteriaLine(tx, me.id, spaceId, text))
+  const company = async (name: string, filed: ReadonlyArray<string>) => {
+    const e = (
+      await db
+        .insert(entity)
+        .values({ kind: 'company', canonicalName: `${name} ${tag}` })
+        .returning({ id: entity.id })
+    ).at(0)
+    if (!e) throw new Error('no company')
+    for (const spaceId of filed)
+      await db
+        .insert(entitySpace)
+        .values({ entityId: e.id, spaceId, source: 'manual' })
+    return e.id
+  }
+  const assemble = (entityId: string, userId = me.id, budgetChars = 8000) =>
+    Effect.runPromise(
+      assembleProgram(
+        { entityId },
+        { user: { id: userId }, asOf: ASOF, budgetChars },
+      ).pipe(Effect.provide(SimilarLaneEmpty)),
+    )
+  const context = (entityId: string) =>
+    Effect.runPromise(
+      recordContextProgram({
+        entityId,
+        user: { id: me.id },
+        asOf: ASOF,
+        budgetChars: 8000,
+      }).pipe(Effect.provide(SimilarLaneEmpty)),
+    )
+  const resolve = (refs: ReadonlyArray<string>) =>
+    Effect.runPromise(resolveRefsProgram(refs))
+  return {
+    db,
+    entity,
+    standingLine,
+    user,
+    me,
+    tag,
+    aSpace,
+    criteria,
+    company,
+    assemble,
+    context,
+    resolve,
+  }
+}
+
+const ofKind = (
+  items: ReadonlyArray<{ kind: string; text: string; ref: string }>,
+  kind: string,
+) => items.filter((i) => i.kind === kind)
+
+describe('a record’s standing lines', () => {
+  it('reads the criteria of every space on its path, nearest first, labelled and citable', async () => {
+    const f = await fixtures()
+    const a = await f.aSpace('Energy')
+    const b = await f.aSpace('Storage', a)
+    const c = await f.aSpace('Grid', b)
+    await f.criteria(a.id, 'Anything that moves electrons.')
+    await f.criteria(b.id, 'Batteries and beyond.')
+    await f.criteria(c.id, 'Utility-scale only.')
+    const co = await f.company('Gridco', [c.id])
+
+    const ctx = await f.context(co)
+    const lines = ofKind(ctx.items, 'criteria')
+    expect(lines.map((l) => l.text)).toEqual([
+      'Criteria · Energy › Storage › Grid: Utility-scale only.',
+      'Criteria · Energy › Storage: Batteries and beyond.',
+      'Criteria · Energy: Anything that moves electrons.',
+    ])
+    expect(
+      ctx.items.filter((i) => i.kind === 'criteria').map((i) => i.cite),
+    ).toEqual([
+      'Criteria · Energy › Storage › Grid',
+      'Criteria · Energy › Storage',
+      'Criteria · Energy',
+    ])
+
+    // A changed line ends the old one; its ref still resolves.
+    const old = lines.at(0)?.ref ?? ''
+    await f.criteria(c.id, 'Utility-scale and behind the meter.')
+    const [ended] = await f.resolve([old])
+    expect(ended).toMatchObject({
+      label: 'Criteria · Energy › Storage › Grid',
+      missing: false,
+      entityId: c.id,
+    })
+    const now = ofKind((await f.assemble(co)).items, 'criteria')
+    expect(now.at(0)?.text).toBe(
+      'Criteria · Energy › Storage › Grid: Utility-scale and behind the meter.',
+    )
+    expect(now.at(0)?.ref).not.toBe(old)
+  })
+
+  it('reads both paths of a record filed under two roots, a shared ancestor once', async () => {
+    const f = await fixtures()
+    const a = await f.aSpace('Climate')
+    const b = await f.aSpace('Carbon', a)
+    const d = await f.aSpace('Water', a)
+    const q = await f.aSpace('Deeptech')
+    for (const [s, text] of [
+      [a, 'A'],
+      [b, 'B'],
+      [d, 'D'],
+      [q, 'Q'],
+    ] as const)
+      await f.criteria(s.id, `Criteria of ${text}.`)
+    const co = await f.company('Twoco', [b.id, d.id, q.id])
+
+    const lines = ofKind((await f.assemble(co)).items, 'criteria')
+    expect(lines.map((l) => l.text.split(': ').at(1))).toEqual([
+      'Criteria of B.',
+      'Criteria of D.',
+      'Criteria of Q.',
+      'Criteria of A.',
+    ])
+  })
+
+  it('enters twelve lines at most from a path holding thirteen', async () => {
+    const f = await fixtures()
+    const x = await f.aSpace('Health')
+    const y = await f.aSpace('Diagnostics', x)
+    await f.criteria(x.id, 'Care.')
+    await f.criteria(y.id, 'Tests.')
+    // Guidance on a space has no writer yet; a fixture inserts it.
+    await f.db.insert(f.standingLine).values(
+      Array.from({ length: 11 }, (_, i) => ({
+        kind: 'guidance' as const,
+        spaceId: y.id,
+        text: `Guidance ${String(i).padStart(2, '0')}.`,
+        createdAt: new Date(Date.UTC(2026, 8, 1, 0, i)),
+      })),
+    )
+    const co = await f.company('Labco', [y.id])
+
+    const r = await f.assemble(co)
+    const lines = r.items.filter(
+      (i) => i.kind === 'criteria' || i.kind === 'guidance',
+    )
+    expect(lines).toHaveLength(12)
+    expect(lines.at(-1)?.text).toBe(
+      'Guidance · Health › Diagnostics: Guidance 09.',
+    )
+    expect(
+      r.dropped.filter((d) => d.reason === 'standing_budget'),
+    ).toHaveLength(1)
+  })
+
+  it('reads a 2,000-character mandate at the default budget, cut to fit', async () => {
+    const f = await fixtures()
+    const { mandate, note } = await import('@spaces/db/schema')
+    const n = (
+      await f.db
+        .insert(f.entity)
+        .values({ kind: 'note', canonicalName: 'Mandate' })
+        .returning({ id: f.entity.id })
+    ).at(0)
+    if (!n) throw new Error('no note')
+    await f.db.insert(note).values({
+      entityId: n.id,
+      title: 'Mandate',
+      bodyMd: 'w'.repeat(2000),
+      kind: 'note',
+      authorId: f.me.id,
+      visibility: 'shared',
+    })
+    await f.db
+      .insert(mandate)
+      .values({ noteEntityId: n.id, stages: ['Seed'], geos: ['IN'] })
+    const co = await f.company('Mandco', [])
+
+    const m = ofKind((await f.assemble(co)).items, 'mandate').at(0)
+    expect(m?.text.startsWith('Mandate: Stages: Seed. Geos: IN.\nwww')).toBe(
+      true,
+    )
+    // Half of the 2,400 the default 8,000 reserves.
+    expect(m?.text.length).toBe(1200)
+  })
+
+  it('reads the asker’s guidance, then each space’s nearest up, then the fund’s, and no one else’s', async () => {
+    const f = await fixtures()
+    const teammate = (
+      await f.db
+        .insert(f.user)
+        .values({
+          id: `lines-teammate-${f.tag}`,
+          name: 'Teammate',
+          email: `lines-teammate-${f.tag}@example.test`,
+        })
+        .returning({ id: f.user.id })
+    ).at(0)
+    if (!teammate) throw new Error('no teammate')
+    const top = await f.aSpace('Fintech')
+    const leaf = await f.aSpace('Payments', top)
+    const at = (minute: number) => new Date(Date.UTC(2026, 8, 1, 0, minute))
+    await f.db.insert(f.standingLine).values([
+      { kind: 'guidance', text: 'The fund says.', createdAt: at(0) },
+      {
+        kind: 'guidance',
+        spaceId: top.id,
+        text: 'Top says.',
+        createdAt: at(1),
+      },
+      {
+        kind: 'guidance',
+        spaceId: leaf.id,
+        text: 'Leaf says.',
+        createdAt: at(2),
+      },
+      {
+        kind: 'guidance',
+        userId: teammate.id,
+        text: 'Theirs.',
+        createdAt: at(3),
+      },
+      { kind: 'guidance', userId: f.me.id, text: 'Mine.', createdAt: at(4) },
+    ])
+    const co = await f.company('Payco', [leaf.id])
+
+    const mine = await f.assemble(co)
+    expect(ofKind(mine.items, 'guidance').map((g) => g.text)).toEqual([
+      'Guidance · personal: Mine.',
+      'Guidance · Fintech › Payments: Leaf says.',
+      'Guidance · Fintech: Top says.',
+      'Guidance · the fund: The fund says.',
+    ])
+    const theirs = await f.assemble(co, teammate.id)
+    expect(ofKind(theirs.items, 'guidance').map((g) => g.text)).toEqual([
+      'Guidance · personal: Theirs.',
+      'Guidance · Fintech › Payments: Leaf says.',
+      'Guidance · Fintech: Top says.',
+      'Guidance · the fund: The fund says.',
+    ])
+
+    // Deterministic on (data, asOf, user).
+    expect(await f.assemble(co)).toEqual(mine)
+  })
+})

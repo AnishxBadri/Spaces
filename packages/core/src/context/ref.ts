@@ -12,6 +12,8 @@
  *   task:<id>
  *   mandate:<id>
  *   term:<entityId>            a glossary term
+ *   line:<id>                  a standing line: criteria, a definition or
+ *                              guidance; an ended line still names it
  *
  * Entity ids inside refs may be merged losers; resolvers follow
  * merged_into_id at read time.
@@ -27,6 +29,7 @@ export type ParsedRef =
   | { kind: 'task'; id: string }
   | { kind: 'mandate'; id: string }
   | { kind: 'term'; entityId: string }
+  | { kind: 'line'; id: string }
 
 export const ref = {
   attr: (entityId: string, slug: string) => `attr:${entityId}:${slug}`,
@@ -38,6 +41,7 @@ export const ref = {
   task: (id: string) => `task:${id}`,
   mandate: (id: string) => `mandate:${id}`,
   term: (entityId: string) => `term:${entityId}`,
+  line: (id: string) => `line:${id}`,
 } as const
 
 export function parseRef(s: string): ParsedRef | null {
@@ -67,6 +71,7 @@ export function parseRef(s: string): ParsedRef | null {
     case 'interaction':
     case 'task':
     case 'mandate':
+    case 'line':
       return { kind, id: rest }
     default:
       return null

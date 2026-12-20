@@ -57,6 +57,7 @@ export type Ref =
   | `task:${string}`
   | `mandate:${string}`
   | `term:${EntityId}`
+  | `line:${string}`
 
 // ---------------------------------------------------------------------------
 // Ports

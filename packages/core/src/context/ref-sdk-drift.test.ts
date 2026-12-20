@@ -26,6 +26,7 @@ const SDK_REFS: { readonly [K in SdkKind]: Extract<Ref, `${K}:${string}`> } = {
   task: 'task:6f2c1a2b-0000-4000-8000-000000000007',
   mandate: 'mandate:6f2c1a2b-0000-4000-8000-000000000008',
   term: 'term:6f2c1a2b-0000-4000-8000-000000000009',
+  line: 'line:6f2c1a2b-0000-4000-8000-00000000000a',
 }
 
 /**
@@ -43,6 +44,7 @@ const CORE_KINDS: { readonly [K in ParsedRef['kind']]: true } = {
   task: true,
   mandate: true,
   term: true,
+  line: true,
 }
 
 /** `true` while every core kind is an SDK kind; `false` stops this compiling. */
