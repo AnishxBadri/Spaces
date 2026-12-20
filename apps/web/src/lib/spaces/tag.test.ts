@@ -126,13 +126,18 @@ describe('every filing change reaches chunk.sensitive', () => {
         .filter((f) => f !== own)
         .sort()
     expect(callers('untagByHand', 'lib/spaces/tag.ts')).toEqual([
+      'lib/import/filings.ts',
       'lib/spaces/hand-tag.ts',
       'lib/spaces/split.ts',
     ])
     expect(callers('moveHereProgram', 'lib/spaces/split.ts')).toEqual([
       'lib/server/spaces.ts',
     ])
-    for (const f of ['lib/spaces/hand-tag.ts', 'lib/server/spaces.ts'])
+    for (const f of [
+      'lib/import/filings.ts',
+      'lib/spaces/hand-tag.ts',
+      'lib/server/spaces.ts',
+    ])
       expect(read(f), f).toContain('restampUntagged(')
   })
 })
