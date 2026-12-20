@@ -171,20 +171,16 @@ const dismissProgram = Effect.fn('dismissProgram')(function* (
   const { dismissDuplicateProgram } = yield* Effect.promise(
     () => import('../inbox/held-commit'),
   )
-  // A pair merged or dismissed meanwhile is left as it stands. Whatever
-  // stopped it reaches the card as its message alone, its cause the log.
+  // A pair merged or dismissed meanwhile is left as it stands. The dismiss
+  // has no refusal of its own, so whatever stopped it reaches the card as the
+  // one plain line, never a driver's text, and its cause reaches the log.
   yield* dismissDuplicateProgram(candidateId, actorId).pipe(
     Effect.catchCause((cause) => {
       const err = Cause.squash(cause)
       return Effect.sync(() => logFailure(err)).pipe(
         Effect.andThen(
           Effect.fail(
-            new DismissFailed({
-              message:
-                err instanceof Error
-                  ? err.message
-                  : 'Could not dismiss the pair',
-            }),
+            new DismissFailed({ message: 'Could not dismiss the pair' }),
           ),
         ),
       )

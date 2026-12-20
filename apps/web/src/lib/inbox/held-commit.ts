@@ -25,10 +25,13 @@ import type { HeldDecision } from './held'
  * The server fns behind each verb run these same programs.
  */
 
+/** The pair's update did not land; the cause is for the server log. */
 export class DuplicateDismissFailed extends Schema.TaggedError<DuplicateDismissFailed>()(
   'DuplicateDismissFailed',
-  { message: Schema.String },
-) {}
+  { cause: Schema.Defect() },
+) {
+  override message = 'Could not dismiss the pair'
+}
 
 /**
  * Dismiss a duplicate pair. Only an open pair closes, so a pair merged or
@@ -55,8 +58,7 @@ export const dismissDuplicateProgram = Effect.fn('dismissDuplicateProgram')(
             ),
           )
           .returning({ id: duplicateCandidate.id }),
-      catch: () =>
-        new DuplicateDismissFailed({ message: 'Could not dismiss the pair' }),
+      catch: (cause) => new DuplicateDismissFailed({ cause }),
     })
     return closed.length > 0
   },

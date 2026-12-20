@@ -154,3 +154,47 @@ describe('a handler that words its own failure', () => {
     )
   })
 })
+
+describe('a dismiss the driver refuses', () => {
+  it('shows the plain line and logs the driver’s error once', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { db } = await import('@spaces/db')
+    const driver = Object.assign(
+      new Error('update "duplicate_candidate" violates check constraint'),
+      { code: '23514', severity: 'ERROR' },
+    )
+    vi.spyOn(db, 'update').mockImplementation(() => {
+      throw driver
+    })
+    const { dismissDuplicate } = await import('#/lib/server/inbox')
+    const startStorage: unknown = Reflect.get(
+      globalThis,
+      Symbol.for('tanstack-start:start-storage-context'),
+    )
+    if (!(startStorage instanceof AsyncLocalStorage))
+      throw new Error('no Start storage')
+    const failure = await startStorage
+      .run({ startOptions: {} }, () =>
+        dismissDuplicate({
+          data: { candidateId: '0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11' },
+        }),
+      )
+      .then(
+        () => null,
+        (e: unknown) => e,
+      )
+    expect(failure).toMatchObject({
+      _tag: 'DismissFailed',
+      message: 'Could not dismiss the pair',
+    })
+    expect(log).toHaveBeenCalledWith(
+      '[DuplicateDismissFailed] Could not dismiss the pair',
+      driver,
+    )
+
+    // The card's copy says the line alone, and the seam logs nothing more.
+    const sent = towardClient(failure)
+    expect(log).toHaveBeenCalledTimes(1)
+    expect(wire(sent)).not.toContain('duplicate_candidate')
+  })
+})
