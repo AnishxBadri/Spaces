@@ -82,7 +82,7 @@ export const runsOn = (
   return { ok: true }
 }
 
-const newestOf = <T extends VersionedEntry>(
+const newestOf = <T extends { readonly version: string }>(
   entries: ReadonlyArray<T>,
 ): T | undefined =>
   entries.reduce<T | undefined>(
@@ -102,12 +102,22 @@ export const newestPerPlugin = <T extends VersionedEntry>(
   entries: ReadonlyArray<T>,
   host: HostVersions = THIS_HOST,
 ): Array<T> => {
-  const runnable = entries.filter((e) => runsOn(e, host).ok)
-  return [...new Set(runnable.map((e) => e.id))].flatMap((id) => {
-    const newest = newestOf(runnable.filter((e) => e.id === id))
+  return newestPerId(entries.filter((e) => runsOn(e, host).ok))
+}
+
+/**
+ * The newest of each id's entries, in the order ids first appear, with no
+ * host check: for builds already in hand, which the installer checks itself.
+ */
+export const newestPerId = <
+  T extends { readonly id: string; readonly version: string },
+>(
+  entries: ReadonlyArray<T>,
+): Array<T> =>
+  [...new Set(entries.map((e) => e.id))].flatMap((id) => {
+    const newest = newestOf(entries.filter((e) => e.id === id))
     return newest === undefined ? [] : [newest]
   })
-}
 
 export type UpdateOffer<T> = {
   /** The newest satisfying version past the installed one: the badge and the one click. */

@@ -415,6 +415,17 @@ describe('bundled plugins', () => {
     expect((await rowsWithXmin()).map((r) => r.version)).toEqual(['0.2.0'])
   })
 
+  it('installs only the newest of several builds of one plugin, and says nothing of the others', async () => {
+    ship(plugin('gmail', '0.1.1'), false)
+    ship(plugin('gmail', '0.1.2'), false)
+
+    expect((await boot(REQUIRED)).bundled).toEqual(['gmail@0.1.2'])
+    expect((await rowsWithXmin()).map((r) => [r.version, r.removedAt])).toEqual(
+      [['0.1.2', null]],
+    )
+    expect(logs.filter((l) => l.level === 'Warn')).toEqual([])
+  })
+
   it('reinstalls an uninstalled one on its old row', async () => {
     ship(plugin('gmail', '0.1.0'), false)
     await boot(REQUIRED)

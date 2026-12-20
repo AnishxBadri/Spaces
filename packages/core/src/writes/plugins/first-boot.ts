@@ -10,7 +10,11 @@ import { user } from '@spaces/db/schema/auth'
 import { decodeManifest } from '@spaces/sdk'
 import { registryEntrySchema } from '@spaces/sdk/pack'
 import type { RegistryEntry } from '@spaces/sdk/pack'
-import { compareVersions, newestPerPlugin } from '@spaces/core/plugins/registry'
+import {
+  compareVersions,
+  newestPerId,
+  newestPerPlugin,
+} from '@spaces/core/plugins/registry'
 import {
   fetchPluginTarball,
   readRegistryFile,
@@ -301,12 +305,19 @@ const readBundled = Effect.fn('readBundled')(function* (dir: string) {
  * - An uninstalled row is reinstalled on its old row; bundled plugins are
  *   never uninstallable, so only a hand-edited database leaves one removed.
  * - A newer version on the box than in the image is left alone.
+ * - Of several builds of one plugin, only the newest counts.
  */
 const ensureBundled = Effect.fn('ensureBundled')(function* (
   options: FirstBootOptions,
 ) {
   const done: Array<string> = []
-  const bundled = yield* readBundled(options.bundledDir ?? bundledPluginsDir())
+  // A dev checkout keeps every build it has packed; only each plugin's newest
+  // is the image's version, and the older ones are passed over unsaid.
+  const bundled = newestPerId(
+    (yield* readBundled(options.bundledDir ?? bundledPluginsDir())).map(
+      (b) => ({ ...b, id: b.entry.id, version: b.entry.version }),
+    ),
+  )
   if (bundled.length === 0) return done
   const live = yield* liveRows(bundled.map((b) => b.entry.id))
   const trust = yield* loadPluginTrust({
