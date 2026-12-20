@@ -10,7 +10,8 @@ import type { Json } from '../json'
  * - Supported: paragraph, heading (1–6), nested bullets, a GFM pipe table,
  *   inline links, bold, italic, code. Anything else lands as paragraph text,
  *   never dropped.
- * - Blocks carry no `id`: BlockNote mints ids on load, which keeps this deterministic.
+ * - `markdownToBlocks` writes no `id`; `noteBodyFromMarkdown` numbers every
+ *   block in reading order, so the same markdown gets the same ids.
  */
 
 export type StyledText = {
@@ -520,16 +521,40 @@ export function blocksToMarkdown(blocks: ReadonlyArray<Json>): string {
   return `${parts.map((p) => p.lines.join('\n')).join('\n\n')}\n`
 }
 
+/** A block as a note stores it: it and every child carry an id. */
+export type StoredNoteBlock = NoteBlock & {
+  id: string
+  children: Array<StoredNoteBlock>
+}
+
 /**
- * The body a server-written note stores: the blocks, and the markdown
- * serialized from them. `bodyJson` is what the editor opens; `bodyMd` is
- * what search, embeddings and export read — and it is computed from
- * `bodyJson`, so the two describe the same note.
+ * Ids `md-1`, `md-2`… in reading order, children after their parent. The
+ * outline and the heading numbers are keyed on block ids, and a note's
+ * document must carry them before its first save. Derived from position,
+ * not random, so a note converted on every open (nothing saved yet) keeps
+ * the same ids from one open to the next. Ids need only be unique within
+ * one document; the editor gives a pasted duplicate a fresh one.
+ */
+function withIds(blocks: ReadonlyArray<NoteBlock>): Array<StoredNoteBlock> {
+  let next = 0
+  const walk = (list: ReadonlyArray<NoteBlock>): Array<StoredNoteBlock> =>
+    list.map((block) => {
+      const id = `md-${++next}`
+      return { ...block, id, children: walk(block.children) }
+    })
+  return walk(blocks)
+}
+
+/**
+ * The body a server-written note stores: the blocks, with ids, and the
+ * markdown serialized from them. `bodyJson` is what the editor opens;
+ * `bodyMd` is what search, embeddings and export read — and it is computed
+ * from `bodyJson`, so the two describe the same note.
  */
 export function noteBodyFromMarkdown(markdown: string): {
-  bodyJson: Array<NoteBlock>
+  bodyJson: Array<StoredNoteBlock>
   bodyMd: string
 } {
-  const bodyJson = markdownToBlocks(markdown)
+  const bodyJson = withIds(markdownToBlocks(markdown))
   return { bodyJson, bodyMd: blocksToMarkdown(bodyJson) }
 }

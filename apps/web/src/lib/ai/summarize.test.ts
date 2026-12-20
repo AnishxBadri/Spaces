@@ -200,18 +200,6 @@ function stored(doc: unknown): Array<Json> {
   return Array.isArray(round) ? round : []
 }
 
-/** BlockNote mints an id per block on load; strip them to compare shape. */
-function withoutIds(blocks: Array<Json>): Array<Json> {
-  return blocks.map((b) => {
-    if (b === null || typeof b !== 'object' || Array.isArray(b)) return b
-    const { id: _id, children, ...rest } = b
-    return {
-      ...rest,
-      children: Array.isArray(children) ? withoutIds(children) : [],
-    }
-  })
-}
-
 const typeOf = (b: Json): Json | undefined =>
   b !== null && typeof b === 'object' && !Array.isArray(b) ? b.type : undefined
 
@@ -302,8 +290,8 @@ describe('summarize a document', () => {
     expect(edges).toHaveLength(2)
 
     // Round trip. The stored JSON is the renderer's typed blocks for the
-    // payload, exactly; those blocks open in BlockNote as themselves (ids
-    // aside); and the stored markdown is the markdown of what opened.
+    // payload, exactly; those blocks open in BlockNote as themselves, ids
+    // included; and the stored markdown is the markdown of what opened.
     const payload = readNotePayload(s.payload)
     if (!payload) throw new Error('no note payload')
     const rendered = noteBodyFromMarkdown(payload.markdown).bodyJson
@@ -312,7 +300,7 @@ describe('summarize a document', () => {
       initialContent: editorBlocks(rendered),
     })
     const opened = stored(editor.document)
-    expect(withoutIds(opened)).toEqual(row.bodyJson)
+    expect(opened).toEqual(row.bodyJson)
     expect(opened.map(typeOf)).toEqual([
       'paragraph',
       'heading',

@@ -195,18 +195,6 @@ function stored(doc: unknown): Array<Json> {
   return Array.isArray(round) ? round : []
 }
 
-/** BlockNote mints an id per block on load; strip them to compare shape. */
-function withoutIds(blocks: Array<Json>): Array<Json> {
-  return blocks.map((b) => {
-    if (b === null || typeof b !== 'object' || Array.isArray(b)) return b
-    const { id: _id, children, ...rest } = b
-    return {
-      ...rest,
-      children: Array.isArray(children) ? withoutIds(children) : [],
-    }
-  })
-}
-
 beforeEach(async () => {
   enqueued.length = 0
   await db.insert(user).values(ACCEPTER).onConflictDoNothing()
@@ -307,7 +295,7 @@ describe('keyTermsProgram', () => {
       initialContent: editorBlocks(rendered),
     })
     const opened = stored(editor.document)
-    expect(withoutIds(opened)).toEqual(row.bodyJson)
+    expect(opened).toEqual(row.bodyJson)
     expect(opened).toHaveLength(1)
     expect(opened[0]).toMatchObject({ type: 'table' })
     expect(blocksToMarkdown(opened)).toBe(row.bodyMd)

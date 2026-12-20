@@ -35,18 +35,6 @@ function stored(doc: unknown): Array<Json> {
   return Array.isArray(round) ? round : []
 }
 
-/** BlockNote mints an id per block on load; strip them to compare shape. */
-function withoutIds(blocks: Array<Json>): Array<Json> {
-  return blocks.map((b) => {
-    if (b === null || typeof b !== 'object' || Array.isArray(b)) return b
-    const { id: _id, children, ...rest } = b
-    return {
-      ...rest,
-      children: Array.isArray(children) ? withoutIds(children) : [],
-    }
-  })
-}
-
 const SUMMARY = [
   'Acme sells liquid cooling to edge operators (acme\\_dd.pdf, p.4).',
   '',
@@ -216,8 +204,8 @@ describe('noteBodyFromMarkdown → the editor', () => {
     })
     const opened = stored(editor.document)
 
-    // What the editor holds is exactly what was stored, ids aside.
-    expect(withoutIds(opened)).toEqual(stored(bodyJson))
+    // What the editor holds is exactly what was stored, ids included.
+    expect(opened).toEqual(stored(bodyJson))
     // And the stored markdown is the markdown of that document.
     expect(blocksToMarkdown(opened)).toBe(bodyMd)
     expect(bodyMd).toContain('(acme\\_dd.pdf, p.12)')
@@ -304,7 +292,7 @@ describe('tables', () => {
       initialContent: editorBlocks(bodyJson),
     })
     const opened = stored(editor.document)
-    expect(withoutIds(opened)).toEqual(stored(bodyJson))
+    expect(opened).toEqual(stored(bodyJson))
     expect(blocksToMarkdown(opened)).toBe(bodyMd)
   })
 })
