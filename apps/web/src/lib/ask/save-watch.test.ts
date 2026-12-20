@@ -15,6 +15,7 @@ import {
 import { activity } from '@spaces/db/schema/activity'
 import { defineManifest, toManifestJson } from '@spaces/sdk'
 import { jsonRecord, toJson } from '@spaces/core/json'
+import { setSpaceCriteriaLine } from '@spaces/core/writes/standing/write'
 import { FIXTURE_ACTOR } from '../../../vitest.seed'
 import { addFindRowProgram, dismissFindRowProgram } from './find'
 import { saveFindAsWatchProgram } from './save-watch'
@@ -93,7 +94,11 @@ const aSpace = async (name: string, criteria: string | null = null) => {
   if (!ent) throw new Error('no space')
   await db
     .insert(space)
-    .values({ entityId: ent.id, slug: `sw${n}`, path: `sw${n}`, criteria })
+    .values({ entityId: ent.id, slug: `sw${n}`, path: `sw${n}` })
+  if (criteria !== null)
+    await db.transaction((tx) =>
+      setSpaceCriteriaLine(tx, null, ent.id, criteria),
+    )
   return { id: ent.id, name }
 }
 

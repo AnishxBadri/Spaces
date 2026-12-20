@@ -67,12 +67,6 @@ export const space = pgTable(
      *   descendant; Restore clears exactly the rows carrying that instant.
      */
     archivedAt: timestamp('archived_at', { withTimezone: true }),
-    /**
-     * What belongs here, in one to three sentences — the membership rule a
-     * watch's engine and the classify lane read literally. The memo stays the
-     * thesis. Null when unwritten; never a placeholder.
-     */
-    criteria: text('criteria'),
   },
   // Slugs are unique per parent, not globally — one label recurs across
   // branches. `path` stays globally unique by construction.
@@ -447,7 +441,8 @@ export const chunk = pgTable(
 
 /**
  * Scoped to a space ("stage" means different things in aerospace and bio).
- * Auto-linked in note bodies via Aho-Corasick at render time.
+ * Auto-linked in note bodies via Aho-Corasick at render time. Its definition
+ * is a `standing_line`, never a column here.
  */
 export const term = pgTable('term', {
   entityId: uuid('entity_id')
@@ -455,6 +450,5 @@ export const term = pgTable('term', {
     .references(() => entity.id),
   name: text('name').notNull(),
   aliases: text('aliases').array().notNull().default([]),
-  definitionMd: text('definition_md').notNull().default(''),
   spaceId: uuid('space_id').references(() => space.entityId),
 })

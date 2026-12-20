@@ -1,8 +1,8 @@
 import { Effect } from 'effect'
-import { eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import { db } from '@spaces/db'
-import { entity, space, workspace } from '@spaces/db/schema'
+import { entity, space, standingLine, workspace } from '@spaces/db/schema'
 import { resolveEntity } from '@spaces/core/writes/entities/resolve'
 import { FIXTURE_ACTOR } from '../../../vitest.seed'
 import {
@@ -52,6 +52,13 @@ describe('demo data', () => {
     expect(summary?.byKind.company).toBe(3)
     expect(summary?.byKind.person).toBe(1)
     expect(summary?.byKind.term).toBe(3)
+    // Each seeded term's definition is a live line, not a column.
+    const defined = await db
+      .select({ id: standingLine.id })
+      .from(standingLine)
+      .innerJoin(entity, eq(entity.id, standingLine.termId))
+      .where(and(eq(entity.kind, 'term'), isNull(standingLine.endedAt)))
+    expect(defined).toHaveLength(3)
     expect(summary?.byKind.note).toBe(1)
     expect(summary?.total).toBe(ids.length)
 

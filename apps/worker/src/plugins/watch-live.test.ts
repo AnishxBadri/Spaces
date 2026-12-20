@@ -19,6 +19,7 @@ import type { SpaceWatchState } from '@spaces/db/schema'
 import { jsonRecord, toJson } from '@spaces/core/json'
 import { Enqueue } from '@spaces/core/queue/enqueue'
 import { resolveEntity } from '@spaces/core/writes/entities/resolve'
+import { setSpaceCriteriaLine } from '@spaces/core/writes/standing/write'
 import { runWatchNowProgram } from '@spaces/core/writes/watches/run'
 import { pgBossHost } from '../run-job'
 import { makePluginHost } from './host'
@@ -125,8 +126,10 @@ const aSpace = async (
     parentId: flags.parent?.id ?? null,
     slug,
     path: p,
-    criteria: `What belongs in ${name}.`,
   })
+  await db.transaction((tx) =>
+    setSpaceCriteriaLine(tx, null, ent.id, `What belongs in ${name}.`),
+  )
   return { id: ent.id, path: p }
 }
 

@@ -15,6 +15,7 @@ import type { SpaceWatchSettings } from '@spaces/db/schema'
 import type { Json } from '@spaces/db/json'
 import { decodeManifest } from '@spaces/sdk'
 import { jsonRecord, jsonString } from '@spaces/core/json'
+import { liveCriteria } from '@spaces/core/writes/standing/read'
 import { checkSettings, settingsFormOf } from '#/lib/integrations/settings-form'
 import type { FormValues, SettingsForm } from '#/lib/integrations/settings-form'
 import { spaceFeedsProgram } from '#/lib/feeds/elsewhere'
@@ -581,7 +582,7 @@ export const addSpaceWatchProgram = Effect.fn('addSpaceWatchProgram')(
   > {
     const target = (yield* query(() =>
       db
-        .select({ criteria: space.criteria })
+        .select({ criteria: liveCriteria(space.entityId) })
         .from(space)
         .where(eq(space.entityId, input.spaceId)),
     )).at(0)

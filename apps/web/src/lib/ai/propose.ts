@@ -133,6 +133,8 @@ const KIND_LABEL: Record<SuggestionKind, string> = {
   file_record: 'filing',
   supersedes: 'newer version',
   refile_document: 're-file',
+  space_untag: 'removal from a space',
+  guidance_line: 'guidance line',
 }
 
 const isKind = (k: string): k is SuggestionKind => k in KIND_LABEL
@@ -1169,6 +1171,10 @@ export const acceptProgram = Effect.fn('acceptProgram')(function* (
             tagged,
           } satisfies Accepted
         }
+        // Named in the queue's vocabulary before their accept paths exist:
+        // refused by name, ahead of the record check a fund's line would fail.
+        if (locked.kind === 'space_untag' || locked.kind === 'guidance_line')
+          throw new UnsupportedSuggestionKind({ id, kind: locked.kind })
         const row = anchored(locked)
         if (row.kind === 'identity') {
           if (fields !== undefined)

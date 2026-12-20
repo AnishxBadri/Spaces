@@ -17,6 +17,7 @@ import type { SpaceBrief } from '@spaces/sdk'
 import { setValues } from '../attributes/values'
 import { resolveEntity } from '../entities/resolve'
 import { SpacesLive } from '../ports/spaces'
+import { setSpaceCriteriaLine, setTermDefinitionLine } from '../standing/write'
 import { spaceBriefProgram } from './space-brief'
 
 /**
@@ -51,9 +52,13 @@ const aSpace = async (
     parentId: parent?.id ?? null,
     slug,
     path,
-    criteria: flags.criteria ?? null,
     archivedAt: flags.archived === true ? new Date() : null,
   })
+  const { criteria } = flags
+  if (criteria !== undefined)
+    await db.transaction((tx) =>
+      setSpaceCriteriaLine(tx, null, ent.id, criteria),
+    )
   return { id: ent.id, path }
 }
 
@@ -120,9 +125,11 @@ const aTerm = async (name: string, spaceId: string) => {
     entityId: ent.id,
     name,
     aliases: [`${name}s`],
-    definitionMd: `What ${name} means here.`,
     spaceId,
   })
+  await db.transaction((tx) =>
+    setTermDefinitionLine(tx, null, ent.id, `What ${name} means here.`),
+  )
   return ent.id
 }
 

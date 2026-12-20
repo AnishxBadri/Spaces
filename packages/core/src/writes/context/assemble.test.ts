@@ -906,4 +906,52 @@ describe('assembleProgram', () => {
       ),
     ).toBe(true)
   })
+
+  it('reads a term by its live definition line', async () => {
+    const { resolveEntity } = await import('../entities/resolve')
+    const { assembleProgram } = await import('./assemble')
+    const { setTermDefinitionLine } = await import('../standing/write')
+    const { SimilarLaneEmpty } = await import('../../context/similar-lane')
+    const { Effect } = await import('effect')
+    const { db } = await import('@spaces/db')
+    const { entity, term } = await import('@spaces/db/schema')
+    const { user } = await import('@spaces/db/schema/auth')
+
+    const me = (await db.select({ id: user.id }).from(user).limit(1)).at(0)
+    if (!me) throw new Error('the test seed has no user')
+    const word = `Glossword${tag}`
+    const t = (
+      await db
+        .insert(entity)
+        .values({ kind: 'term', canonicalName: word })
+        .returning({ id: entity.id })
+    ).at(0)
+    if (!t) throw new Error('no term')
+    await db.insert(term).values({ entityId: t.id, name: word })
+    await db.transaction(async (tx) => {
+      await setTermDefinitionLine(tx, me.id, t.id, 'The old meaning.')
+      await setTermDefinitionLine(tx, me.id, t.id, 'The meaning now.')
+    })
+    const co = await resolveEntity({
+      kind: 'company',
+      name: `GlossCo ${tag}`,
+      keys: { domain: `glossco-${tag}.com` },
+      source: { class: 'manual' },
+    })
+
+    const result = await Effect.runPromise(
+      assembleProgram(
+        { entityId: co.entityId },
+        {
+          user: { id: me.id },
+          asOf: ASOF,
+          budgetChars: 8000,
+          taskText: `What is ${word}?`,
+        },
+      ).pipe(Effect.provide(SimilarLaneEmpty)),
+    )
+    expect(result.items.find((x) => x.ref === `term:${t.id}`)?.text).toBe(
+      `${word}: The meaning now.`,
+    )
+  })
 })

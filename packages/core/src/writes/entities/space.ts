@@ -5,6 +5,7 @@ import { entity, entitySpace, space } from '@spaces/db/schema'
 import { activity } from '@spaces/db/schema/activity'
 import { raiseSensitivity, stampedSensitive } from '../ai/stamp-sensitivity'
 import type { StampScope } from '../ai/stamp-sensitivity'
+import { setSpaceCriteriaLine } from '../standing/write'
 
 /**
  * Space writes: archive, restore, move and criteria. Rename is
@@ -313,9 +314,10 @@ export const moveSpaceProgram = Effect.fn('moveSpaceProgram')(function* (
 })
 
 /**
- * Set or clear what belongs in a space. One `space.criteria_changed`
- * line per save that changes it.
- * - Blank clears to null; nothing else is ever stored in its place.
+ * Set or clear what belongs in a space, through the standing-line writer: a
+ * change supersedes the live criteria line, a blank ends it. One
+ * `space.criteria_changed` activity line per save that changes it, which
+ * Today's team feed reads.
  * - An unchanged value writes nothing and answers `changed: false`.
  */
 export const setSpaceCriteriaProgram = Effect.fn('setSpaceCriteriaProgram')(
@@ -326,30 +328,24 @@ export const setSpaceCriteriaProgram = Effect.fn('setSpaceCriteriaProgram')(
     { criteria: string | null; changed: boolean },
     SpaceNotFound | SpaceWriteFailed
   > {
-    const trimmed = input.criteria.trim()
-    const next = trimmed === '' ? null : trimmed
     const saved = yield* query(() =>
       db.transaction(async (tx) => {
-        const held = (
-          await tx
-            .select({ criteria: space.criteria })
-            .from(space)
-            .where(eq(space.entityId, input.id))
-            .for('update')
-        ).at(0)
-        if (!held) return null
-        if (held.criteria === next) return { criteria: next, changed: false }
-        await tx
-          .update(space)
-          .set({ criteria: next })
-          .where(eq(space.entityId, input.id))
-        await tx.insert(activity).values({
+        const change = await setSpaceCriteriaLine(
+          tx,
           actorId,
-          verb: 'space.criteria_changed',
-          subjectEntityId: input.id,
-          meta: { from: held.criteria, to: next },
-        })
-        return { criteria: next, changed: true }
+          input.id,
+          input.criteria,
+        )
+        if (change === null) return null
+        if (change.changed) {
+          await tx.insert(activity).values({
+            actorId,
+            verb: 'space.criteria_changed',
+            subjectEntityId: input.id,
+            meta: { from: change.from, to: change.to },
+          })
+        }
+        return { criteria: change.to, changed: change.changed }
       }),
     )
     if (saved === null) return yield* notFound(input.id)

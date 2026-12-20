@@ -4,6 +4,7 @@ import { FAILURE_LINES } from '#/lib/failures'
 import { sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { db } from '@spaces/db'
+import { liveDefinition } from '@spaces/core/writes/standing/read'
 import {
   HEADLINE_OPTIONS,
   canReadNoteSql,
@@ -144,7 +145,8 @@ export const termPageProgram = Effect.fn('termPageProgram')(function* (
 ): Effect.fn.Return<TermPage | null, TermPageFailed | SearchQueryFailed> {
   const head = (yield* query(() =>
     db.execute<HeadRow>(sql`
-      select t.entity_id as id, t.name, t.aliases, t.definition_md,
+      select t.entity_id as id, t.name, t.aliases,
+             ${liveDefinition(sql`t.entity_id`)} as definition_md,
              t.space_id, se.canonical_name as space_name
       from term t
       join entity te on te.id = t.entity_id and te.merged_into_id is null

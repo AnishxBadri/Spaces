@@ -24,6 +24,7 @@ import { truncate } from '../../context/render'
 import { canRead } from '../../read-policy'
 import { sensitivityFor } from '../ai/sensitivity-for'
 import { memosTaggedIn, query, readableNote } from './spaces'
+import { liveCriteria, liveDefinition } from '../standing/read'
 
 /**
  * A space as the subject: the brief a watch's engine turns into its own
@@ -112,7 +113,7 @@ const readBrief = Effect.fn('readBrief')(function* (
         id: space.entityId,
         name: entity.canonicalName,
         path: space.path,
-        criteria: space.criteria,
+        criteria: liveCriteria(space.entityId),
       })
       .from(space)
       .innerJoin(entity, eq(entity.id, space.entityId))
@@ -361,7 +362,13 @@ const readBrief = Effect.fn('readBrief')(function* (
   // ---------- terms scoped to the path ----------
   const terms = (yield* query(() =>
     db
-      .select()
+      .select({
+        entityId: term.entityId,
+        name: term.name,
+        aliases: term.aliases,
+        spaceId: term.spaceId,
+        definitionMd: liveDefinition(term.entityId),
+      })
       .from(term)
       .where(inArray(term.spaceId, pathIds))
       .orderBy(asc(term.name), asc(term.entityId)),

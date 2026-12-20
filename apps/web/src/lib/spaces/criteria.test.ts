@@ -1,8 +1,8 @@
 import { Effect } from 'effect'
-import { and, eq } from 'drizzle-orm'
+import { and, asc, eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import { db } from '@spaces/db'
-import { space } from '@spaces/db/schema'
+import { standingLine } from '@spaces/db/schema'
 import { activity } from '@spaces/db/schema/activity'
 import { setSpaceCriteriaProgram } from '@spaces/core/writes/entities/space'
 import { createSpaceRow } from '#/lib/server/shared'
@@ -10,8 +10,9 @@ import { getSpaceProgram } from './read'
 import { FIXTURE_ACTOR } from '../../../vitest.seed'
 
 /**
- * A space's criteria: edited in place, one activity line per save
- * that changes it, and blank stays blank — never a placeholder stored.
+ * A space's criteria: a dated line superseded on change and ended on a
+ * clear, one activity line per save that changes it, and blank stays blank —
+ * never a placeholder stored.
  */
 
 const me = FIXTURE_ACTOR.id
@@ -30,13 +31,23 @@ const lines = (id: string) =>
       ),
     )
 
+/** Every criteria line of the space, oldest first. */
+const history = (id: string) =>
+  db
+    .select({
+      id: standingLine.id,
+      text: standingLine.text,
+      createdBy: standingLine.createdBy,
+      supersedesId: standingLine.supersedesId,
+      endedAt: standingLine.endedAt,
+      endedBy: standingLine.endedBy,
+    })
+    .from(standingLine)
+    .where(and(eq(standingLine.spaceId, id), eq(standingLine.kind, 'criteria')))
+    .orderBy(asc(standingLine.createdAt))
+
 const stored = async (id: string) =>
-  (
-    await db
-      .select({ criteria: space.criteria })
-      .from(space)
-      .where(eq(space.entityId, id))
-  ).at(0)?.criteria
+  (await Effect.runPromise(getSpaceProgram(id, me))).criteria
 
 describe('space criteria', () => {
   it('writes one activity line per save that changes it', async () => {
@@ -54,9 +65,29 @@ describe('space criteria', () => {
     // The same text again is no save.
     expect((await set(id, sentence)).changed).toBe(false)
     expect(await lines(id)).toHaveLength(1)
+    expect(await history(id)).toHaveLength(1)
 
     const read = await Effect.runPromise(getSpaceProgram(id, me))
     expect(read.criteria).toBe(sentence)
+  })
+
+  it('supersedes the live line on a change and keeps the old one', async () => {
+    const id = await createSpaceRow(`Change ${String(Date.now())}`, null, me)
+    await set(id, 'Climate hardware.')
+    await set(id, 'Grid-scale storage.')
+    const [first, second] = await history(id)
+    expect(first).toMatchObject({
+      text: 'Climate hardware.',
+      createdBy: me,
+      endedBy: me,
+    })
+    expect(first.endedAt).toBeInstanceOf(Date)
+    expect(second).toMatchObject({
+      text: 'Grid-scale storage.',
+      supersedesId: first.id,
+      endedAt: null,
+    })
+    expect(await stored(id)).toBe('Grid-scale storage.')
   })
 
   it('clears to null on a blank save, never a placeholder', async () => {
@@ -65,7 +96,12 @@ describe('space criteria', () => {
     expect(await set(id, '   ')).toEqual({ criteria: null, changed: true })
     expect(await stored(id)).toBeNull()
     expect(await lines(id)).toHaveLength(2)
+    // The clear ends the line and writes none in its place.
+    const rows = await history(id)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.endedAt).toBeInstanceOf(Date)
     expect((await set(id, '')).changed).toBe(false)
+    expect(await history(id)).toHaveLength(1)
   })
 
   it('refuses a space that does not exist', async () => {

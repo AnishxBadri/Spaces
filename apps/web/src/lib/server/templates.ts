@@ -7,6 +7,8 @@ import { activity } from '@spaces/db/schema/activity'
 import { template } from '@spaces/db/schema/templates'
 import { toObjectKind } from '@spaces/core/attributes/registry'
 import { draftAttachmentsSchema } from '@spaces/core/json'
+import { liveDefinition } from '@spaces/core/writes/standing/read'
+import { setTermDefinitionLine } from '@spaces/core/writes/standing/write'
 import { createSpaceRowProgram, requireUser } from './shared'
 import type { Json, ParentSpaceNotFound } from './shared'
 import { input } from './input'
@@ -334,7 +336,7 @@ const saveSpaceAsTemplateProgram = Effect.fn('saveSpaceAsTemplateProgram')(
           .select({
             spaceId: term.spaceId,
             name: term.name,
-            definition: term.definitionMd,
+            definition: liveDefinition(term.entityId),
           })
           .from(term),
       'saveTemplate',
@@ -436,11 +438,13 @@ const stampSpaceManifestProgram = Effect.fn('stampSpaceManifestProgram')(
       )
       yield* serverQuery(
         () =>
-          db.insert(term).values({
-            entityId: ent.id,
-            name: tm.name,
-            definitionMd: tm.definition,
-            spaceId: id,
+          db.transaction(async (tx) => {
+            await tx.insert(term).values({
+              entityId: ent.id,
+              name: tm.name,
+              spaceId: id,
+            })
+            await setTermDefinitionLine(tx, actorId, ent.id, tm.definition)
           }),
         'saveSpace',
       )

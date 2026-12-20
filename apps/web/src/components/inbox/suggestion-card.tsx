@@ -79,6 +79,8 @@ export const SUGGESTION_KIND_WORD: Record<SuggestionKind, string> = {
   file_record: 'File here',
   supersedes: 'Newer version',
   refile_document: 'Re-file',
+  space_untag: 'Remove from space',
+  guidance_line: 'Guidance',
 }
 
 /**

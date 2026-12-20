@@ -5,6 +5,7 @@ import { db } from '@spaces/db'
 import { entity, entityAlias, term } from '@spaces/db/schema'
 import { activity } from '@spaces/db/schema/activity'
 import { normalizeName } from '@spaces/sdk/identity'
+import { setTermDefinitionLine } from '@spaces/core/writes/standing/write'
 
 /**
  * Writing a term: the body of `createTerm` / `updateTerm`, outside the
@@ -139,9 +140,9 @@ export const createTermProgram = Effect.fn('createTermProgram')(function* (
         entityId: ent.id,
         name: input.name,
         aliases: input.aliases,
-        definitionMd: input.definitionMd,
         spaceId: input.spaceId,
       })
+      await setTermDefinitionLine(tx, actorId, ent.id, input.definitionMd)
       await syncTermAliases(tx, ent.id, input.aliases)
       await tx.insert(activity).values({
         actorId,
@@ -153,22 +154,25 @@ export const createTermProgram = Effect.fn('createTermProgram')(function* (
   )
 })
 
+/**
+ * A changed definition supersedes the live line through the standing-line
+ * writer, as `actorId`; an unchanged one writes nothing.
+ */
 export const updateTermProgram = Effect.fn('updateTermProgram')(function* (
+  actorId: string,
   patch: TermPatch,
 ): Effect.fn.Return<{ ok: true }, TermWriteFailed> {
   yield* write(() =>
     db.transaction(async (tx) => {
-      await tx
-        .update(term)
-        .set({
-          ...(patch.name ? { name: patch.name } : {}),
-          ...(patch.aliases ? { aliases: patch.aliases } : {}),
-          ...(patch.definitionMd !== undefined
-            ? { definitionMd: patch.definitionMd }
-            : {}),
-          ...(patch.spaceId !== undefined ? { spaceId: patch.spaceId } : {}),
-        })
-        .where(eq(term.entityId, patch.id))
+      const fields = {
+        ...(patch.name ? { name: patch.name } : {}),
+        ...(patch.aliases ? { aliases: patch.aliases } : {}),
+        ...(patch.spaceId !== undefined ? { spaceId: patch.spaceId } : {}),
+      }
+      if (Object.keys(fields).length > 0)
+        await tx.update(term).set(fields).where(eq(term.entityId, patch.id))
+      if (patch.definitionMd !== undefined)
+        await setTermDefinitionLine(tx, actorId, patch.id, patch.definitionMd)
       if (patch.name) {
         await tx
           .update(entity)

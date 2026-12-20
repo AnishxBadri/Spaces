@@ -4,6 +4,7 @@ import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { document, entity, link, term } from '@spaces/db/schema'
 import { mentionedTermIds, termAutomaton } from '@spaces/core/glossary/terms'
+import { liveDefinition } from '@spaces/core/writes/standing/read'
 
 /**
  * Glossary terms as concept nodes: the editor's term matcher, run over a
@@ -41,7 +42,7 @@ export async function termsVisibleFrom(
       id: term.entityId,
       name: term.name,
       aliases: term.aliases,
-      definitionMd: term.definitionMd,
+      definitionMd: liveDefinition(term.entityId),
     })
     .from(term)
     .where(

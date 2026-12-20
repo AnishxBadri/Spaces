@@ -15,6 +15,7 @@ import {
 } from '@spaces/db/schema'
 import { defineManifest, toManifestJson } from '@spaces/sdk'
 import { jsonRecord, toJson } from '@spaces/core/json'
+import { setSpaceCriteriaLine } from '@spaces/core/writes/standing/write'
 import {
   addSpaceWatchProgram,
   spaceMovingProgram,
@@ -112,8 +113,11 @@ const aSpace = async (
     parentId: parent?.id ?? null,
     slug,
     path,
-    criteria,
   })
+  if (criteria !== null)
+    await db.transaction((tx) =>
+      setSpaceCriteriaLine(tx, null, ent.id, criteria),
+    )
   return { id: ent.id, path }
 }
 

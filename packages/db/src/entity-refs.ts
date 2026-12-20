@@ -30,6 +30,7 @@ import {
   signal,
   spaceWatch,
   spaceWatchDismissal,
+  standingLine,
   storageBinding,
   suggestion,
   task,
@@ -459,6 +460,27 @@ export const ENTITY_REFS: ReadonlyArray<EntityRef> = [
       reason:
         'a scoped term nulled to global would assert its definition in every other space — the collision the scoping exists to prevent',
     },
+    context: { role: 'item', kind: 'glossary', hop: 'standing' },
+  },
+
+  // --- standing lines ----------------------------------------------------
+  {
+    key: 'standing_line.space',
+    table: standingLine,
+    column: standingLine.spaceId,
+    // A space merge, if one is added, must carry the loser's lines — its
+    // criteria history and its guidance — and leave one live criteria line.
+    merge: { kind: 'none', why: 'space kind is not mergeable' },
+    del: { kind: 'cascade' }, // what a space said means nothing once it is gone
+    // Standing text the space brief reads, in the mandate's band.
+    context: { role: 'item', kind: 'mandate', hop: 'standing' },
+  },
+  {
+    key: 'standing_line.term',
+    table: standingLine,
+    column: standingLine.termId,
+    merge: { kind: 'none', why: 'term kind is not mergeable' },
+    del: { kind: 'cascade' }, // a deleted term takes its definitions with it
     context: { role: 'item', kind: 'glossary', hop: 'standing' },
   },
 

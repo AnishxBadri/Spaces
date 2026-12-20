@@ -41,6 +41,7 @@ import type { ContextEdge } from '../../context/types'
 import { documentWidenedSql, noteWidenedSql } from '../read/can-read-sql'
 import { recordRelationsProgram } from '../read/relations'
 import { sensitivityFor } from '../ai/sensitivity-for'
+import { liveDefinition } from '../standing/read'
 import { positionAndPeersProgram } from './position'
 import { assembleSpaceProgram } from './space-subject'
 import {
@@ -785,7 +786,15 @@ export const assembleProgram = Effect.fn('assembleProgram')(function* (
   const haystack =
     `${opts.taskText ?? ''}\n${attrText.join('\n')}`.toLowerCase()
   for (const t of yield* query(() =>
-    db.select().from(term).orderBy(asc(term.name), asc(term.entityId)),
+    db
+      .select({
+        entityId: term.entityId,
+        name: term.name,
+        aliases: term.aliases,
+        definitionMd: liveDefinition(term.entityId),
+      })
+      .from(term)
+      .orderBy(asc(term.name), asc(term.entityId)),
   )) {
     const needles = [t.name, ...t.aliases]
       .map((s) => s.toLowerCase())

@@ -277,6 +277,11 @@ export function proposalLine(item: SuggestionItem, at: LineContext): string {
         ? 'Re-file'
         : `Re-file from ${move.fromName} to ${move.toName}`
     }
+    // No accept path or payload reader yet: the kind's word.
+    case 'space_untag':
+      return 'Remove from space'
+    case 'guidance_line':
+      return 'Guidance'
   }
 }
 

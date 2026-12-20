@@ -13,7 +13,9 @@ import { describe, expect, it } from 'vitest'
 async function deps() {
   const { and, asc, eq } = await import('drizzle-orm')
   const { db } = await import('@spaces/db')
-  const { entityAlias, term } = await import('@spaces/db/schema')
+  const { entityAlias, standingLine, term } = await import('@spaces/db/schema')
+  const { termsVisibleFrom } = await import('./link-terms')
+  const { termPageProgram } = await import('./term-page')
   const { user } = await import('@spaces/db/schema/auth')
   const { createTermProgram, updateTermProgram } = await import('./write-term')
   const { searchAllProgram } = await import('#/lib/search/query')
@@ -30,8 +32,8 @@ async function deps() {
         spaceId: null,
       }),
     )
-  const update = (patch: Parameters<typeof updateTermProgram>[0]) =>
-    Effect.runPromise(updateTermProgram(patch))
+  const update = (patch: Parameters<typeof updateTermProgram>[1]) =>
+    Effect.runPromise(updateTermProgram(me.id, patch))
 
   const aliasRows = (entityId: string) =>
     db
@@ -66,9 +68,36 @@ async function deps() {
         .where(eq(term.entityId, id))
     ).at(0)
 
+  /** Every definition line of the term, oldest first. */
+  const definitions = (termId: string) =>
+    db
+      .select({
+        id: standingLine.id,
+        text: standingLine.text,
+        createdBy: standingLine.createdBy,
+        supersedesId: standingLine.supersedesId,
+        endedAt: standingLine.endedAt,
+        endedBy: standingLine.endedBy,
+      })
+      .from(standingLine)
+      .where(eq(standingLine.termId, termId))
+      .orderBy(asc(standingLine.createdAt))
+
+  const page = async (termId: string) =>
+    (await Effect.runPromise(termPageProgram(me.id, termId)))?.term.definitionMd
+
+  /** What the editor's hover reads: the matcher's term set, global terms in. */
+  const hover = async (termId: string) =>
+    (await termsVisibleFrom(db, termId)).find((t) => t.id === termId)
+      ?.definitionMd
+
   return {
+    me,
     db,
     entityAlias,
+    definitions,
+    page,
+    hover,
     create,
     update,
     aliasRows,
@@ -167,5 +196,46 @@ describe('term alias sync', () => {
         isIdentity: false,
       },
     ])
+  })
+})
+
+describe('term definition lines', () => {
+  it('writes the first line on create, supersedes it on an edit, and the hover and page read the new text', async () => {
+    const d = await deps()
+    const { id } = await d.create('Power usage effectiveness', [])
+    expect(await d.definitions(id)).toEqual([])
+
+    await d.update({ id, definitionMd: 'Facility power over IT power.' })
+    await d.update({ id, definitionMd: 'Total facility power over IT load.' })
+
+    const [first, second] = await d.definitions(id)
+    expect(first).toMatchObject({
+      text: 'Facility power over IT power.',
+      createdBy: d.me.id,
+      endedBy: d.me.id,
+    })
+    expect(first.endedAt).toBeInstanceOf(Date)
+    expect(second).toMatchObject({
+      text: 'Total facility power over IT load.',
+      supersedesId: first.id,
+      endedAt: null,
+    })
+    expect(await d.hover(id)).toBe('Total facility power over IT load.')
+    expect(await d.page(id)).toBe('Total facility power over IT load.')
+  })
+
+  it('ends the line on a clear and writes nothing for unchanged text', async () => {
+    const d = await deps()
+    const { id } = await d.create('Capacity factor', [])
+    await d.update({ id, definitionMd: 'Output over nameplate.' })
+    await d.update({ id, definitionMd: 'Output over nameplate.' })
+    expect(await d.definitions(id)).toHaveLength(1)
+
+    await d.update({ id, definitionMd: '' })
+    const rows = await d.definitions(id)
+    expect(rows).toHaveLength(1)
+    expect(rows.at(0)?.endedAt).toBeInstanceOf(Date)
+    expect(await d.hover(id)).toBe('')
+    expect(await d.page(id)).toBe('')
   })
 })

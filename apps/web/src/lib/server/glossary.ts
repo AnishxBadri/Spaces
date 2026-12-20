@@ -3,6 +3,7 @@ import { asc, eq, isNull, or, sql } from 'drizzle-orm'
 import { Effect, Schema } from 'effect'
 import { db } from '@spaces/db'
 import { entity, space, term } from '@spaces/db/schema'
+import { liveDefinition } from '@spaces/core/writes/standing/read'
 import { requireUser } from './shared'
 import { input } from './input'
 import { serverQueryIn } from './query'
@@ -32,7 +33,7 @@ const listTermsProgram = Effect.fn('listTermsProgram')(function* (
         id: term.entityId,
         name: term.name,
         aliases: term.aliases,
-        definitionMd: term.definitionMd,
+        definitionMd: liveDefinition(term.entityId),
         spaceId: term.spaceId,
         spaceName: entity.canonicalName,
       })
@@ -118,10 +119,10 @@ export const createTerm = createServerFn({ method: 'POST' })
 export const updateTerm = createServerFn({ method: 'POST' })
   .validator(input(updateTermInput))
   .handler(async ({ data }) => {
-    await requireUser()
+    const u = await requireUser()
     const { updateTermProgram } = await import('../glossary/write-term')
     const { effectFn } = await import('./effect')
-    return effectFn(updateTermProgram)(termPatchOf(data))
+    return effectFn(updateTermProgram)(u.id, termPatchOf(data))
   })
 
 /**

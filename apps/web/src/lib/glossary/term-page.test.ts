@@ -15,6 +15,8 @@ async function deps() {
   const schema = await import('@spaces/db/schema')
   const { user } = await import('@spaces/db/schema/auth')
   const { termPageProgram } = await import('./term-page')
+  const { setTermDefinitionLine } =
+    await import('@spaces/core/writes/standing/write')
 
   const me = (await db.select({ id: user.id }).from(user).limit(1)).at(0)
   if (!me) throw new Error('the test seed has no user')
@@ -62,9 +64,11 @@ async function deps() {
       entityId: id,
       name,
       aliases,
-      definitionMd: `${name}, defined.`,
       spaceId,
     })
+    await db.transaction((tx) =>
+      setTermDefinitionLine(tx, null, id, `${name}, defined.`),
+    )
     return id
   }
 

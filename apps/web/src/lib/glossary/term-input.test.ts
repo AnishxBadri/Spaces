@@ -17,6 +17,7 @@ async function deps() {
   const { input } = await import('#/lib/server/input')
   const { createTermInput, termPatchOf, updateTermInput } =
     await import('./term-input')
+  const { liveDefinition } = await import('@spaces/core/writes/standing/read')
 
   const me = (await db.select({ id: user.id }).from(user).limit(1)).at(0)
   if (!me) throw new Error('the test seed has no user')
@@ -34,7 +35,7 @@ async function deps() {
   }
   const update = (data: typeof updateTermInput.Encoded) =>
     Effect.runPromise(
-      updateTermProgram(termPatchOf(input(updateTermInput)(data))),
+      updateTermProgram(me.id, termPatchOf(input(updateTermInput)(data))),
     )
 
   const termRow = async (id: string) =>
@@ -43,7 +44,7 @@ async function deps() {
         .select({
           name: term.name,
           aliases: term.aliases,
-          definitionMd: term.definitionMd,
+          definitionMd: liveDefinition(term.entityId),
         })
         .from(term)
         .where(eq(term.entityId, id))

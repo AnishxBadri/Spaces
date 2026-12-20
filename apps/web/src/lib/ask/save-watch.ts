@@ -6,6 +6,7 @@ import { askThread, askTurn, entity, space } from '@spaces/db/schema'
 import { activity } from '@spaces/db/schema/activity'
 import { discoverProgram } from '@spaces/core/writes/ports/discover'
 import { liveSpaceOf } from '@spaces/core/writes/watches/run'
+import { liveCriteria } from '@spaces/core/writes/standing/read'
 import type { FormValues } from '#/lib/integrations/settings-form'
 import { createSpaceRow } from '#/lib/server/shared'
 import {
@@ -115,7 +116,7 @@ const targetSpaceProgram = Effect.fn('ask.saveWatch.space')(function* (
       .select({
         id: space.entityId,
         name: entity.canonicalName,
-        criteria: space.criteria,
+        criteria: liveCriteria(space.entityId),
       })
       .from(space)
       .innerJoin(entity, eq(entity.id, space.entityId))
@@ -314,7 +315,7 @@ export const saveWatchSetupProgram = Effect.fn('ask.saveWatchSetup')(
           id: space.entityId,
           name: entity.canonicalName,
           path: space.path,
-          criteria: space.criteria,
+          criteria: liveCriteria(space.entityId),
         })
         .from(space)
         .innerJoin(entity, eq(entity.id, space.entityId))

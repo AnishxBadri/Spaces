@@ -57,6 +57,13 @@ export const suggestionKind = pgEnum('suggestion_kind', [
   // record: accepting moves its filing edge from one to the other, by the
   // accepter. Never a silent re-file.
   'refile_document',
+  // A space a record may no longer belong in: accepting would remove the
+  // filing. No accept path yet.
+  'space_untag',
+  // A guidance line for the fund, a space or a person: accepting would write
+  // it through the standing-line writer. No accept path yet. The fund's and
+  // a person's have no record, so `entity_id` is null.
+  'guidance_line',
 ])
 
 export const suggestionStatus = pgEnum('suggestion_status', [
@@ -71,7 +78,8 @@ export const suggestion = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     /**
      * The record the proposal is about. Null only for a kind with no record
-     * yet (`add_record`), whose space is `payload.spaceId`.
+     * yet (`add_record`, whose space is `payload.spaceId`) or none at all (a
+     * `guidance_line` for the fund or a person).
      */
     entityId: uuid('entity_id').references(() => entity.id),
     kind: suggestionKind('kind').notNull(),
@@ -146,10 +154,12 @@ export const suggestion = pgTable(
     uniqueIndex('suggestion_open_discovery_unique')
       .on(sql`(${t.payload} ->> 'spaceId')`, sql`(${t.payload} ->> 'domain')`)
       .where(sql`${t.status} = 'open' AND suggestion_is_discovery(${t.kind})`),
-    // A record kind always names its record.
+    // A record kind always names its record. `suggestion_entity_optional`
+    // is IMMUTABLE for the reason `suggestion_is_discovery` is, and separate
+    // from it so the discovery index keeps its meaning.
     check(
       'suggestion_entity_present',
-      sql`${t.entityId} IS NOT NULL OR suggestion_is_discovery(${t.kind})`,
+      sql`${t.entityId} IS NOT NULL OR suggestion_entity_optional(${t.kind})`,
     ),
     // Decided ⇔ someone decided it, when. An open row carries neither.
     check(

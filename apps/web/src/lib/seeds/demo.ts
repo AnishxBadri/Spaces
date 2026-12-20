@@ -18,6 +18,7 @@ import type { WorkspaceSettings } from '@spaces/db/schema/workspace'
 import { resolveEntity } from '@spaces/core/writes/entities/resolve'
 import { setValues } from '@spaces/core/writes/attributes/values'
 import { deleteEntityProgram } from '@spaces/core/writes/entities/delete'
+import { setTermDefinitionLine } from '@spaces/core/writes/standing/write'
 
 /**
  * Demo data — opt-in at setup, never automatic.
@@ -236,12 +237,14 @@ export async function seedDemoData(
       })
       .returning({ id: entity.id })
     born.push(ent.id)
-    await db.insert(term).values({
-      entityId: ent.id,
-      name: t.name,
-      aliases: t.aliases,
-      definitionMd: t.definition,
-      spaceId: spaceIds.get(t.space) ?? null,
+    await db.transaction(async (tx) => {
+      await tx.insert(term).values({
+        entityId: ent.id,
+        name: t.name,
+        aliases: t.aliases,
+        spaceId: spaceIds.get(t.space) ?? null,
+      })
+      await setTermDefinitionLine(tx, userId, ent.id, t.definition)
     })
   }
 

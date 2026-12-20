@@ -61,8 +61,12 @@ export function decisionWords(
       const claim = page === null ? null : readIdentityPayload(item.payload)
       return words(claim === null ? 'Accept' : `File under ${claim.name}`)
     }
+    // `space_untag` and `guidance_line` have no accept path yet; accept
+    // refuses both by name.
     case 'attribute_patch':
     case 'document_kind':
+    case 'space_untag':
+    case 'guidance_line':
       return words('Accept')
   }
 }

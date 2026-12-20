@@ -43,6 +43,7 @@ import {
 import { objectIdForKindAsync } from '@spaces/core/writes/attributes/objects'
 import { getRegistry, setValues } from '@spaces/core/writes/attributes/values'
 import { resolveEntity } from '@spaces/core/writes/entities/resolve'
+import { setTermDefinitionLine } from '@spaces/core/writes/standing/write'
 import { recomputeInteractionStats } from '@spaces/core/writes/interactions/stats'
 import { enqueueSourceEmbed } from '#/lib/ai/enqueue-embed'
 import { storage } from '@spaces/core/writes/storage'
@@ -3125,12 +3126,14 @@ async function seedTerms(spaces: Ids, userId: string): Promise<number> {
         createdBy: userId,
       })
       .returning({ id: entity.id })
-    await db.insert(term).values({
-      entityId: ent.id,
-      name: t.name,
-      aliases: t.aliases,
-      definitionMd: t.definition,
-      spaceId: spaces.get(t.space) ?? null,
+    await db.transaction(async (tx) => {
+      await tx.insert(term).values({
+        entityId: ent.id,
+        name: t.name,
+        aliases: t.aliases,
+        spaceId: spaces.get(t.space) ?? null,
+      })
+      await setTermDefinitionLine(tx, userId, ent.id, t.definition)
     })
     created++
   }

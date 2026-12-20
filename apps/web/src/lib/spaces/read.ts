@@ -25,6 +25,7 @@ import {
   space,
   term,
 } from '@spaces/db/schema'
+import { liveCriteria } from '@spaces/core/writes/standing/read'
 import {
   spaceInheritedSourcesProgram,
   spaceSourcesProgram,
@@ -264,7 +265,7 @@ export const getSpaceProgram = Effect.fn('getSpaceProgram')(function* (
         parentId: space.parentId,
         isSeeded: space.isSeeded,
         archivedAt: space.archivedAt,
-        criteria: space.criteria,
+        criteria: liveCriteria(space.entityId),
         createdAt: entity.createdAt,
       })
       .from(space)
