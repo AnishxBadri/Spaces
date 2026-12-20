@@ -4,9 +4,11 @@ import { db } from '@spaces/db'
 import { entity, note } from '@spaces/db/schema'
 import { activity } from '@spaces/db/schema/activity'
 import { template } from '@spaces/db/schema/templates'
+import { blocksToMarkdown } from '@spaces/core/notes/markdown-blocks'
 import { canRead } from '@spaces/core/read-policy'
 import type { Json } from '@spaces/core/json'
 import type { Tx } from '@spaces/core/writes/attributes/values'
+import { openedNoteBody } from './opened-body'
 import {
   NoteRowMissing,
   NotesQueryFailed,
@@ -58,6 +60,8 @@ function stripMentions(node: Json): Json {
  * Capture. A template stamps a genre, not just a shape, so the source note's
  * kind is captured with its body (a memo saves `note_kind = 'memo'`).
  * Mentions are stripped and the body is a copy.
+ * - The body is the document the note opens with, so a note that has text
+ *   but no stored document captures its text rather than an empty template.
  */
 export const captureNoteTemplateProgram = Effect.fn('captureNoteTemplate')(
   function* (userId: string, input: { noteId: string; name: string }) {
@@ -65,6 +69,7 @@ export const captureNoteTemplateProgram = Effect.fn('captureNoteTemplate')(
       db
         .select({
           bodyJson: note.bodyJson,
+          bodyMd: note.bodyMd,
           kind: note.kind,
           authorId: note.authorId,
           visibility: note.visibility,
@@ -74,7 +79,7 @@ export const captureNoteTemplateProgram = Effect.fn('captureNoteTemplate')(
     )).at(0)
     if (!row || !canRead({ id: userId }, row))
       return yield* new NoteTemplateRefused({ message: 'Note not found' })
-    const body = stripMentions(row.bodyJson ?? [])
+    const body = stripMentions(openedNoteBody(row) ?? [])
     const t = (yield* notesQuery(() =>
       db
         .insert(template)
@@ -157,15 +162,18 @@ const stampInTx = Effect.fn('stampNoteTemplateInTx')(function* (
     return yield* new NoteRowMissing({
       message: 'note entity insert returned no row',
     })
-  // Copy, not reference — divergence after stamping is the point.
+  // Copy, not reference — divergence after stamping is the point. The text
+  // is serialized from the document in the same write: `tsv` is generated
+  // from `body_md`, so search finds the note before its first edit.
+  const bodyJson = Array.isArray(t.body) ? t.body : []
   yield* notesQuery(() =>
     tx.insert(note).values({
       entityId: ent.id,
       authorId: userId,
       title: t.name,
       ...(t.noteKind ? { kind: t.noteKind } : {}),
-      bodyJson: Array.isArray(t.body) ? t.body : [],
-      bodyMd: '',
+      bodyJson,
+      bodyMd: blocksToMarkdown(bodyJson),
     }),
   )
   yield* notesQuery(() =>

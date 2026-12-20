@@ -29,7 +29,8 @@ async function makeNote(opts: {
   tag: string
   authorId: string
   kind: 'note' | 'memo'
-  bodyJson?: NoteBody
+  bodyJson?: NoteBody | null
+  bodyMd?: string
 }): Promise<string> {
   const { db } = await import('@spaces/db')
   const { entity, note } = await import('@spaces/db/schema')
@@ -46,13 +47,16 @@ async function makeNote(opts: {
     authorId: opts.authorId,
     title: `Tpl ${opts.tag}`,
     kind: opts.kind,
-    bodyJson: opts.bodyJson ?? [
-      {
-        type: 'paragraph',
-        content: [{ type: 'text', text: 'Thesis', styles: {} }],
-      },
-    ],
-    bodyMd: 'Thesis',
+    bodyJson:
+      opts.bodyJson === undefined
+        ? [
+            {
+              type: 'paragraph',
+              content: [{ type: 'text', text: 'Thesis', styles: {} }],
+            },
+          ]
+        : opts.bodyJson,
+    bodyMd: opts.bodyMd ?? 'Thesis',
   })
   return ent.id
 }
@@ -68,6 +72,7 @@ async function readNote(noteId: string) {
         title: note.title,
         kind: note.kind,
         bodyJson: note.bodyJson,
+        bodyMd: note.bodyMd,
       })
       .from(note)
       .where(eq(note.entityId, noteId))
@@ -205,5 +210,82 @@ describe('note template kind', () => {
       .from(link)
       .where(eq(link.fromEntityId, stampedId))
     expect(edges).toEqual([])
+  })
+})
+
+describe('note template text and document', () => {
+  it('captures a note that has text but no stored document', async () => {
+    const { captureNoteTemplate } = await import('#/lib/notes/templates')
+    const tag = randomUUID().slice(0, 8)
+    const me = await actorId()
+    const sourceId = await makeNote({
+      tag,
+      authorId: me,
+      kind: 'memo',
+      bodyJson: null,
+      bodyMd: `## Thesis\n\nWhy ${tag} wins\n`,
+    })
+
+    const { id: templateId } = await captureNoteTemplate(me, {
+      noteId: sourceId,
+      name: `Text only ${tag}`,
+    })
+    const body = (await readTemplate(templateId))?.body
+    expect(Array.isArray(body) && body.length).toBe(2)
+    const stored = JSON.stringify(body)
+    expect(stored).toContain('Thesis')
+    expect(stored).toContain(`Why ${tag} wins`)
+  })
+
+  it('stamps a note whose text is written with it, so search finds it at once', async () => {
+    const { db } = await import('@spaces/db')
+    const { note } = await import('@spaces/db/schema')
+    const { template } = await import('@spaces/db/schema/templates')
+    const { and, eq } = await import('drizzle-orm')
+    const { blocksToMarkdown } =
+      await import('@spaces/core/notes/markdown-blocks')
+    const { notesSearchSql } = await import('#/lib/notes/notes-filter-sql')
+    const { stampNoteTemplate } = await import('#/lib/notes/templates')
+    const tag = randomUUID().slice(0, 8)
+    const word = `zephyrine${tag.replace(/[^a-z]/g, '')}`
+    const me = await actorId()
+
+    const [t] = await db
+      .insert(template)
+      .values({
+        kind: 'note',
+        noteKind: 'note',
+        name: `Debrief ${tag}`,
+        body: [
+          {
+            type: 'heading',
+            props: { level: 2 },
+            content: [{ type: 'text', text: 'Agenda', styles: {} }],
+            children: [],
+          },
+          {
+            type: 'paragraph',
+            content: [{ type: 'text', text: `Ask about ${word}`, styles: {} }],
+            children: [],
+          },
+        ],
+        createdBy: me,
+      })
+      .returning({ id: template.id })
+
+    const { id: stampedId } = await stampNoteTemplate(me, {
+      templateId: t.id,
+    })
+    const stamped = await readNote(stampedId)
+    expect(stamped?.bodyMd).toBe(`## Agenda\n\nAsk about ${word}\n`)
+    expect(stamped?.bodyMd).toBe(blocksToMarkdown(stamped?.bodyJson ?? []))
+
+    const search = notesSearchSql(word)
+    expect(search).not.toBeNull()
+    const hits = await db
+      .select({ id: note.entityId })
+      .from(note)
+      .where(and(eq(note.entityId, stampedId), search ?? undefined))
+    expect(hits).toEqual([{ id: stampedId }])
   })
 })
