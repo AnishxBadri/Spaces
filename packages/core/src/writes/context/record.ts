@@ -12,8 +12,9 @@ import { assembleProgram } from './assemble'
 import { resolveRefsProgram } from './names'
 
 /**
- * The record page's Context section, as one program: assemble the record for
- * the requesting user, then label every item's ref for a person to read. The
+ * A record's context as one program, behind `get_context`: assemble the
+ * record for the requesting user, then label every item's ref for a person
+ * to read. The
  * clock and the budget are arguments — the caller stamps them at its
  * boundary — so this stays as deterministic as the assembler is.
  * Declares the `SimilarLane` service rather than importing the embedding
@@ -57,15 +58,17 @@ export type RecordContextInput = {
   /** The judgment-memory mode — `AssembleOptions.similar`. */
   similar?: boolean | undefined
   /**
-   * Task text — `AssembleOptions.taskText`, the lexical lane. The record page
-   * never sends one; the MCP `get_context` tool passes its `task`.
+   * Task text — `AssembleOptions.taskText`, the lexical lane. The MCP
+   * `get_context` tool passes its `task`.
    */
   taskText?: string | undefined
+  /** A space id to ask from — `AssembleOptions.space`. */
+  space?: string | undefined
   /** `AssembleOptions.excludeSensitive`: set by an AI caller on a non-local route. */
   excludeSensitive?: boolean | undefined
 }
 
-/** The Context section's default budget; the MCP tool's too. */
+/** The budget `get_context` takes when it is given none. */
 export const DEFAULT_BUDGET_CHARS = 8000
 
 export const recordContextProgram = Effect.fn('recordContextProgram')(
@@ -116,6 +119,7 @@ export const recordContextProgram = Effect.fn('recordContextProgram')(
         similar: input.similar,
         taskText: input.taskText,
         excludeSensitive: input.excludeSensitive,
+        space: input.space,
       },
     )
     // A pin that cannot be read only hides the toggle; the mode itself,

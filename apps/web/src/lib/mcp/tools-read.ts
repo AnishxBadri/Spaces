@@ -380,7 +380,7 @@ type FiledSpace = { id: string; path: string }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** A space by id or exact name; a shared name refuses with the candidates. */
-const resolveSpaceProgram = Effect.fn('resolveSpaceProgram')(function* (
+export const resolveSpaceProgram = Effect.fn('resolveSpaceProgram')(function* (
   ref: string,
 ): Effect.fn.Return<FiledSpace, McpToolRefused | McpToolQueryFailed> {
   const wanted = ref.trim()

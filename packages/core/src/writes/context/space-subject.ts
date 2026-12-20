@@ -13,6 +13,7 @@ import {
   liveChainOf,
   mandateCandidate,
   nearestFirst,
+  pathTerms,
   query,
   rankChecked,
   revealed,
@@ -22,8 +23,8 @@ import type { NoteGate } from './spaces'
 
 /**
  * A space as the assembler's subject: its path, criteria, subspace tree
- * with counts, companies grouped by stage, memos, its ancestors' criteria
- * and terms, from the brief.
+ * with counts, companies grouped by stage, memos, its ancestors' criteria,
+ * its path's terms and the workspace-wide terms the question names.
  * - Read as the asker: memos by `canRead`; nothing sensitive is cut, the
  *   result is marked sensitive instead and its egress gate decides.
  * - Every piece is a candidate, ranked and capped like any other.
@@ -52,7 +53,13 @@ const treeIds = (node: SpaceBriefNode): Array<string> => [
 export const assembleSpaceProgram = Effect.fn('assembleSpaceProgram')(
   function* (
     spaceId: string,
-    opts: { user: { id: string }; asOf: string; budgetChars: number },
+    opts: {
+      user: { id: string }
+      asOf: string
+      budgetChars: number
+      /** The question's text: a workspace-wide term it names enters. */
+      taskText?: string | undefined
+    },
   ): Effect.fn.Return<
     SpaceAssembly,
     ContextQueryFailed | ContextEntityNotFound | ContextLeak
@@ -200,29 +207,31 @@ export const assembleSpaceProgram = Effect.fn('assembleSpaceProgram')(
     // ---------- standing: the mandate, the ancestors' criteria, terms ----------
     const mandate = yield* mandateCandidate(opts.user.id, noteRows)
     if (mandate !== null) candidates.push(mandate)
-    // Its own criteria is a hop-0 fact above; its ancestors' stand, nearest
-    // first, as they would for a company filed here.
     const own = (yield* query(() =>
       db.select({ path: space.path }).from(space).where(eq(space.entityId, id)),
     )).at(0)
     if (own !== undefined) {
-      const above = (yield* liveChainOf([own.path])).filter((s) => s.id !== id)
+      const chain = yield* liveChainOf([own.path])
+      // Its own criteria is a hop-0 fact above; its ancestors' stand, nearest
+      // first, as they would for a company filed here.
       candidates.push(
-        ...(yield* standingLinesOf(nearestFirst(above, [own.path]), {
-          readerId: opts.user.id,
-          guidance: false,
+        ...(yield* standingLinesOf(
+          nearestFirst(
+            chain.filter((s) => s.id !== id),
+            [own.path],
+          ),
+          { readerId: opts.user.id, guidance: false },
+        )),
+      )
+      // Every term on its path, the nearer shadowing; a workspace-wide one
+      // when the question or its own criteria names it.
+      candidates.push(
+        ...(yield* pathTerms(chain, [own.path], {
+          haystack: `${opts.taskText ?? ''}\n${brief.space.criteria ?? ''}`,
+          scopedAlways: true,
         })),
       )
     }
-    for (const t of brief.terms)
-      candidates.push({
-        ref: t.ref,
-        kind: 'glossary',
-        text: `${t.name}: ${t.definition}`,
-        entityIds: [t.ref.slice('term:'.length)],
-        at: null,
-        hop: 'standing',
-      })
 
     const result = yield* rankChecked(candidates, noteRows, opts)
     return {

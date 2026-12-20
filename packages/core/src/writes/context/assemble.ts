@@ -14,7 +14,6 @@ import {
   note,
   signal,
   space,
-  term,
 } from '@spaces/db/schema'
 import { user } from '@spaces/db/schema/auth'
 import { interaction, interactionEntity } from '@spaces/db/schema/interactions'
@@ -41,7 +40,6 @@ import type { ContextEdge } from '../../context/types'
 import { documentWidenedSql, noteWidenedSql } from '../read/can-read-sql'
 import { recordRelationsProgram } from '../read/relations'
 import { sensitivityFor } from '../ai/sensitivity-for'
-import { liveDefinition } from '../standing/read'
 import { positionAndPeersProgram } from './position'
 import { assembleSpaceProgram } from './space-subject'
 import {
@@ -49,6 +47,7 @@ import {
   mandateCandidate,
   memosTaggedIn,
   nearestFirst,
+  pathTerms,
   query,
   rankChecked,
   readableDocument,
@@ -99,6 +98,13 @@ export type AssembleOptions = {
    * assembly is unchanged.
    */
   excludeSensitive?: boolean | undefined
+  /**
+   * A space id to ask from: the criteria, guidance and terms come from that
+   * space's path alone, whether or not the record is filed there. The
+   * record's own material is unchanged. A space subject is its own path and
+   * ignores it.
+   */
+  space?: string | undefined
 }
 
 export type AssembleResult = RankResult & {
@@ -132,6 +138,22 @@ const edgeOf = (relation: string): ContextEdge =>
   relation === 'supersedes'
     ? relation
     : 'mentions'
+
+/** The live chain of the space a question is asked from, and its path. */
+const askedFrom = Effect.fn('askedFrom')(function* (spaceId: string) {
+  const at = (yield* query(() =>
+    db
+      .select({ path: space.path })
+      .from(space)
+      .where(eq(space.entityId, spaceId)),
+  )).at(0)
+  if (at === undefined)
+    return yield* new ContextEntityNotFound({
+      id: spaceId,
+      message: 'Space not found',
+    })
+  return { chain: yield* liveChainOf([at.path]), filed: [at.path] }
+})
 
 export const assembleProgram = Effect.fn('assembleProgram')(function* (
   scope: AssembleScope,
@@ -786,43 +808,26 @@ export const assembleProgram = Effect.fn('assembleProgram')(function* (
   // ---------- standing: mandate, the path's lines, glossary ----------
   const standingMandate = yield* mandateCandidate(userId, noteRows)
   if (standingMandate !== null) candidates.push(standingMandate)
+  // The paths standing text is read along: the record's filings, or the one
+  // space the question is asked from.
+  const along =
+    opts.space === undefined
+      ? { chain, filed: tags.map((t) => t.path) }
+      : yield* askedFrom(opts.space)
   // Criteria and guidance flow down the tree: every live space on every
-  // path the record is filed under speaks, nearest first.
+  // path speaks, nearest first.
   candidates.push(
-    ...(yield* standingLinesOf(
-      nearestFirst(
-        chain,
-        tags.map((t) => t.path),
-      ),
-      { readerId: userId, guidance: true },
-    )),
+    ...(yield* standingLinesOf(nearestFirst(along.chain, along.filed), {
+      readerId: userId,
+      guidance: true,
+    })),
   )
-  const haystack =
-    `${opts.taskText ?? ''}\n${attrText.join('\n')}`.toLowerCase()
-  for (const t of yield* query(() =>
-    db
-      .select({
-        entityId: term.entityId,
-        name: term.name,
-        aliases: term.aliases,
-        definitionMd: liveDefinition(term.entityId),
-      })
-      .from(term)
-      .orderBy(asc(term.name), asc(term.entityId)),
-  )) {
-    const needles = [t.name, ...t.aliases]
-      .map((s) => s.toLowerCase())
-      .filter(Boolean)
-    if (!needles.some((n) => haystack.includes(n))) continue
-    candidates.push({
-      ref: ref.term(t.entityId),
-      kind: 'glossary',
-      text: `${t.name}: ${truncate(t.definitionMd, 600)}`,
-      entityIds: [t.entityId],
-      at: null,
-      hop: 'standing',
-    })
-  }
+  candidates.push(
+    ...(yield* pathTerms(along.chain, along.filed, {
+      haystack: `${opts.taskText ?? ''}\n${attrText.join('\n')}`,
+      scopedAlways: false,
+    })),
+  )
 
   // ---------- sideways: judgment memory (mode `similar` only) ----------
   if (opts.similar === true) {

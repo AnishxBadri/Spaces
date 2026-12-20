@@ -25,6 +25,7 @@ import {
   portfolioSummaryProgram,
   queryRecordsInput,
   queryRecordsProgram,
+  resolveSpaceProgram,
   searchRecordsProgram,
 } from './tools-read'
 import { decoderFor, modelSchema, toolInputSchema } from './input-schema'
@@ -177,7 +178,7 @@ const getContext = defineTool({
   name: 'get_context',
   title: 'Record context',
   description:
-    'What Spaces knows about one record — its attributes, history, notes, memos, documents, the full path of every space it is filed in, the other companies in its leaf space, and tasks — ranked and trimmed to a character budget, each item with a citation. Exactly what the record page’s Context section shows the same person. A space answers as a market: its path, subspace tree with counts, companies by stage, memos and terms. A document answers with its own pages first. Pass an id, or an exact name.',
+    'What Spaces knows about one record — its attributes, history, notes, memos, documents, the full path of every space it is filed in, the other companies in its leaf space, tasks, and the criteria, guidance and terms of the spaces on its paths — ranked and trimmed to a character budget, each item with a citation. Pass `space` to ask from a space: the criteria, guidance and terms then come from that space’s path alone, whether or not the record is filed there. A space answers as a market: its path, subspace tree with counts, companies by stage, memos and terms. A document answers with its own pages first. Pass an id, or an exact name.',
   decoder: Schema.Struct({
     entity: recordRef,
     task: Schema.optional(
@@ -191,12 +192,20 @@ const getContext = defineTool({
         description: `Character budget; default ${String(DEFAULT_BUDGET_CHARS)}`,
       }),
     ),
+    space: Schema.optional(
+      nonEmpty.annotate({
+        description:
+          'A space to ask from (its id, or its exact name): its path’s criteria, guidance and terms stand in for the record’s own',
+      }),
+    ),
   }),
   annotations: readOnly,
-  run: (caller, { entity, task, budget }) =>
+  run: (caller, { entity, task, budget, space }) =>
     Effect.gen(function* () {
       const me = { id: caller.userId }
       const entityId = yield* resolveEntityRefProgram(me, entity)
+      const from =
+        space === undefined ? undefined : yield* resolveSpaceProgram(space)
       return yield* recordContextProgram({
         entityId,
         user: me,
@@ -205,6 +214,7 @@ const getContext = defineTool({
         similar: false,
         taskText: task?.trim() ? task.trim() : undefined,
         excludeSensitive: caller.excludeSensitive === true,
+        space: from?.id,
       }).pipe(Effect.provide(SimilarLaneLive))
     }),
   // Everything the context is about — a space's subspaces and members too —

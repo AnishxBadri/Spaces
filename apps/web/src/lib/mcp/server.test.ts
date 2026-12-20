@@ -323,6 +323,7 @@ describe('an MCP client with a per-user token', () => {
     expect(Object.keys(ctx?.inputSchema.properties ?? {}).sort()).toEqual([
       'budget',
       'entity',
+      'space',
       'task',
     ])
     expect(ctx?.inputSchema.required).toEqual(['entity'])

@@ -10,6 +10,7 @@ import {
   mandate,
   note,
   space,
+  term,
 } from '@spaces/db/schema'
 import { lineLabel } from '../../context/cite'
 import { ContextLeak, ContextQueryFailed } from '../../context/errors'
@@ -20,12 +21,17 @@ import { truncate } from '../../context/render'
 import { fmtMoney } from '../../portfolio/format'
 import { canRead } from '../../read-policy'
 import { documentWidenedSql, noteWidenedSql } from '../read/can-read-sql'
-import { liveCriteriaOn, liveGuidanceFor } from '../standing/read'
+import {
+  liveCriteriaOn,
+  liveDefinition,
+  liveGuidanceFor,
+} from '../standing/read'
 
 /**
  * The builders the assembler, its space subject and the watch brief share:
  * the live ancestor chain of some spaces, the memos tagged into them, the
- * mandate, and the ranked, `canRead`-checked output.
+ * mandate, the standing lines and terms along a path, and the ranked,
+ * `canRead`-checked output.
  * - `canRead` is applied in SQL: a note or a document is readable when
  *   shared, the reader's own, or an email widened to them. An
  *   integration authors neither, so it reads shared only.
@@ -184,6 +190,90 @@ export const standingLinesOf = Effect.fn('standingLinesOf')(function* (
     if (g.userId === null && g.spaceId === null)
       out.push(line('guidance', g, { spaceId: null, personal: false }))
   return out
+})
+
+/** What a term's definition enters as. */
+const TERM_MAX = 600
+
+/**
+ * The glossary a question reads along some paths, as standing items:
+ * - a workspace-wide term enters when its name or an alias appears in
+ *   `haystack`;
+ * - a term scoped to a space in `chain` enters the same way, or always with
+ *   `scopedAlways`; a term scoped anywhere else never does;
+ * - two scoped terms that share a name (ignoring case) on one of `filed`'s
+ *   paths: the nearer space's enters, its ancestor's does not. On two
+ *   different paths both enter.
+ * A scoped term is labelled with its space: `stage (in Aerospace): …`.
+ */
+export const pathTerms = Effect.fn('pathTerms')(function* (
+  chain: ReadonlyArray<{ id: string; path: string }>,
+  filed: ReadonlyArray<string>,
+  opts: { haystack: string; scopedAlways: boolean },
+) {
+  const chainIds = chain.map((s) => s.id)
+  const rows = yield* query(() =>
+    db
+      .select({
+        entityId: term.entityId,
+        name: term.name,
+        aliases: term.aliases,
+        spaceId: term.spaceId,
+        spaceName: entity.canonicalName,
+        spacePath: space.path,
+        definitionMd: liveDefinition(term.entityId),
+      })
+      .from(term)
+      .leftJoin(space, eq(space.entityId, term.spaceId))
+      .leftJoin(entity, eq(entity.id, term.spaceId))
+      .where(
+        chainIds.length === 0
+          ? isNull(term.spaceId)
+          : or(isNull(term.spaceId), inArray(term.spaceId, chainIds)),
+      )
+      .orderBy(asc(term.name), asc(term.entityId)),
+  )
+  const haystack = opts.haystack.toLowerCase()
+  const named = (t: (typeof rows)[number]) =>
+    [t.name, ...t.aliases]
+      .map((s) => s.toLowerCase())
+      .filter(Boolean)
+      .some((n) => haystack.includes(n))
+  const entering = rows.filter((t) =>
+    t.spaceId === null ? named(t) : opts.scopedAlways || named(t),
+  )
+  const onPath = (p: string, f: string) => f === p || f.startsWith(`${p}.`)
+  // The nearest scoped definition of each word on each path speaks for it.
+  const nearest = new Set<string>()
+  for (const f of filed) {
+    const byWord = new Map<string, { entityId: string; depth: number }>()
+    for (const t of entering) {
+      if (t.spacePath === null || !onPath(t.spacePath, f)) continue
+      const word = t.name.toLowerCase()
+      const depth = t.spacePath.split('.').length
+      const had = byWord.get(word)
+      if (had === undefined || depth > had.depth)
+        byWord.set(word, { entityId: t.entityId, depth })
+    }
+    for (const { entityId } of byWord.values()) nearest.add(entityId)
+  }
+  return entering.flatMap((t): Array<Candidate> => {
+    if (t.spaceId !== null && !nearest.has(t.entityId)) return []
+    const label =
+      t.spaceId === null || t.spaceName === null
+        ? t.name
+        : `${t.name} (in ${t.spaceName})`
+    return [
+      {
+        ref: ref.term(t.entityId),
+        kind: 'glossary',
+        text: `${label}: ${truncate(t.definitionMd, TERM_MAX)}`,
+        entityIds: [t.entityId],
+        at: null,
+        hop: 'standing',
+      },
+    ]
+  })
 })
 
 /** The memos tagged into these spaces that `readerId` may read. */
