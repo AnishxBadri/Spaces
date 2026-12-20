@@ -3,6 +3,7 @@ import { uuid } from '../job-data'
 import { QUEUES } from '@spaces/core/queue/names'
 import { embedDocumentProgram } from '#web/lib/ai/embed-document'
 import type { EmbedDocumentInput } from '#web/lib/ai/embed-document'
+import { causeText } from '../cause-text'
 import { JobPermanent, JobRetryable } from '../run-job'
 import type { JobDef } from '../run-job'
 
@@ -53,16 +54,24 @@ export const runEmbedDocument = (
             reason: `${String(err.chunks)} chunk(s) written without vectors: ${err.reason}`,
           }),
         ),
-      EmbedDocumentReadFailed: () =>
+      EmbedDocumentReadFailed: (e) =>
         Effect.fail(
-          new JobRetryable({ reason: 'Could not read the document' }),
+          new JobRetryable({
+            reason: `Could not read the document: ${causeText(e.cause)}`,
+          }),
         ),
-      SensitivityReadFailed: () =>
+      SensitivityReadFailed: (e) =>
         Effect.fail(
-          new JobRetryable({ reason: 'Could not resolve sensitivity' }),
+          new JobRetryable({
+            reason: `Could not resolve sensitivity: ${causeText(e.cause)}`,
+          }),
         ),
-      StampWriteFailed: () =>
-        Effect.fail(new JobRetryable({ reason: 'Could not write the chunks' })),
+      StampWriteFailed: (e) =>
+        Effect.fail(
+          new JobRetryable({
+            reason: `Could not write the chunks: ${causeText(e.cause)}`,
+          }),
+        ),
     }),
   )
 

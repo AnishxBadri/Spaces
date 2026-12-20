@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { Effect, Result } from 'effect'
+import { Cause, Effect, Exit, Option, Result } from 'effect'
 import { eq } from 'drizzle-orm'
-import { describe, expect, it } from 'vitest'
+import { DrizzleQueryError } from 'drizzle-orm/errors'
+import { describe, expect, it, vi } from 'vitest'
 import { decodeJobData } from '../job-data'
 import { db } from '@spaces/db'
 import { chunk, entity } from '@spaces/db/schema'
@@ -88,5 +89,35 @@ describe('sensitivity.restamp', () => {
     await expect(
       Effect.runPromise(runRestampSensitivity({ entityId: randomUUID() })),
     ).resolves.toBeUndefined()
+  })
+
+  it("records the driver's own words when the sensitivity read fails", async () => {
+    // Shaped as drizzle throws it: the SQL outside, the driver's error inside.
+    const driver = Object.assign(
+      new Error('relation "entity" does not exist'),
+      { code: '42P01', severity: 'ERROR' },
+    )
+    const select = vi.spyOn(db, 'select').mockImplementation(() => {
+      throw new DrizzleQueryError(
+        'select "sensitive" from "entity"',
+        [],
+        driver,
+      )
+    })
+    try {
+      const exit = await Effect.runPromiseExit(
+        runRestampSensitivity({ entityId: randomUUID() }),
+      )
+      const failure = Exit.isFailure(exit)
+        ? Option.getOrUndefined(Cause.findErrorOption(exit.cause))
+        : undefined
+      expect(failure).toMatchObject({
+        _tag: 'JobRetryable',
+        reason:
+          'Could not resolve sensitivity: relation "entity" does not exist',
+      })
+    } finally {
+      select.mockRestore()
+    }
   })
 })

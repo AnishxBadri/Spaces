@@ -10,6 +10,7 @@ import {
 } from '@spaces/core/plugins/source'
 import { loadPluginTrust } from '@spaces/core/plugins/trust'
 import { upgradePlugin } from '@spaces/core/writes/plugins/install'
+import { causeText } from '../cause-text'
 
 /**
  * `SPACES_PLUGINS_AUTOUPDATE=compatible`: at boot, before the loader runs,
@@ -55,9 +56,6 @@ export type Take = {
   readonly to: string
 }
 
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error)
-
 export const autoupdatePlugins = Effect.fn('autoupdatePlugins')(function* (
   mode: AutoupdateMode,
   options: AutoupdateOptions = {},
@@ -86,7 +84,7 @@ export const autoupdatePlugins = Effect.fn('autoupdatePlugins')(function* (
   ).pipe(
     Effect.catch((error) =>
       Effect.sync(() => {
-        log(`[plugins] autoupdate skipped: ${messageOf(error)}`)
+        log(`[plugins] autoupdate skipped: ${causeText(error)}`)
         return []
       }),
     ),
@@ -112,7 +110,7 @@ export const autoupdatePlugins = Effect.fn('autoupdatePlugins')(function* (
     const done = yield* Effect.tryPromise({
       try: () => (options.fetchTarball ?? fetchPluginTarball)(target.tarball),
       catch: (error) =>
-        `could not fetch ${target.tarball}: ${messageOf(error)}`,
+        `could not fetch ${target.tarball}: ${causeText(error)}`,
     }).pipe(
       Effect.flatMap((tarball) =>
         upgradePlugin(

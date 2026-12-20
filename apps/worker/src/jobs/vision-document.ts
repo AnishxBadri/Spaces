@@ -64,6 +64,8 @@ const query = <T>(run: () => Promise<T>) =>
     catch: (cause) => new VisionQueryFailed({ cause }),
   })
 
+// Whole, not `causeText`: this sentence reaches the toast and
+// `extraction_error`, and `causeText` is for reasons only a debugger reads.
 const messageOf = (err: unknown): string =>
   err instanceof Error ? err.message : String(err)
 

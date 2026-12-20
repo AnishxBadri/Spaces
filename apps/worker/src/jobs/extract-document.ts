@@ -15,6 +15,7 @@ import { storage } from '@spaces/core/writes/storage'
 import { linkTermMentionsInTx } from '#web/lib/glossary/link-terms'
 import { extractDocumentText } from '@spaces/core/documents/extract'
 import { QUEUES } from '@spaces/core/queue/names'
+import { causeText } from '../cause-text'
 import { JobContext, JobPermanent, JobRetryable } from '../run-job'
 import type { JobDef } from '../run-job'
 
@@ -87,7 +88,7 @@ export const mailBytesOf = Effect.fn('extractDocument.mailBytes')(function* (
       (e) =>
         new StoreUnavailable({
           operation: 'mailBytes',
-          message: messageOf(e.cause),
+          message: causeText(e.cause),
         }),
     ),
   )
@@ -179,7 +180,7 @@ export class ExtractionStore extends Context.Service<
           catch: (err) =>
             new StoreUnavailable({
               operation: 'read',
-              message: messageOf(err),
+              message: causeText(err),
             }),
         }),
       bytes: (blobSha) =>
@@ -225,7 +226,7 @@ export class ExtractionStore extends Context.Service<
           catch: (err) =>
             new StoreUnavailable({
               operation: 'markExtracted',
-              message: messageOf(err),
+              message: causeText(err),
             }),
         }),
       markFailed: (documentId, status, reason) =>
@@ -243,7 +244,7 @@ export class ExtractionStore extends Context.Service<
           catch: (err) =>
             new StoreUnavailable({
               operation: 'markFailed',
-              message: messageOf(err),
+              message: causeText(err),
             }),
         }),
       // The one call site of `onDocumentExtracted`; a lane that runs after
@@ -274,6 +275,9 @@ export class ExtractionStore extends Context.Service<
   )
 }
 
+// Whole, not `causeText`: an unreadable blob's message lands in
+// `extraction_error`, which the Files tab shows, and `causeText` is for reasons
+// only whoever debugs the job reads.
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }

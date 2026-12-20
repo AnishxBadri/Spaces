@@ -3,6 +3,7 @@ import { nonEmpty, uuid } from '../job-data'
 import { QUEUES } from '@spaces/core/queue/names'
 import { columnRunProgram } from '#web/lib/ai/column-run'
 import type { ColumnRunInput } from '#web/lib/ai/column-run'
+import { causeText } from '../cause-text'
 import { JobPermanent } from '../run-job'
 import type { JobDef } from '../run-job'
 
@@ -50,8 +51,8 @@ export const runAttributeColumnRun = (
             failure._tag === 'ColumnRunRefused'
               ? failure.message
               : failure._tag === 'RunWriteFailed'
-                ? 'Could not record the AI run'
-                : 'Could not read the view or its records',
+                ? `Could not record the AI run: ${causeText(failure.cause)}`
+                : `Could not read the view or its records: ${causeText(failure.cause)}`,
         }),
     ),
   )

@@ -6,6 +6,7 @@ import { duplicateCandidate, entity, entityAlias } from '@spaces/db/schema'
 import { QUEUES } from '@spaces/core/queue/names'
 import { MERGEABLE } from '@spaces/core/writes/entities/merge'
 import { SIMILARITY_THRESHOLD } from '@spaces/core/writes/entities/sweep'
+import { causeText } from '../cause-text'
 import { JobRetryable } from '../run-job'
 import type { JobDef } from '../run-job'
 
@@ -200,12 +201,8 @@ export const dedupeSweep: JobDef<DedupeSweepData> = {
         'DedupeSweepFailed',
         (err) =>
           new JobRetryable({
-            reason: `dedupe sweep query failed: ${messageOf(err.cause)}`,
+            reason: `dedupe sweep query failed: ${causeText(err.cause)}`,
           }),
       ),
     ),
-}
-
-function messageOf(err: unknown): string {
-  return err instanceof Error ? err.message : String(err)
 }

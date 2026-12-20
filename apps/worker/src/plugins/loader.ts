@@ -116,6 +116,10 @@ export const pluginsRootDir = (): string => path.join(dataDir(), 'plugins')
 export const truncate = (text: string): string =>
   text.length > REASON_MAX ? `${text.slice(0, REASON_MAX - 1)}…` : text
 
+/**
+ * An error's whole outermost message, not `causeText`'s innermost line: a
+ * plugin's error is worded by the plugin and shown on its page.
+ */
 export const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error)
 

@@ -4,6 +4,7 @@ import { QUEUES } from '@spaces/core/queue/names'
 import { embedSourceProgram } from '#web/lib/ai/embed-source'
 import type { EmbedSourceInput } from '#web/lib/ai/embed-source'
 import type { EmbedSource } from '@spaces/core/writes/ai/chunk-sources'
+import { causeText } from '../cause-text'
 import { JobPermanent, JobRetryable } from '../run-job'
 import type { JobDef } from '../run-job'
 
@@ -71,14 +72,24 @@ export const runEmbedSource = (
             reason: `${String(err.chunks)} chunk(s) written without vectors: ${err.reason}`,
           }),
         ),
-      EmbedSourceReadFailed: () =>
-        Effect.fail(new JobRetryable({ reason: 'Could not read the source' })),
-      SensitivityReadFailed: () =>
+      EmbedSourceReadFailed: (e) =>
         Effect.fail(
-          new JobRetryable({ reason: 'Could not resolve sensitivity' }),
+          new JobRetryable({
+            reason: `Could not read the source: ${causeText(e.cause)}`,
+          }),
         ),
-      StampWriteFailed: () =>
-        Effect.fail(new JobRetryable({ reason: 'Could not write the chunks' })),
+      SensitivityReadFailed: (e) =>
+        Effect.fail(
+          new JobRetryable({
+            reason: `Could not resolve sensitivity: ${causeText(e.cause)}`,
+          }),
+        ),
+      StampWriteFailed: (e) =>
+        Effect.fail(
+          new JobRetryable({
+            reason: `Could not write the chunks: ${causeText(e.cause)}`,
+          }),
+        ),
     }),
   )
 

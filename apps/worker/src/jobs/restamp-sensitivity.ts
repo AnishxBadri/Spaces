@@ -5,6 +5,9 @@ import {
   restampStampedProgram,
   stampSensitivity,
 } from '@spaces/core/writes/ai/stamp-sensitivity'
+import type { StampWriteFailed } from '@spaces/core/writes/ai/stamp-sensitivity'
+import type { SensitivityReadFailed } from '@spaces/core/writes/ai/sensitivity-for'
+import { causeText } from '../cause-text'
 import { JobRetryable } from '../run-job'
 import type { JobDef } from '../run-job'
 
@@ -30,10 +33,18 @@ const restampSensitivityData = Schema.Union([
 export type RestampSensitivityData = typeof restampSensitivityData.Type
 
 const retryable = {
-  SensitivityReadFailed: () =>
-    Effect.fail(new JobRetryable({ reason: 'Could not resolve sensitivity' })),
-  StampWriteFailed: () =>
-    Effect.fail(new JobRetryable({ reason: 'Could not write the chunks' })),
+  SensitivityReadFailed: (e: SensitivityReadFailed) =>
+    Effect.fail(
+      new JobRetryable({
+        reason: `Could not resolve sensitivity: ${causeText(e.cause)}`,
+      }),
+    ),
+  StampWriteFailed: (e: StampWriteFailed) =>
+    Effect.fail(
+      new JobRetryable({
+        reason: `Could not write the chunks: ${causeText(e.cause)}`,
+      }),
+    ),
 }
 
 const restampOne = (entityId: string) =>

@@ -7,6 +7,7 @@ import type {
   BackfillEmbedFailed,
   EmbedBackfillInput,
 } from '#web/lib/ai/embed-backfill'
+import { causeText } from '../cause-text'
 import { JobPermanent, JobRateLimited, JobRetryable } from '../run-job'
 import type { JobDef, JobRetryPolicy } from '../run-job'
 
@@ -60,6 +61,17 @@ const embedFailed = (err: BackfillEmbedFailed) => {
     : Effect.fail(new JobPermanent({ reason }))
 }
 
+/**
+ * A store failure keeps its fixed sentence as the run's reason, since the
+ * embeddings settings print a failed run's reason to members; the cause's
+ * own words go to the log beside it.
+ */
+const storeRetry = (sentence: string, cause: unknown) =>
+  Effect.sync(() => {
+    if (cause !== null)
+      console.warn(`[worker] embed backfill: ${sentence}: ${causeText(cause)}`)
+  }).pipe(Effect.andThen(Effect.fail(new JobRetryable({ reason: sentence }))))
+
 /** The job's body, with the model seam the test uses. */
 export const runEmbedBackfill = (
   _data: EmbedBackfillData,
@@ -77,20 +89,13 @@ export const runEmbedBackfill = (
     Effect.catchTags({
       BackfillCapped: capped,
       BackfillEmbedFailed: embedFailed,
-      BackfillReadFailed: (e) =>
-        Effect.fail(new JobRetryable({ reason: e.message })),
-      BackfillWriteFailed: (e) =>
-        Effect.fail(new JobRetryable({ reason: e.message })),
-      EmbeddingPinReadFailed: () =>
-        Effect.fail(
-          new JobRetryable({ reason: 'Could not read the embedding pin' }),
-        ),
-      CapReadFailed: () =>
-        Effect.fail(new JobRetryable({ reason: 'Could not read the AI cap' })),
-      SensitivityReadFailed: () =>
-        Effect.fail(
-          new JobRetryable({ reason: 'Could not resolve sensitivity' }),
-        ),
+      BackfillReadFailed: (e) => storeRetry(e.message, e.cause),
+      BackfillWriteFailed: (e) => storeRetry(e.message, e.cause),
+      EmbeddingPinReadFailed: (e) =>
+        storeRetry('Could not read the embedding pin', e.cause),
+      CapReadFailed: (e) => storeRetry('Could not read the AI cap', e.cause),
+      SensitivityReadFailed: (e) =>
+        storeRetry('Could not resolve sensitivity', e.cause),
     }),
   )
 

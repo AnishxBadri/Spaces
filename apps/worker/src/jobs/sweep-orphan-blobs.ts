@@ -5,6 +5,7 @@ import { db } from '@spaces/db'
 import { pendingBlob } from '@spaces/db/schema'
 import { QUEUES } from '@spaces/core/queue/names'
 import { reclaimBlobIfOrphaned } from '#web/lib/documents/blob-refs'
+import { causeText } from '../cause-text'
 import { JobRetryable } from '../run-job'
 import type { JobDef } from '../run-job'
 
@@ -148,12 +149,8 @@ export const sweepOrphanBlobs: JobDef<SweepOrphanBlobsData> = {
         'SweepOrphanBlobsFailed',
         (err) =>
           new JobRetryable({
-            reason: `orphan-blob sweep failed: ${messageOf(err.cause)}`,
+            reason: `orphan-blob sweep failed: ${causeText(err.cause)}`,
           }),
       ),
     ),
-}
-
-function messageOf(err: unknown): string {
-  return err instanceof Error ? err.message : String(err)
 }

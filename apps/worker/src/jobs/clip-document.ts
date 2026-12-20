@@ -11,6 +11,7 @@ import { QUEUES } from '@spaces/core/queue/names'
 import { guardedFetch } from '#web/lib/documents/fetch-guard'
 import { enqueue } from '#web/lib/queue'
 import { storage } from '@spaces/core/writes/storage'
+import { causeText } from '../cause-text'
 import { JobPermanent, JobRetryable } from '../run-job'
 import type { JobDef } from '../run-job'
 
@@ -68,15 +69,11 @@ export class ClipStoreUnavailable extends Schema.TaggedError<ClipStoreUnavailabl
   { operation: Schema.String, message: Schema.String },
 ) {}
 
-function messageOf(err: unknown): string {
-  return err instanceof Error ? err.message : String(err)
-}
-
 const store = <T>(operation: string, run: () => Promise<T>) =>
   Effect.tryPromise({
     try: run,
     catch: (err) =>
-      new ClipStoreUnavailable({ operation, message: messageOf(err) }),
+      new ClipStoreUnavailable({ operation, message: causeText(err) }),
   })
 
 /** Everything before the first `;`, lower-cased: `text/html; charset=utf-8`. */

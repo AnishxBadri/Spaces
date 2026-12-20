@@ -21,6 +21,7 @@ import {
   encodeJobStatus,
 } from '@spaces/core/queue/job-status'
 import type { JobStatusEvent } from '@spaces/core/queue/job-status'
+import { causeText } from './cause-text'
 import { decodeJobData } from './job-data'
 import type { JobSchema } from './job-data'
 
@@ -396,7 +397,7 @@ export async function chargePluginBreaker(
     tripped = await db.transaction((tx) => chargeBreaker(tx, breaker, error))
   } catch (err) {
     console.error(
-      `[worker] ${breaker.group}: could not charge the breaker — ${messageOf(err)}`,
+      `[worker] ${breaker.group}: could not charge the breaker — ${causeText(err)}`,
     )
     return
   }
@@ -405,7 +406,7 @@ export async function chargePluginBreaker(
     breaker.onTrip()
   } catch (err) {
     console.error(
-      `[worker] ${breaker.group}: the breaker tripped and its handler threw — ${messageOf(err)}`,
+      `[worker] ${breaker.group}: the breaker tripped and its handler threw — ${causeText(err)}`,
     )
   }
 }
@@ -522,10 +523,6 @@ const postgresLedger: JobRunLedger = {
     }),
 }
 
-function messageOf(err: unknown): string {
-  return err instanceof Error ? err.message : String(err)
-}
-
 /**
  * The ledger is bookkeeping, never a reason a job fails: a Postgres that
  * cannot take the row must not take the extraction down with it. Every call
@@ -540,7 +537,7 @@ async function beginRun(
     return await ledger.begin(row)
   } catch (err) {
     console.error(
-      `[worker] ${row.queue}: could not open a job_run row — ${messageOf(err)}`,
+      `[worker] ${row.queue}: could not open a job_run row — ${causeText(err)}`,
     )
     return null
   }
@@ -582,7 +579,7 @@ async function endRun(
     tripped = await ledger.end(runId, row, commit, charge)
   } catch (err) {
     console.error(
-      `[worker] could not close job_run ${runId} — ${messageOf(err)}`,
+      `[worker] could not close job_run ${runId} — ${causeText(err)}`,
     )
     if (commit === null && charge === null) return
     // The close's or the charge's write failed and took the row's update
@@ -594,14 +591,14 @@ async function endRun(
           ? row
           : {
               ...row,
-              error: `close-failed: ${messageOf(err)}`.slice(0, 1000),
+              error: `close-failed: ${causeText(err)}`,
             },
         null,
         null,
       )
     } catch (again) {
       console.error(
-        `[worker] could not close job_run ${runId} — ${messageOf(again)}`,
+        `[worker] could not close job_run ${runId} — ${causeText(again)}`,
       )
     }
   }
@@ -610,7 +607,7 @@ async function endRun(
     breaker.onTrip()
   } catch (err) {
     console.error(
-      `[worker] ${breaker.group}: the breaker tripped and its handler threw — ${messageOf(err)}`,
+      `[worker] ${breaker.group}: the breaker tripped and its handler threw — ${causeText(err)}`,
     )
   }
 }
@@ -620,7 +617,7 @@ async function closeWithoutRow(close: JobClose['close']): Promise<void> {
   try {
     await db.transaction(close)
   } catch (err) {
-    console.error(`[worker] a job's closing write failed — ${messageOf(err)}`)
+    console.error(`[worker] a job's closing write failed — ${causeText(err)}`)
   }
 }
 
@@ -637,8 +634,7 @@ function ledgerError(
   settled: JobOutcome | null,
   hostError: unknown,
 ): string | null {
-  if (settled === null)
-    return `host-unavailable: ${messageOf(hostError)}`.slice(0, 1000)
+  if (settled === null) return `host-unavailable: ${causeText(hostError)}`
   if (settled.kind === 'completed' || settled.kind === 'skipped') return null
   return `${settled.kind}: ${settled.reason}`.slice(0, 1000)
 }
@@ -850,7 +846,7 @@ async function refsOf<TData, TServices>(
     return await read(data)
   } catch (err) {
     console.error(
-      `[worker] ${def.name}: refs() threw — the job_run row loses its ids: ${messageOf(err)}`,
+      `[worker] ${def.name}: refs() threw — the job_run row loses its ids: ${causeText(err)}`,
     )
     return {}
   }
