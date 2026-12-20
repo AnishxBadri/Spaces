@@ -59,6 +59,9 @@ export type ImportBatchStatus = (typeof importBatchStatus.enumValues)[number]
  *   the referenced object for a cell that names none.
  * - `new` — an attribute not yet confirmed; confirming creates it and the
  *   column becomes an `attribute` target. `options` seed a select.
+ * - `spaces` — the row's record is filed into spaces. `labels` maps each
+ *   distinct label (lowercased, trimmed) to a space id, or null for a label
+ *   that files nothing. Any number of columns may take it.
  */
 export type ImportDateOrder = 'dmy' | 'mdy'
 
@@ -81,6 +84,7 @@ export type ColumnTarget =
       options?: Array<string>
       dateOrder?: ImportDateOrder
     }
+  | { target: 'spaces'; labels: Record<string, string | null> }
   | LedgerTarget
 
 export type Mapping = Array<ColumnTarget>
@@ -259,7 +263,19 @@ export type RecordRowPlan = {
   alsoCreated?: Record<string, string>
   /** Why the commit wrote nothing for a row that was never going to. */
   skipReason?: string
+  /**
+   * The spaces the row files its record in — a deal row's company, never the
+   * deal — from its `spaces` columns.
+   */
+  spaces?: Array<string>
+  /** Labels in its `spaces` columns that map to no space; never a failure. */
+  unmappedLabels?: Array<string>
+  /** The filings this row's commit inserted, and only those. */
+  filed?: Array<ImportFiling>
 }
+
+/** One record filed into one space by an import's commit. */
+export type ImportFiling = { entityId: string; spaceId: string }
 
 /** A planned financing round (`round` columns); money as numbers until the write. */
 export type LedgerRoundEvent = {

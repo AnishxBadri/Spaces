@@ -105,6 +105,8 @@ export function targetLabel(
       return { name: IDENTITY_KEY_LABELS[target.key], type: 'identity' }
     case 'new':
       return { name: '+ New', type: typeWord(target.type) }
+    case 'spaces':
+      return { name: 'Spaces', type: '' }
     // Never on a records batch; the ledger step draws its own targets.
     case 'ledger':
       return { name: 'Event field', type: target.field }
@@ -595,6 +597,14 @@ function TargetPicker({
                   type="text"
                   current={target.target === 'name'}
                   onSelect={() => choose({ target: 'name' })}
+                />
+                {/* The server fills the label map from the column's cells. */}
+                <PickerRow
+                  value="spaces"
+                  name="Spaces"
+                  type=""
+                  current={target.target === 'spaces'}
+                  onSelect={() => choose({ target: 'spaces', labels: {} })}
                 />
               </CommandGroup>
               {view.object.identityKeys.length > 0 ? (

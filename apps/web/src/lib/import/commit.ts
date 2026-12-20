@@ -13,6 +13,7 @@ import {
 import { db } from '@spaces/db'
 import {
   entity,
+  entitySpace,
   importBatch,
   importRow,
   jobRun,
@@ -49,6 +50,8 @@ import { enqueueSourceEmbed } from '#/lib/ai/enqueue-embed'
 import { birthDealProgram } from '#/lib/deals/birth'
 import { emitDomainEvent } from '#/lib/events/emit'
 import { recordPath } from '#/lib/record-path'
+import { tagByHand } from '#/lib/spaces/tag'
+import { liveImportSpaces, loadReceiptSpaces } from './filings'
 import { mappingObjectOf } from './mapping'
 import { commitLedgerProgram, loadLedgerReceiptProgram } from './ledger-commit'
 import { ImportFailed, ImportNotFound, ImportRefused } from './stage'
@@ -69,6 +72,8 @@ import type { Mapping, MappingAttribute } from '@spaces/core/import/mapping'
 import type { ImportBatchStatus, ImportVerdict } from '@spaces/db/schema'
 import type { JobRunStatus } from '@spaces/db/schema/jobs'
 import type { ImportFailure } from './stage'
+import type { ReceiptSpace } from './filings'
+import type { ImportFiling } from '@spaces/db/schema/import'
 import type { MappingObject } from './mapping'
 
 /**
@@ -87,6 +92,10 @@ import type { MappingObject } from './mapping'
  * - An import is a human write: it writes values directly and never proposes.
  *   Near-identical names reach review through the creators' own sweeps, run
  *   after the row commits.
+ * - A row's spaces file its record — a deal row's company, never the deal —
+ *   by hand through `tagByHand`, in the row's transaction; a filing already
+ *   there is skipped, and the receipt names only the filings this commit
+ *   inserted.
  * - A ledger batch shares the request, job, refusals and receipt; its rows go
  *   through `commitLedgerProgram` as portfolio events, not records.
  * - Outside the server-fns barrel's modules: a plain export there ships to
@@ -229,6 +238,8 @@ type RunContext = {
   creates: Map<string, ImportAlsoCreate>
   /** Secondary creates already made — this run's and earlier runs'. */
   made: Map<string, string>
+  /** Spaces a filing may go into: live when the run began. */
+  liveSpaces: Set<string>
 }
 
 /** Work that must wait for the row's transaction to commit. */
@@ -238,6 +249,7 @@ type RowWrite = {
   entityId: string
   action: 'attach' | 'create'
   alsoCreated: Record<string, string>
+  filed: Array<ImportFiling>
   after: Array<AfterCommit>
 }
 
@@ -365,9 +377,45 @@ function slugPatch(
 }
 
 /**
- * One row, inside its transaction: secondary creates, the record, the
- * references, the values. `rows` is the survivor first, then the rows folded
- * into it, in sheet order.
+ * The row's filings, by hand, of `entityId` into each live space the plan
+ * names that does not already hold it. Returns the filings inserted.
+ */
+async function fileRecord(
+  tx: Tx,
+  ctx: RunContext,
+  entityId: string,
+  plan: RowPlan,
+  after: Array<AfterCommit>,
+): Promise<Array<ImportFiling>> {
+  const wanted = (plan.spaces ?? []).filter((id) => ctx.liveSpaces.has(id))
+  if (wanted.length === 0) return []
+  const held = new Set(
+    (
+      await tx
+        .select({ spaceId: entitySpace.spaceId })
+        .from(entitySpace)
+        .where(
+          and(
+            eq(entitySpace.entityId, entityId),
+            inArray(entitySpace.spaceId, wanted),
+          ),
+        )
+    ).map((r) => r.spaceId),
+  )
+  const filed: Array<ImportFiling> = []
+  for (const spaceId of wanted) {
+    if (held.has(spaceId)) continue
+    const out = await tagByHand(tx, { entityId, spaceId, actorId: ctx.userId })
+    if (!out.tagged) continue
+    filed.push({ entityId, spaceId })
+    after.push(() => emitDomainEvent(out.emit))
+  }
+  return filed
+}
+
+/**
+ * One row, inside its transaction: the record and its values, then its
+ * filings — of the record, or of a deal's company.
  */
 async function writeRow(
   tx: Tx,
@@ -375,6 +423,30 @@ async function writeRow(
   plan: RowPlan,
   rows: ReadonlyArray<LoadedRow>,
 ): Promise<RowWrite> {
+  const write = await writeRecord(tx, ctx, plan, rows)
+  const filedEntity = write.companyId ?? write.entityId
+  const filed = await fileRecord(tx, ctx, filedEntity, plan, write.after)
+  return {
+    entityId: write.entityId,
+    action: write.action,
+    alsoCreated: write.alsoCreated,
+    filed,
+    after: write.after,
+  }
+}
+
+/**
+ * One row's record, inside its transaction: secondary creates, the record,
+ * the references, the values. `rows` is the survivor first, then the rows
+ * folded into it, in sheet order. A deal names its company, which its
+ * filings go to.
+ */
+async function writeRecord(
+  tx: Tx,
+  ctx: RunContext,
+  plan: RowPlan,
+  rows: ReadonlyArray<LoadedRow>,
+): Promise<Omit<RowWrite, 'filed'> & { companyId: string | null }> {
   // The batch cannot have moved under the run: a mapping change or a new
   // decision takes this row lock and returns the batch to `staged`.
   const status = (
@@ -454,6 +526,7 @@ async function writeRow(
       action: out.action === 'attached' ? 'attach' : 'create',
       alsoCreated,
       after,
+      companyId: null,
     }
   }
   if (plan.creator === 'dealBirth') {
@@ -473,7 +546,13 @@ async function writeRow(
         tx,
       ),
     )
-    return { entityId: born.id, action: 'create', alsoCreated, after }
+    return {
+      entityId: born.id,
+      action: 'create',
+      alsoCreated,
+      after,
+      companyId: company,
+    }
   }
   const backing: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(identity))
@@ -490,7 +569,13 @@ async function writeRow(
     }),
   )
   after.push(reembedAll(born.reembed), recordSweep(born.id, born.name))
-  return { entityId: born.id, action: 'create', alsoCreated, after }
+  return {
+    entityId: born.id,
+    action: 'create',
+    alsoCreated,
+    after,
+    companyId: null,
+  }
 }
 
 /** The plan as stored after the commit: intent, plus what happened. */
@@ -499,6 +584,7 @@ function committedPlan(plan: RowPlan, write: RowWrite): RowPlan {
   if (write.action !== plan.verdict) out.committedAs = write.action
   const made = { ...plan.alsoCreated, ...write.alsoCreated }
   if (Object.keys(made).length > 0) out.alsoCreated = made
+  if (write.filed.length > 0) out.filed = write.filed
   return out
 }
 
@@ -614,6 +700,9 @@ export const commitImportProgram = Effect.fn('commitImportProgram')(function* (
     ]),
     creates,
     made,
+    liveSpaces: rows.some((r) => r.plan.spaces !== undefined)
+      ? new Set((yield* liveImportSpaces()).map((s) => s.id))
+      : new Set(),
   }
 
   const byNum = new Map(rows.map((r) => [r.rowNum, r]))
@@ -761,6 +850,8 @@ export type ImportReceiptView = {
   object: { kind: ObjectKind | null; plural: string; slug: string | null }
   /** A ledger batch's half: its strip, missing rates and void note. */
   ledger: LedgerReceipt | null
+  /** Each space the batch filed into; empty when it filed none. */
+  spaces: Array<ReceiptSpace>
 }
 
 /**
@@ -932,6 +1023,8 @@ export const loadImportReceiptProgram = Effect.fn('loadImportReceiptProgram')(
         slug: object?.slug ?? null,
       },
       ledger,
+      spaces:
+        batch.mode === 'records' ? yield* loadReceiptSpaces(batch.id) : [],
     }
   },
 )

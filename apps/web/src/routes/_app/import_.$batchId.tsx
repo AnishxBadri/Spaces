@@ -23,12 +23,14 @@ import {
 import {
   PreviewHeader,
   PreviewLedger,
+  PreviewSpacesLines,
   PreviewStrip,
 } from '#/components/import/preview-ledger'
 import {
   MissingRateLine,
   ReceiptHeader,
   ReceiptLedger,
+  ReceiptSpaces,
   ReceiptStrip,
   VoidLine,
 } from '#/components/import/commit-receipt'
@@ -398,6 +400,11 @@ function ImportBatchPage() {
             {receipt.ledger ? (
               <MissingRateLine ledger={receipt.ledger} />
             ) : null}
+            <ReceiptSpaces
+              spaces={receipt.spaces}
+              batchId={batch.id}
+              running={receipt.running}
+            />
           </div>
           <div className="px-(--inset)">
             {receipt.ledger ? (
@@ -456,7 +463,10 @@ function ImportBatchPage() {
         />
         <StepStrip step={2} uploadHint={uploadHint} mapHint={mapHint} />
         <ImportSheet className="gap-6 pb-6">
-          <PreviewStrip counts={preview.counts} batchId={batch.id} />
+          <div className="flex flex-col gap-3">
+            <PreviewStrip counts={preview.counts} batchId={batch.id} />
+            <PreviewSpacesLines spaces={preview.spaces} />
+          </div>
           <div className="px-(--inset)">
             <PreviewLedger
               view={preview}

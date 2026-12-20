@@ -7,6 +7,7 @@ import {
   specFor,
 } from './mapping'
 import { resolveReferenceCells } from './references'
+import { spacesOfRow } from './spaces'
 import {
   FIRST_NAME_SLUG,
   LAST_NAME_SLUG,
@@ -103,6 +104,10 @@ export type ReadRow = {
   refs: Array<ReferenceCell>
   /** Reference cells the lookup settled. */
   references: Array<ImportReference>
+  /** The spaces its `spaces` columns map to; absent when none. */
+  spaces?: Array<string>
+  /** Labels in its `spaces` columns that map to none; absent when none. */
+  unmappedLabels?: Array<string>
 }
 
 /**
@@ -181,10 +186,16 @@ export function readRow(
       case 'attribute':
         out.patch[target.attributeId] = value
         return
+      // A spaces column has no spec, so never reaches here; `spacesOfRow` reads it.
       case 'ignore':
+      case 'spaces':
         return
     }
   })
+  // A label that maps to nothing files nothing and never stops the row.
+  const filing = spacesOfRow(cells, mapping)
+  if (filing.spaces.length > 0) out.spaces = filing.spaces
+  if (filing.unmapped.length > 0) out.unmappedLabels = filing.unmapped
   // No name column: a person's First and Last name columns make it.
   if (out.name === null) {
     const joined = joinName(
@@ -283,6 +294,10 @@ export function planRows(
       skippedCells: row.read.skippedCells,
       ...(row.read.references.length > 0
         ? { references: row.read.references }
+        : {}),
+      ...(row.read.spaces ? { spaces: row.read.spaces } : {}),
+      ...(row.read.unmappedLabels
+        ? { unmappedLabels: row.read.unmappedLabels }
         : {}),
     }
     if (row.read.errors.length > 0 || row.resolved === null)
@@ -502,6 +517,9 @@ function unmerged(plan: RowPlan): RowPlan {
   if (plan.decision !== undefined) out.decision = plan.decision
   if (plan.references !== undefined) out.references = plan.references
   if (plan.alsoCreates !== undefined) out.alsoCreates = plan.alsoCreates
+  if (plan.spaces !== undefined) out.spaces = plan.spaces
+  if (plan.unmappedLabels !== undefined)
+    out.unmappedLabels = plan.unmappedLabels
   return out
 }
 

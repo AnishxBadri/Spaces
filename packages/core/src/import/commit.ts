@@ -23,7 +23,8 @@ import type {
  * always stand, and among the rows folding in, the earlier row's cell wins.
  * Identity keys fold the same way; references and secondary creates follow
  * their cells, so a reference only the folded row named still lands, and a
- * create only it carried is still made.
+ * create only it carried is still made. Spaces add up: the record is filed
+ * wherever any of its rows said.
  */
 export function foldInto(survivor: RowPlan, folded: ReadonlyArray<RowPlan>) {
   const patch = { ...survivor.patch }
@@ -31,7 +32,9 @@ export function foldInto(survivor: RowPlan, folded: ReadonlyArray<RowPlan>) {
   const references: Array<ImportReference> = [...(survivor.references ?? [])]
   const alsoCreates: Array<ImportAlsoCreate> = [...(survivor.alsoCreates ?? [])]
   const named = new Set(references.map((r) => r.attributeId))
+  const spaces = new Set(survivor.spaces ?? [])
   for (const plan of folded) {
+    for (const id of plan.spaces ?? []) spaces.add(id)
     for (const [attributeId, value] of Object.entries(plan.patch))
       if (!(attributeId in patch)) patch[attributeId] = value
     for (const [key, value] of Object.entries(plan.identity))
@@ -49,6 +52,7 @@ export function foldInto(survivor: RowPlan, folded: ReadonlyArray<RowPlan>) {
   const out: RowPlan = { ...survivor, patch, identity }
   if (references.length > 0) out.references = references
   if (alsoCreates.length > 0) out.alsoCreates = alsoCreates
+  if (spaces.size > 0) out.spaces = [...spaces]
   return out
 }
 

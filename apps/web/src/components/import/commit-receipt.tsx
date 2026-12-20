@@ -8,6 +8,8 @@ import { Button } from '#/components/ui/button'
 import { formatWhen } from '@spaces/core/format'
 import { useClock } from '#/components/clock'
 import { cn } from '#/lib/utils'
+import { heldDecisions, useHeldDecisions } from '#/lib/held-decisions'
+import { removeImportFilings } from '#/lib/server-fns'
 import { missingRateLine } from '@spaces/core/import/ledger-commit'
 import type { CommitCounts } from '@spaces/core/import/commit'
 import type {
@@ -19,6 +21,7 @@ import type {
   LedgerReceipt,
   LedgerReceiptCounts,
 } from '#/lib/import/ledger-commit'
+import type { ReceiptSpace } from '#/lib/import/filings'
 
 /**
  * The commit step: the batch page is the receipt. A
@@ -275,6 +278,61 @@ export function VoidLine({
         </p>
       ) : null}
     </div>
+  )
+}
+
+const removalKey = (batchId: string, spaceId: string) =>
+  `import-filings:${batchId}:${spaceId}`
+
+/**
+ * Each space the batch filed into, with how many, and `Remove these
+ * filings` while any are still there. The removal is held behind the Undo
+ * toast; while it waits, the line already reads removed.
+ */
+export function ReceiptSpaces({
+  spaces,
+  batchId,
+  running,
+}: {
+  spaces: Array<ReceiptSpace>
+  batchId: string
+  running: boolean
+}) {
+  const held = useHeldDecisions()
+  if (spaces.length === 0) return null
+  const remove = (s: ReceiptSpace) =>
+    heldDecisions.hold(removalKey(batchId, s.id), {
+      decision: { verb: 'remove-import-filings', batchId, spaceId: s.id },
+      label: `Removed ${plural(s.standing, 'filing')} from ${s.name}`,
+      commit: () => removeImportFilings({ data: { batchId, spaceId: s.id } }),
+    })
+  return (
+    <ul
+      aria-label="Spaces filed"
+      className="flex flex-col gap-1 px-(--inset) mono text-micro text-graphite"
+    >
+      {spaces.map((s) => {
+        const removing = held.has(removalKey(batchId, s.id))
+        return (
+          <li key={s.id} className="flex flex-wrap items-center gap-x-2">
+            <span className="tabular">
+              {s.name} · {s.count.toLocaleString('en-US')} filed
+            </span>
+            {removing || s.standing === 0 ? (
+              <span>· removed</span>
+            ) : running ? null : (
+              <button
+                type="button"
+                onClick={() => remove(s)}
+                className="focus-ring text-destructive hover:underline"
+              >
+                Remove these filings
+              </button>
+            )}
+          </li>
+        )
+      })}
+    </ul>
   )
 }
 

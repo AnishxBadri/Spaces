@@ -32,6 +32,12 @@ const heldDecisionSchema = Schema.Union([
     suggestionId: uuid,
     label: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(60)),
   }),
+  // An import batch's `Remove these filings`, for one space.
+  Schema.Struct({
+    verb: Schema.Literal('remove-import-filings'),
+    batchId: uuid,
+    spaceId: uuid,
+  }),
 ])
 
 export type HeldDecision = typeof heldDecisionSchema.Type
@@ -97,6 +103,9 @@ export function heldView(decisions: Iterable<HeldDecision>): HeldView {
         break
       case 'accept-column':
         columns.push({ slug: d.attributeSlug, runId: d.runId })
+        break
+      // The batch report draws its own held line; no queue row hides.
+      case 'remove-import-filings':
         break
     }
   }

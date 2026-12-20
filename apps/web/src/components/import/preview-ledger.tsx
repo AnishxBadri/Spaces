@@ -27,6 +27,7 @@ import type {
   PreviewFilter,
   PreviewRow,
 } from '#/lib/import/plan'
+import type { PreviewSpaces } from '#/lib/import/filings'
 
 /**
  * The preview step: the dry run, drawn from the stored
@@ -140,6 +141,37 @@ export function PreviewStrip({
         ] satisfies Array<CountCell>
       ).map(countReadout)}
     />
+  )
+}
+
+/**
+ * Under the strip, one mono line per space the batch will file into, with
+ * its count, then the rows whose labels match no space. Nothing when no row
+ * names a space.
+ */
+export function PreviewSpacesLines({
+  spaces,
+}: {
+  spaces: PreviewSpaces | null
+}) {
+  if (spaces === null) return null
+  return (
+    <ul
+      aria-label="Spaces"
+      className="flex flex-col gap-1 px-(--inset) mono text-micro text-graphite"
+    >
+      {spaces.lines.map((line) => (
+        <li key={line.id} className="tabular">
+          {line.name} · {line.count.toLocaleString('en-US')} to file
+        </li>
+      ))}
+      {spaces.unmatched > 0 ? (
+        <li className="tabular text-warning">
+          {spaces.unmatched.toLocaleString('en-US')}{' '}
+          {spaces.unmatched === 1 ? 'row matches' : 'rows match'} no space
+        </li>
+      ) : null}
+    </ul>
   )
 }
 

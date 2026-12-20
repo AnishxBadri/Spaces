@@ -10,6 +10,7 @@ import type {
 } from '../attributes/registry'
 import { coerce, summarizeColumn } from './coerce'
 import { isNamePart } from '../attributes/person-name'
+import { isSpacesHeader } from './spaces'
 import type { CoerceOptions, ColumnSummary, Coercion } from './coerce'
 import type {
   ColumnTarget,
@@ -139,8 +140,8 @@ export function columnName(
 
 /**
  * What a target claims: the name, one attribute, one identity key. Two
- * columns never hold one claim. Ignored and not-yet-created columns claim
- * nothing.
+ * columns never hold one claim. Ignored, not-yet-created and spaces columns
+ * claim nothing.
  */
 function claimOf(t: ColumnTarget): string | null {
   switch (t.target) {
@@ -154,6 +155,7 @@ function claimOf(t: ColumnTarget): string | null {
       return `ledger:${t.field}`
     case 'ignore':
     case 'new':
+    case 'spaces':
       return null
   }
 }
@@ -252,12 +254,15 @@ function byName(
  * the slugified header against the name, the identity keys and the
  * attribute slugs; then the header against attribute names; then the alias
  * table. Running the passes across all columns before the next one is what
- * lets an exact `Name` column win over a `Company` alias. Anything left is
+ * lets an exact `Name` column win over a `Company` alias. With `spaces` (the
+ * workspace has a live space), a sector-like header still unmapped takes
+ * `Spaces`, its label map empty for the caller to fill. Anything left is
  * ignored — never a guess.
  */
 export function autoMap(
   headers: ReadonlyArray<string>,
   registry: MappingRegistry,
+  options: { spaces: boolean } = { spaces: false },
 ): Mapping {
   const attributes = mappableAttributes(registry)
   const mapping: Mapping = headers.map(() => ({ target: 'ignore' }))
@@ -287,6 +292,12 @@ export function autoMap(
     }
     return null
   })
+  // Spaces claims nothing, so more than one column may take it.
+  if (options.spaces)
+    headers.forEach((header, i) => {
+      if (mapping[i].target === 'ignore' && isSpacesHeader(header))
+        mapping[i] = { target: 'spaces', labels: {} }
+    })
   return mapping
 }
 
@@ -340,6 +351,7 @@ export function specFor(
 
     case 'ignore':
     case 'ledger':
+    case 'spaces':
       return null
     case 'name':
       return { kind: 'typed', type: 'text', options: {} }

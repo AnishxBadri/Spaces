@@ -33,6 +33,7 @@ const view = (over: Partial<ImportReceiptView> = {}): ImportReceiptView => ({
   filter: 'all',
   object: { kind: 'company', plural: 'Companies', slug: 'companies' },
   ledger: null,
+  spaces: [],
   ...over,
 })
 

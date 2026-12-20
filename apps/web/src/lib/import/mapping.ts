@@ -18,12 +18,17 @@ import {
   validateMapping,
 } from '@spaces/core/import/mapping'
 import { summarizeReferences } from '@spaces/core/import/references'
+import {
+  summarizeSpaceColumn,
+  withSpaceLabels,
+} from '@spaces/core/import/spaces'
 import { createAttributeProgram } from '@spaces/core/writes/attributes/create'
 import {
   lookupReferences,
   referenceColumnsOf,
   referenceLabelsOf,
 } from './references'
+import { liveImportSpaces } from './filings'
 import {
   ImportFailed,
   ImportNotFound,
@@ -144,6 +149,36 @@ const firstRowWidth = (batchId: string) =>
       .then((rows) => rows.at(0)?.cells.length ?? 0),
   )
 
+const allCells = (batchId: string) =>
+  query(() =>
+    db
+      .select({ cells: importRow.cells })
+      .from(importRow)
+      .where(eq(importRow.batchId, batchId))
+      .orderBy(asc(importRow.rowNum)),
+  )
+
+/**
+ * The mapping with its `spaces` columns' label maps filled against the live
+ * spaces — every one, or only `column`'s. Reads the rows only when a column
+ * needs them.
+ */
+const fillSpaceLabels = Effect.fn('fillSpaceLabels')(function* (
+  batchId: string,
+  mapping: Mapping,
+  column: number | null,
+) {
+  const needs = mapping.some(
+    (t, i) => t.target === 'spaces' && (column === null || column === i),
+  )
+  if (!needs) return mapping
+  const [rows, spaces] = yield* Effect.all([
+    allCells(batchId),
+    liveImportSpaces(),
+  ])
+  return withSpaceLabels(mapping, rows, spaces, column)
+})
+
 /**
  * Every mapping write. The plan is computed from the mapping, so the write
  * that changes the mapping clears every row's plan and verdict and returns
@@ -167,7 +202,8 @@ const writeMapping = (batchId: string, mapping: Mapping) =>
 
 /**
  * Continue from step 1: the first guess, from the header and the registry,
- * written to the batch. A batch already on step 2 keeps what it has.
+ * written to the batch. A sector-like header takes `Spaces` only when the
+ * workspace has a live space. A batch already on step 2 keeps what it has.
  */
 export const beginImportMappingProgram = Effect.fn('beginImportMappingProgram')(
   function* (batchId: string): Effect.fn.Return<Mapping, ImportFailure> {
@@ -175,7 +211,12 @@ export const beginImportMappingProgram = Effect.fn('beginImportMappingProgram')(
     const width = columnCountOf(batch, yield* firstRowWidth(batchId))
     if (batch.mapping !== null) return fitMapping(batch.mapping, width)
     const headers = batch.header ?? Array.from({ length: width }, () => '')
-    const mapping = fitMapping(autoMap(headers, object.registry), width)
+    const hasSpaces = (yield* liveImportSpaces()).length > 0
+    const guess = fitMapping(
+      autoMap(headers, object.registry, { spaces: hasSpaces }),
+      width,
+    )
+    const mapping = yield* fillSpaceLabels(batchId, guess, null)
     yield* writeMapping(batchId, mapping)
     return mapping
   },
@@ -193,6 +234,7 @@ function offered(
   switch (target.target) {
     case 'name':
     case 'ignore':
+    case 'spaces':
       return null
     case 'attribute': {
       const attr = mappableAttributes(registry).find(
@@ -226,7 +268,8 @@ export type MapColumnResult = { mapping: Mapping; replaced: Array<Replaced> }
 /**
  * One column takes one target, written at once. A target another column
  * held is taken from it, and the answer names that column so the page can
- * say what the choice replaced.
+ * say what the choice replaced. A `spaces` target's label map is filled
+ * here, from the column's cells, whatever the caller sent.
  */
 export const mapImportColumnProgram = Effect.fn('mapImportColumnProgram')(
   function* (input: {
@@ -251,8 +294,13 @@ export const mapImportColumnProgram = Effect.fn('mapImportColumnProgram')(
       input.column,
       input.target,
     )
-    yield* writeMapping(input.batchId, out.mapping)
-    return out
+    const mapping = yield* fillSpaceLabels(
+      input.batchId,
+      out.mapping,
+      input.column,
+    )
+    yield* writeMapping(input.batchId, mapping)
+    return { mapping, replaced: out.replaced }
   },
 )
 
@@ -459,6 +507,24 @@ export const loadImportMappingProgram = Effect.fn('loadImportMappingProgram')(
         const labels = {
           select: optionLabelsFrom('select', values),
           multi: optionLabelsFrom('multi_select', values),
+        }
+        const target = mapping[i]
+        if (target.target === 'spaces') {
+          const found = summarizeSpaceColumn(values, target.labels)
+          return {
+            parsed: found.found,
+            unit: 'found',
+            total: found.total,
+            blanks,
+            status: found.failures.length > 0 ? 'warn' : 'ok',
+            failureCount: found.failures.length,
+            failures: found.failures.slice(0, FAILURES_SHOWN).map((f) => ({
+              rowNum: toRow(f.row),
+              raw: f.raw,
+              reason: f.reason,
+            })),
+            labels,
+          }
         }
         const refColumn = refColumns.get(i)
         if (refColumn) {

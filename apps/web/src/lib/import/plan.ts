@@ -22,6 +22,7 @@ import {
 } from '@spaces/core/writes/entities/resolve'
 import { mappingObjectOf, mappingProblemsOf, readColumns } from './mapping'
 import { lookupReferences, referenceColumnsOf } from './references'
+import { loadPreviewSpaces } from './filings'
 import {
   COMMITTING,
   ImportFailed,
@@ -46,6 +47,7 @@ import type {
   RowPlan,
 } from '@spaces/core/import/plan'
 import type { ImportFailure } from './stage'
+import type { PreviewSpaces } from './filings'
 
 /**
  * Resolve preview, the wizard's third step: every staged row is read under
@@ -443,6 +445,8 @@ export type ImportPreviewView = {
   matched: Record<string, string>
   object: { kind: ObjectKind | null; slug: string; plural: string }
   header: Array<string> | null
+  /** What the batch will file into spaces; null when no row names one. */
+  spaces: PreviewSpaces | null
 }
 
 function filterWhere(filter: PreviewFilter) {
@@ -569,6 +573,7 @@ export const loadImportPreviewProgram = Effect.fn('loadImportPreviewProgram')(
       matched: Object.fromEntries(names.map((n) => [n.id, n.name])),
       object: { kind: object.kind, slug: object.slug, plural: object.plural },
       header: batch.header,
+      spaces: yield* loadPreviewSpaces(input.batchId),
     }
   },
 )

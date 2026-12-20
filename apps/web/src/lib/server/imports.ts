@@ -237,6 +237,8 @@ const columnTargetInput = Schema.Union([
     ),
     dateOrder: Schema.optional(dateOrder),
   }),
+  /** The label map is the server's to fill, so none is read here. */
+  Schema.Struct({ target: Schema.Literal('spaces') }),
   /** Accepted so the type is whole; a records batch refuses it. */
   Schema.Struct({
     target: Schema.Literal('ledger'),
@@ -250,6 +252,8 @@ function toColumnTarget(t: typeof columnTargetInput.Type): ColumnTarget {
     case 'name':
     case 'ignore':
       return { target: t.target }
+    case 'spaces':
+      return { target: 'spaces', labels: {} }
     case 'attribute':
       return {
         target: 'attribute',
@@ -650,5 +654,27 @@ export const getImportReceipt = createServerFn()
       return await effectFn(loadImportReceiptProgram)(data)
     } catch (failure) {
       throw new Error(commitMessage(failure))
+    }
+  })
+
+/**
+ * `Remove these filings` for one space, once its hold runs out: the batch's
+ * own filings that are still there come out, and nothing else.
+ */
+export const removeImportFilings = createServerFn({ method: 'POST' })
+  .validator(input(Schema.Struct({ batchId: uuid, spaceId: uuid })))
+  .handler(async ({ data }) => {
+    const u = await requireUser()
+    const { removeImportFilingsProgram, filingsMessage } =
+      await import('../import/filings')
+    const { effectFn } = await import('./effect')
+    try {
+      return await effectFn(removeImportFilingsProgram)({
+        batchId: data.batchId,
+        spaceId: data.spaceId,
+        actorId: u.id,
+      })
+    } catch (failure) {
+      throw new Error(filingsMessage(failure))
     }
   })

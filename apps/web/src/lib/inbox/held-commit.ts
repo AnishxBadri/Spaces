@@ -16,6 +16,10 @@ import {
 } from '#/lib/ai/attribute-run'
 import { applyCardProgram, skipCardProgram } from '#/lib/ask/card-store'
 import { askMessage } from '#/lib/ask/threads'
+import {
+  filingsMessage,
+  removeImportFilingsProgram,
+} from '#/lib/import/filings'
 import { readHeldBeacon } from './held'
 import type { HeldDecision } from './held'
 
@@ -137,6 +141,18 @@ export const runHeldDecisionProgram = Effect.fn('runHeldDecisionProgram')(
         return r._tag === 'Success'
           ? done(false)
           : refused(attributeRunMessage(r.failure))
+      }
+      case 'remove-import-filings': {
+        const r = yield* Effect.result(
+          removeImportFilingsProgram({
+            batchId: decision.batchId,
+            spaceId: decision.spaceId,
+            actorId,
+          }),
+        )
+        return r._tag === 'Success'
+          ? done(r.success.removed === 0)
+          : refused(filingsMessage(r.failure))
       }
     }
   },
