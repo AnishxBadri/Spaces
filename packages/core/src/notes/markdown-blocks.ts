@@ -99,18 +99,15 @@ const HEADING_LEVELS: ReadonlyArray<HeadingLevel> = [1, 2, 3, 4, 5, 6]
 
 // ---------- inline ----------
 
-/** Characters a backslash may escape, per CommonMark's ASCII punctuation. */
-const ESCAPABLE = /\\([\\`*_[\]()#+\-.!>{}|~])/g
-
-const unescape = (s: string): string => s.replace(ESCAPABLE, '$1')
-
 /**
- * The inline grammar, earliest match first: a code span, a link, a strong,
- * an emphasis. Each alternative is its own capture group so the scanner
- * knows which one matched.
+ * The inline grammar, earliest match first: a backslash escape, a code
+ * span, a link, a strong, an emphasis. Each alternative is its own capture
+ * group so the scanner knows which one matched. The escape comes first so
+ * an escaped backtick is a literal one and never opens a code span; an
+ * escapable character is CommonMark's ASCII punctuation.
  */
 const INLINE =
-  /(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)|\[((?:\\.|[^\]\\])+)\]\(\s*<?([^()\s<>]+)>?\s*\)|(\*\*|__)(?=\S)((?:\\.|[\s\S])+?)(?<=\S)\5|(?<![\w\\*])\*(?=[^\s*])((?:\\.|[^*])+?)(?<=[^\s\\])\*(?![*\w])|(?<![\w\\])_(?=\S)((?:\\.|[^_])+?)(?<=[^\s\\])_(?!\w)/
+  /\\([\\`*_[\]()#+\-.!>{}|~])|(`+)([^`]|[^`][\s\S]*?[^`])\2(?!`)|\[((?:\\.|[^\]\\])+)\]\(\s*<?([^()\s<>]+)>?\s*\)|(\*\*|__)(?=\S)((?:\\.|[\s\S])+?)(?<=\S)\6|(?<![\w\\*])\*(?=[^\s*])((?:\\.|[^*])+?)(?<=[^\s\\])\*(?![*\w])|(?<![\w\\])_(?=\S)((?:\\.|[^_])+?)(?<=[^\s\\])_(?!\w)/
 
 const same = (a: TextStyles, b: TextStyles): boolean =>
   a.bold === b.bold && a.italic === b.italic && a.code === b.code
@@ -150,16 +147,19 @@ function parseRuns(
   while (rest.length > 0) {
     const m = INLINE.exec(rest)
     if (m === null) {
-      out.push(styled(unescape(rest), styles))
+      out.push(styled(rest, styles))
       break
     }
-    if (m.index > 0) out.push(styled(unescape(rest.slice(0, m.index)), styles))
+    if (m.index > 0) out.push(styled(rest.slice(0, m.index), styles))
     // A capture group that did not take part is `undefined` at runtime,
     // whatever `RegExpExecArray`'s `string[]` says; widened, not asserted.
     const groups: ReadonlyArray<string | undefined> = m
     const whole = m[0]
-    const [, , code, linkText, href, , strong, em, underscoreEm] = groups
-    if (code !== undefined) {
+    const [, escaped, , code, linkText, href, , strong, em, underscoreEm] =
+      groups
+    if (escaped !== undefined) {
+      out.push(styled(escaped, styles))
+    } else if (code !== undefined) {
       out.push(styled(code, { ...styles, code: true }))
     } else if (linkText !== undefined && href !== undefined) {
       const inner = parseRuns(linkText, styles, false).filter(

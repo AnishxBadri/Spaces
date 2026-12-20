@@ -179,6 +179,45 @@ describe('blocksToMarkdown', () => {
     expect(markdownToBlocks(blocksToMarkdown(blocks))).toEqual(blocks)
   })
 
+  it('reads literal backticks back as typed, not as a code span', () => {
+    const typed = 'run `make` then `test`'
+    const md = blocksToMarkdown([
+      { type: 'paragraph', content: [text(typed)], children: [] },
+    ])
+    expect(md).toBe('run \\`make\\` then \\`test\\`\n')
+    expect(markdownToBlocks(md)).toEqual([
+      { type: 'paragraph', props: P, content: [text(typed)], children: [] },
+    ])
+  })
+
+  it.each([
+    ['asterisks', 'a *b* c'],
+    ['underscores', 'a _b_ c'],
+    ['brackets', 'see [x](y) and [z]'],
+    ['backticks', 'a `b` c'],
+    ['a trailing backslash before a marker', 'c:\\ *b*'],
+  ])('round-trips literal %s typed as text', (_name, typed) => {
+    const md = blocksToMarkdown([
+      { type: 'paragraph', content: [text(typed)], children: [] },
+    ])
+    expect(parseInline(md.trimEnd())).toEqual([text(typed)])
+  })
+
+  it('keeps a code span, and one holding a backslash, as code', () => {
+    for (const code of ['make', 'C:\\dir\\']) {
+      const blocks = [
+        {
+          type: 'paragraph',
+          content: [text('a '), text(code, { code: true }), text(' b')],
+          children: [],
+        },
+      ]
+      expect(markdownToBlocks(blocksToMarkdown(blocks))).toEqual([
+        { ...blocks[0], props: P },
+      ])
+    }
+  })
+
   it('degrades a block it did not write to its text', () => {
     expect(
       blocksToMarkdown([
