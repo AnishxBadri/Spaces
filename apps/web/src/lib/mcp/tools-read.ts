@@ -1,5 +1,6 @@
 import { Effect, Option, Schema } from 'effect'
 import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
 import { db } from '@spaces/db'
 import {
   attribute,
@@ -7,6 +8,7 @@ import {
   entitySpace,
   objectDef,
   space,
+  workspace,
 } from '@spaces/db/schema'
 import { holding, investment } from '@spaces/db/schema/portfolio'
 import type { AttributeOptions, EntityValues } from '@spaces/db/schema'
@@ -20,7 +22,13 @@ import type { IdentityKey } from '@spaces/core/attributes/registry'
 import type { HoldingMetrics } from '@spaces/core/portfolio/metrics'
 import type { Ownership } from '@spaces/core/portfolio/ownership'
 import { liveAt } from '@spaces/core/portfolio/reversal'
+import {
+  resolveSensitivity,
+  workspaceDefaultOf,
+} from '@spaces/core/ai/sensitivity'
 import { sensitivityFor } from '@spaces/core/writes/ai/sensitivity-for'
+import { liveCriteria } from '@spaces/core/writes/standing/read'
+import { liveSpaceSql } from '#/lib/spaces/live'
 import { canReadNoteSql } from '@spaces/core/writes/read/search'
 import { loadHoldingDetail, loadPortfolio } from '#/lib/portfolio/detail'
 import type { Condition, ConditionOp } from '@spaces/core/views/filter'
@@ -42,6 +50,8 @@ import { interactionStatField } from '#/lib/views/stat-fields'
 import type { InteractionStatField } from '#/lib/views/stat-fields'
 import type { SQL } from 'drizzle-orm'
 import { ISO_DAY } from './input-schema'
+import { spaceOutline } from './space-map'
+import type { MapSpace, SpaceMap } from './space-map'
 import {
   McpToolQueryFailed,
   McpToolRefused,
@@ -67,6 +77,8 @@ import {
  * - `portfolio_summary(asOf?)` and `holding_detail(holdingId, asOf?)` — the
  *   portfolio loaders and the pure libs, so money is computed too; sensitive
  *   holdings are absent.
+ * - `list_spaces(under?, depth?, budget?)` — the live space tree as an
+ *   outline with rolled-up company counts, folded to a character budget.
  *
  * Nothing here writes. `object` is spoken the way a person names it — the
  * slug, the singular or the plural, in any case — so "Fund" and "funds"
@@ -620,6 +632,121 @@ export const queryRecordsProgram = Effect.fn('queryRecordsProgram')(function* (
     total: counted.at(0)?.total ?? 0,
     rows,
   }
+})
+
+// ---------------------------------------------------------------------------
+// list_spaces
+
+/**
+ * The live space tree from the top, or from `under`, as `spaceOutline`
+ * prints it. Two statements for the whole tree, never one per space.
+ * - Sensitivity is `resolveSensitivity` over each space's own flag, its
+ *   ancestors' and the workspace default, read from the same rows.
+ * - A space's count is the live companies filed in it or below it, each
+ *   once. A filing in a sensitive space adds to no count, so an ancestor's
+ *   number says nothing about what a sensitive branch holds.
+ */
+export const spaceMapProgram = Effect.fn('spaceMapProgram')(function* (input: {
+  under: string | undefined
+  depth: number
+  budget: number
+}): Effect.fn.Return<SpaceMap, McpToolRefused | McpToolQueryFailed> {
+  const from =
+    input.under === undefined
+      ? undefined
+      : yield* resolveSpaceProgram(input.under)
+  const anc = alias(space, 'anc')
+  const [rows, counts] = yield* Effect.all(
+    [
+      query(() =>
+        db
+          .select({
+            id: space.entityId,
+            name: entity.canonicalName,
+            path: space.path,
+            parentId: space.parentId,
+            own: entity.sensitive,
+            criteria: liveCriteria(space.entityId),
+            workspaceDefault: sql<
+              string | null
+            >`(select ${workspace.settings} ->> 'sensitivity_default' from ${workspace} limit 1)`,
+          })
+          .from(space)
+          .innerJoin(entity, eq(entity.id, space.entityId))
+          .where(liveSpaceSql),
+      ),
+      query(() =>
+        db
+          .select({
+            spaceId: anc.entityId,
+            n: sql<number>`count(distinct ${entitySpace.entityId})::int`,
+          })
+          .from(entitySpace)
+          .innerJoin(entity, eq(entity.id, entitySpace.entityId))
+          .innerJoin(space, eq(space.entityId, entitySpace.spaceId))
+          // The filed space is live, so every space above it is too.
+          .innerJoin(anc, sql`${anc.path} @> ${space.path}`)
+          .where(
+            and(
+              eq(entity.kind, 'company'),
+              isNull(entity.mergedIntoId),
+              isNull(entity.archivedAt),
+              liveSpaceSql,
+              sql`not exists (
+                select 1 from space up join entity ue on ue.id = up.entity_id
+                where up.path @> ${space.path} and ue.sensitive
+              )`,
+            ),
+          )
+          .groupBy(anc.entityId),
+      ),
+    ],
+    { concurrency: 'unbounded' },
+  )
+  const byId = new Map(rows.map((r) => [r.id, r]))
+  const companies = new Map(counts.map((c) => [c.spaceId, c.n]))
+  const workspaceDefault = workspaceDefaultOf(rows.at(0)?.workspaceDefault)
+  if (from !== undefined && !byId.has(from.id))
+    return yield* new McpToolRefused({
+      message: `The space "${input.under?.trim() ?? ''}" is archived`,
+    })
+  const reach =
+    from === undefined
+      ? rows
+      : rows.filter(
+          (r) => r.path === from.path || r.path.startsWith(`${from.path}.`),
+        )
+  // Nearest first, as `resolveSensitivity` reads a record's spaces.
+  const ancestorsOf = (id: string) => {
+    const up: Array<{ name: string; sensitive: boolean }> = []
+    for (
+      let at = byId.get(id)?.parentId ?? null;
+      at !== null;
+      at = byId.get(at)?.parentId ?? null
+    ) {
+      const r = byId.get(at)
+      if (r === undefined) break
+      up.push({ name: r.name, sensitive: r.own })
+    }
+    return up
+  }
+  return spaceOutline(
+    reach.map((r): MapSpace => ({
+      id: r.id,
+      name: r.name,
+      parentId: r.id === from?.id ? null : r.parentId,
+      companies: companies.get(r.id) ?? 0,
+      criteria: r.criteria,
+      sensitive:
+        resolveSensitivity({
+          own: r.own,
+          spaces: ancestorsOf(r.id),
+          binding: null,
+          workspaceDefault,
+        }).sensitivity === 'sensitive',
+    })),
+    { depth: input.depth, budget: input.budget },
+  )
 })
 
 // ---------------------------------------------------------------------------

@@ -314,6 +314,7 @@ describe('an MCP client with a per-user token', () => {
       'get_record',
       'holding_detail',
       'list_registry',
+      'list_spaces',
       'portfolio_summary',
       'propose_suggestion',
       'query_records',

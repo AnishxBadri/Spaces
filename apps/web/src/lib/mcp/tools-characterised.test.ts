@@ -395,6 +395,20 @@ const ROWS: ReadonlyArray<Row> = [
   ['list_registry', 'one object', { object: 'deals' }, { object: 'deals' }],
   ['list_registry', 'an empty object', { object: '' }, REFUSED],
   ['list_registry', 'an object as a number', { object: 1 }, REFUSED],
+
+  ['list_spaces', 'the top', {}, {}],
+  [
+    'list_spaces',
+    'a branch, three levels, a budget',
+    { under: 'Energy', depth: 3, budget: 6000 },
+    { under: 'Energy', depth: 3, budget: 6000 },
+  ],
+  ['list_spaces', 'an empty under', { under: '' }, REFUSED],
+  ['list_spaces', 'no depth', { depth: 0 }, REFUSED],
+  ['list_spaces', 'a depth of 7', { depth: 7 }, REFUSED],
+  ['list_spaces', 'a fractional depth', { depth: 1.5 }, REFUSED],
+  ['list_spaces', 'a budget too small', { budget: 499 }, REFUSED],
+  ['list_spaces', 'a budget too large', { budget: 20_001 }, REFUSED],
 ]
 
 const CARD_ROWS: ReadonlyArray<Row> = [
@@ -1420,6 +1434,44 @@ const TOOLS_LIST = {
             minLength: 1,
             description:
               'Just this object — its slug, singular or plural name; omit for all',
+          },
+        },
+        $schema: 'http://json-schema.org/draft-07/schema#',
+        additionalProperties: false,
+      },
+      annotations: {
+        readOnlyHint: true,
+        openWorldHint: false,
+      },
+      execution: {
+        taskSupport: 'forbidden',
+      },
+    },
+    {
+      name: 'list_spaces',
+      title: 'Spaces',
+      description:
+        'The space tree as an indented outline, one line per space: its name, the live companies filed in it and below it (each counted once), its id (pass it to get_context, query_records or back here as under), and the first line of its criteria. Children are ordered by name; archived spaces are left out, and a sensitive space shows its name, its id and the word sensitive, nothing more. A line "n more under <space>" stands for spaces folded away by depth or budget: call again with under set to that space to read them. Answers the outline, how many spaces it shows, how many there are under the starting point, and whether anything was folded.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          under: {
+            type: 'string',
+            minLength: 1,
+            description:
+              'Start the map at this space (its id, or its exact name); omit to start at the top-level spaces',
+          },
+          depth: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 6,
+            description: 'Levels to show; default 2',
+          },
+          budget: {
+            type: 'integer',
+            minimum: 500,
+            maximum: 20000,
+            description: 'Character budget; default 4000',
           },
         },
         $schema: 'http://json-schema.org/draft-07/schema#',

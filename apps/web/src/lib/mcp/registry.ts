@@ -27,7 +27,9 @@ import {
   queryRecordsProgram,
   resolveSpaceProgram,
   searchRecordsProgram,
+  spaceMapProgram,
 } from './tools-read'
+import { MAP_BUDGET_DEFAULT, MAP_DEPTH_DEFAULT } from './space-map'
 import { decoderFor, modelSchema, toolInputSchema } from './input-schema'
 import type { ToolInputSchema } from './input-schema'
 import { advertise } from '#/lib/schema-keywords'
@@ -413,6 +415,51 @@ const listRegistry = defineTool({
   input: ({ object }) => object ?? 'all objects',
 })
 
+// The map of the tree: what an assistant reads to learn how the fund is
+// organised before it asks about one space.
+const listSpaces = defineTool({
+  name: 'list_spaces',
+  title: 'Spaces',
+  description:
+    'The space tree as an indented outline, one line per space: its name, the live companies filed in it and below it (each counted once), its id (pass it to get_context, query_records or back here as under), and the first line of its criteria. Children are ordered by name; archived spaces are left out, and a sensitive space shows its name, its id and the word sensitive, nothing more. A line "n more under <space>" stands for spaces folded away by depth or budget: call again with under set to that space to read them. Answers the outline, how many spaces it shows, how many there are under the starting point, and whether anything was folded.',
+  decoder: Schema.Struct({
+    under: Schema.optional(
+      nonEmpty.annotate({
+        description:
+          'Start the map at this space (its id, or its exact name); omit to start at the top-level spaces',
+      }),
+    ),
+    depth: Schema.optional(
+      Schema.Number.check(int, between(1, 6)).annotate({
+        description: `Levels to show; default ${String(MAP_DEPTH_DEFAULT)}`,
+      }),
+    ),
+    budget: Schema.optional(
+      Schema.Number.check(int, between(500, 20_000)).annotate({
+        description: `Character budget; default ${String(MAP_BUDGET_DEFAULT)}`,
+      }),
+    ),
+  }),
+  annotations: readOnly,
+  run: (_caller, { under, depth, budget }) =>
+    spaceMapProgram({
+      under,
+      depth: depth ?? MAP_DEPTH_DEFAULT,
+      budget: budget ?? MAP_BUDGET_DEFAULT,
+    }),
+  // A sensitive space's id stays out: only its existence leaves.
+  touches: (out) => out.reveals,
+  found: (out) => out.shown,
+  input: ({ under }) =>
+    under === undefined ? 'spaces' : `spaces under ${under}`,
+  value: ({ outline, shown, total, folded }) => ({
+    outline,
+    shown,
+    total,
+    folded,
+  }),
+})
+
 export const MCP_TOOLS: ReadonlyArray<RegisteredTool> = [
   getContext,
   getRecord,
@@ -422,6 +469,7 @@ export const MCP_TOOLS: ReadonlyArray<RegisteredTool> = [
   portfolioSummary,
   holdingDetail,
   listRegistry,
+  listSpaces,
 ]
 
 /**
