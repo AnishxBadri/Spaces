@@ -3,6 +3,8 @@ import { sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { canReadNoteSql } from './can-read-sql'
+import { belongsInSpaceSql, taskInSpaceSql } from './in-space-sql'
+import type { SpaceScope } from './in-space-sql'
 
 /**
  * The lexical half of unified search: the fused four-lane statement, its
@@ -57,6 +59,12 @@ export type LexicalFusedInput = {
   semantic?: SQL | null
   /** One object's records only; tasks, which belong to no object, drop out. */
   objectId?: string
+  /**
+   * Only what belongs in the space: a record filed there, a note or file
+   * filed there or on a record filed there, a task about such a record.
+   * Applied inside every lane, before its cap.
+   */
+  space?: SpaceScope
 }
 
 /** Which id space a fused row's `id` belongs to. */
@@ -93,7 +101,13 @@ export function fusedStatement({
   q,
   semantic = null,
   objectId,
+  space,
 }: LexicalFusedInput): SQL {
+  // Absent, nothing is emitted: the statement stays exactly the palette's.
+  const inSpace =
+    space === undefined
+      ? sql``
+      : sql`and ${belongsInSpaceSql(sql`e.id`, space)}`
   return sql`
       with q as (
         select
@@ -120,6 +134,7 @@ export function fusedStatement({
           and e.archived_at is null
           -- canRead in SQL: private note titles are entities too.
           and ${canReadNoteSql(userId)}
+          ${inSpace}
           and (
             e.canonical_name ilike '%' || (select raw from q) || '%'
             -- word_similarity, not similarity: the percent operator compares
@@ -145,6 +160,7 @@ export function fusedStatement({
         join entity e on e.id = n.entity_id and e.merged_into_id is null
         where n.tsv @@ (select tsq from q)
           and ${canReadNoteSql(userId)}
+          ${inSpace}
         limit 40
       ),
 
@@ -158,6 +174,7 @@ export function fusedStatement({
         join entity e on e.id = d.entity_id and e.merged_into_id is null
         where d.tsv @@ (select tsq from q)
           and ${canReadNoteSql(userId)}
+          ${inSpace}
         limit 40
       ),
 
@@ -176,6 +193,7 @@ export function fusedStatement({
                ) as snippet
         from task t
         where t.tsv @@ (select tsq from q)
+          ${space === undefined ? sql`` : sql`and ${taskInSpaceSql(sql`t.id`, space)}`}
         limit 40
       ),
 ${semantic ?? sql``}

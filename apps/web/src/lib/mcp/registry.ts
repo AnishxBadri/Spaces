@@ -27,6 +27,7 @@ import {
   queryRecordsProgram,
   resolveSpaceProgram,
   searchRecordsProgram,
+  spaceCondition,
   spaceMapProgram,
 } from './tools-read'
 import { MAP_BUDGET_DEFAULT, MAP_DEPTH_DEFAULT } from './space-map'
@@ -332,7 +333,7 @@ const searchRecords = defineTool({
   name: 'search_records',
   title: 'Search records',
   description:
-    'Search Spaces the way its Cmd-K box does — record names and aliases (typo-tolerant), note bodies, document text, tasks, and meaning when an embedding model is configured — fused into one ranked list of at most 20 hits. Each hit carries its id (pass it to get_record or get_context), kind, name, object, and a snippet marked «like this». Pass `object` to keep only one object’s records.',
+    'Search Spaces the way its Cmd-K box does — record names and aliases (typo-tolerant), note bodies, document text, tasks, and meaning when an embedding model is configured — fused into one ranked list of at most 20 hits. Each hit carries its id (pass it to get_record or get_context), kind, name, object, and a snippet marked «like this». Pass `object` to keep only one object’s records. Pass `space` {id, includeDescendants} to keep only what belongs in that space and, by default, any space below it: a record filed there, a note or file filed there or on such a record, and a task about such a record — narrowed before the cap, so a space with three matches answers three. An unknown space is refused by name.',
   decoder: Schema.Struct({
     query: Schema.String.check(
       Schema.isMinLength(1),
@@ -344,15 +345,24 @@ const searchRecords = defineTool({
           'An object’s slug, singular or plural name (see list_registry); only its records are returned',
       }),
     ),
+    space: Schema.optional(
+      spaceCondition.annotate({
+        description:
+          'Only what belongs in this space (its id, or its exact name). includeDescendants, default true, also takes what belongs in any space below it',
+      }),
+    ),
   }),
   annotations: readOnly,
-  run: (caller, { query, object }) =>
-    searchRecordsProgram({ id: caller.userId }, { query, object }),
+  run: (caller, { query, object, space }) =>
+    searchRecordsProgram({ id: caller.userId }, { query, object, space }),
   touches: (hits) =>
     hits.flatMap((h) => [h.id, ...(h.parent === null ? [] : [h.parent.id])]),
   found: (hits) => hits.length,
-  input: ({ query, object }) =>
-    object === undefined ? `“${query}”` : `“${query}” in ${object}`,
+  // Object first, then space: “battery” in companies in Storage.
+  input: ({ query, object, space }) =>
+    [`“${query}”`, object, space?.id]
+      .filter((part) => part !== undefined)
+      .join(' in '),
 })
 
 // Structured questions over the views compiler, never generated SQL.

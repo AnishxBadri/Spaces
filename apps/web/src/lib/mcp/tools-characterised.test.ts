@@ -193,6 +193,30 @@ const ROWS: ReadonlyArray<Row> = [
   ],
   ['search_records', 'a query at 201', { query: 'q'.repeat(201) }, REFUSED],
   ['search_records', 'an empty object', { query: 'a', object: '' }, REFUSED],
+  [
+    'search_records',
+    'a query in a space',
+    { query: 'acme', space: { id: 'Storage', includeDescendants: false } },
+    { query: 'acme', space: { id: 'Storage', includeDescendants: false } },
+  ],
+  [
+    'search_records',
+    'a space by id alone',
+    { query: 'acme', space: { id: 'Storage' } },
+    { query: 'acme', space: { id: 'Storage' } },
+  ],
+  [
+    'search_records',
+    'a space with an empty id',
+    { query: 'acme', space: { id: '' } },
+    REFUSED,
+  ],
+  [
+    'search_records',
+    'a space given as text',
+    { query: 'acme', space: 'Storage' },
+    REFUSED,
+  ],
 
   [
     'query_records',
@@ -1126,7 +1150,7 @@ const TOOLS_LIST = {
       name: 'search_records',
       title: 'Search records',
       description:
-        'Search Spaces the way its Cmd-K box does — record names and aliases (typo-tolerant), note bodies, document text, tasks, and meaning when an embedding model is configured — fused into one ranked list of at most 20 hits. Each hit carries its id (pass it to get_record or get_context), kind, name, object, and a snippet marked «like this». Pass `object` to keep only one object’s records.',
+        'Search Spaces the way its Cmd-K box does — record names and aliases (typo-tolerant), note bodies, document text, tasks, and meaning when an embedding model is configured — fused into one ranked list of at most 20 hits. Each hit carries its id (pass it to get_record or get_context), kind, name, object, and a snippet marked «like this». Pass `object` to keep only one object’s records. Pass `space` {id, includeDescendants} to keep only what belongs in that space and, by default, any space below it: a record filed there, a note or file filed there or on such a record, and a task about such a record — narrowed before the cap, so a space with three matches answers three. An unknown space is refused by name.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -1141,6 +1165,22 @@ const TOOLS_LIST = {
             minLength: 1,
             description:
               'An object’s slug, singular or plural name (see list_registry); only its records are returned',
+          },
+          space: {
+            type: 'object',
+            properties: {
+              id: {
+                type: 'string',
+                minLength: 1,
+              },
+              includeDescendants: {
+                type: 'boolean',
+              },
+            },
+            required: ['id'],
+            additionalProperties: false,
+            description:
+              'Only what belongs in this space (its id, or its exact name). includeDescendants, default true, also takes what belongs in any space below it',
           },
         },
         required: ['query'],

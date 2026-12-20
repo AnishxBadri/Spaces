@@ -539,6 +539,7 @@ describe('SPA-28: search_records and list_registry', () => {
     expect(Object.keys(search?.inputSchema.properties ?? {}).sort()).toEqual([
       'object',
       'query',
+      'space',
     ])
     expect(search?.inputSchema.required).toEqual(['query'])
     const registry = tools.find((t) => t.name === 'list_registry')

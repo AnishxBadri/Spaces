@@ -11,6 +11,8 @@ import {
   fusedStatement as coreFusedStatement,
 } from '@spaces/core/writes/read/search'
 import type { FusedRow } from '@spaces/core/writes/read/search'
+import { belongsInSpaceSql } from '@spaces/core/writes/read/in-space-sql'
+import type { SpaceScope } from '@spaces/core/writes/read/in-space-sql'
 import { excerpt } from '@spaces/core/context/excerpt'
 import { queryVectorOrNullProgram } from './query-embedding'
 import type { QueryVector } from './query-embedding'
@@ -50,6 +52,11 @@ export type SearchAllInput = {
    * the palette's.
    */
   objectId?: string
+  /**
+   * Only what belongs in this space, resolved (MCP's
+   * `search_records(query, space?)`); the palette never sends it.
+   */
+  space?: SpaceScope
 }
 
 /** What the builder takes: the query vector, when the second wave has one. */
@@ -59,6 +66,8 @@ export type FusedRowsInput = {
   vector?: QueryVector
   /** One object's records only; tasks, which belong to no object, drop out. */
   objectId?: string
+  /** Only what belongs in the space, inside every lane. */
+  space?: SpaceScope
 }
 
 /** `model` replaces the embedding wire in tests; see `queryVector`. */
@@ -104,10 +113,14 @@ export type SearchHit =
  * - The inner subquery is a bare `order by embedding <=> <constant> limit n`,
  *   the only shape pgvector walks the HNSW index for; filters apply to its
  *   answer, and `qv` makes the vector an init-plan constant.
+ * - A `space` is the one filter inside the inner subquery, so the nearest
+ *   chunks are the space's own, not what survives a workspace-wide 100. Its
+ *   caller sets `hnsw.iterative_scan` so the index walks past the rest.
  */
 export function semanticCtes(
   userId: string,
   { vector, model }: QueryVector,
+  space?: SpaceScope,
 ): SQL {
   const literal = `[${vector.join(',')}]`
   return sql`
@@ -126,6 +139,7 @@ export function semanticCtes(
           select ch.entity_id, ch.embedding_model, ch.text, ch.page,
                  ch.embedding <=> (select v from qv) as distance
           from chunk ch
+          ${space === undefined ? sql`` : sql`where ${belongsInSpaceSql(sql`ch.entity_id`, space)}`}
           order by ch.embedding <=> (select v from qv)
           limit 100
         ) c
@@ -140,8 +154,12 @@ export function semanticCtes(
 }
 
 /** The fifth lane as the fused statement takes it: the CTEs and a comma. */
-function semanticLane(userId: string, vector: QueryVector): SQL {
-  return sql`${semanticCtes(userId, vector)},
+function semanticLane(
+  userId: string,
+  vector: QueryVector,
+  space: SpaceScope | undefined,
+): SQL {
+  return sql`${semanticCtes(userId, vector, space)},
 `
 }
 
@@ -151,19 +169,32 @@ export function fusedStatement({
   q,
   vector,
   objectId,
+  space,
 }: FusedRowsInput): SQL {
   return coreFusedStatement({
     userId,
     q,
-    semantic: vector === undefined ? null : semanticLane(userId, vector),
+    semantic: vector === undefined ? null : semanticLane(userId, vector, space),
     ...(objectId === undefined ? {} : { objectId }),
+    ...(space === undefined ? {} : { space }),
   })
 }
 
 export const fusedRowsProgram = Effect.fn('fusedRowsProgram')(function* (
   input: FusedRowsInput,
 ): Effect.fn.Return<Array<FusedRow>, SearchQueryFailed> {
-  const rows = yield* query(() => db.execute<FusedRow>(fusedStatement(input)))
+  const statement = fusedStatement(input)
+  // A space filters inside the vector lane's index walk; `relaxed_order`
+  // (pgvector ≥ 0.8) keeps walking past other spaces' chunks, and the lane
+  // re-ranks by exact distance, so the relaxed order never reaches a hit.
+  const rows = yield* query(() =>
+    input.space === undefined || input.vector === undefined
+      ? db.execute<FusedRow>(statement)
+      : db.transaction(async (tx) => {
+          await tx.execute(sql`set local hnsw.iterative_scan = relaxed_order`)
+          return tx.execute<FusedRow>(statement)
+        }),
+  )
   return rows.rows
 })
 
@@ -241,7 +272,7 @@ export const documentParentsProgram = Effect.fn('documentParentsProgram')(
  * line, never an error per pause.
  */
 export const searchAllProgram = Effect.fn('searchAllProgram')(function* (
-  { userId, q: raw, semantic = false, objectId }: SearchAllInput,
+  { userId, q: raw, semantic = false, objectId, space }: SearchAllInput,
   seam: SearchSeam = {},
 ): Effect.fn.Return<Array<SearchHit>, SearchQueryFailed> {
   const q = raw.trim()
@@ -259,6 +290,7 @@ export const searchAllProgram = Effect.fn('searchAllProgram')(function* (
     q,
     ...(vector === null ? {} : { vector }),
     ...(objectId === undefined ? {} : { objectId }),
+    ...(space === undefined ? {} : { space }),
   })
   if (hits.length === 0) return []
 

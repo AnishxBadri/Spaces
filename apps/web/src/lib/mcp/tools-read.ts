@@ -30,6 +30,7 @@ import { sensitivityFor } from '@spaces/core/writes/ai/sensitivity-for'
 import { liveCriteria } from '@spaces/core/writes/standing/read'
 import { liveSpaceSql } from '#/lib/spaces/live'
 import { canReadNoteSql } from '@spaces/core/writes/read/search'
+import { filedInSpaceSql } from '@spaces/core/writes/read/in-space-sql'
 import { loadHoldingDetail, loadPortfolio } from '#/lib/portfolio/detail'
 import type { Condition, ConditionOp } from '@spaces/core/views/filter'
 import { searchAllProgram } from '#/lib/search/query'
@@ -60,10 +61,12 @@ import {
 /**
  * The MCP surface's read tools beyond `get_record`:
  *
- * - `search_records(query, object?)` — Cmd-K's search, `searchAllProgram`,
- *   run as the token's user. canRead is the program's own: the private-note
- *   carve-out is in its SQL on every lane that can reach a note, keyed on the
- *   user id handed in, so the assistant sees what its owner's palette shows.
+ * - `search_records(query, object?, space?)` — Cmd-K's search,
+ *   `searchAllProgram`, run as the token's user; `space` resolves as
+ *   `query_records`' space condition does and narrows every lane. canRead
+ *   is the program's own: the private-note carve-out is in its SQL on every
+ *   lane that can reach a note, keyed on the user id handed in, so the
+ *   assistant sees what its owner's palette shows.
  *   It always asks for the semantic lane, as the palette's settled second
  *   wave does; with no embedding pin (or a provider that fails) the program
  *   answers the lexical statement, so the tool never needs a provider.
@@ -150,17 +153,29 @@ const pickObject = (
 export const searchRecordsProgram = Effect.fn('searchRecordsProgram')(
   function* (
     reader: Reader,
-    input: { query: string; object?: string | undefined },
+    input: {
+      query: string
+      object?: string | undefined
+      space?: SpaceCondition | undefined
+    },
   ): Effect.fn.Return<Array<SearchHit>, McpToolRefused | McpToolQueryFailed> {
     const narrowed =
       input.object === undefined
         ? null
         : yield* pickObject(yield* liveObjects(), input.object)
+    const filed =
+      input.space === undefined
+        ? null
+        : {
+            ...(yield* resolveSpaceProgram(input.space.id)),
+            includeDescendants: input.space.includeDescendants ?? true,
+          }
     return yield* searchAllProgram({
       userId: reader.id,
       q: input.query,
       semantic: true,
       ...(narrowed === null ? {} : { objectId: narrowed.id }),
+      ...(filed === null ? {} : { space: filed }),
     }).pipe(Effect.mapError((e) => new McpToolQueryFailed({ cause: e })))
   },
 )
@@ -311,10 +326,12 @@ const opCondition = Schema.Struct({
   op: Schema.Literals(CONDITION_OPS),
   value: Schema.optional(conditionValue),
 })
-const spaceCondition = Schema.Struct({
+/** A space by id or exact name, and whether the spaces below it count. */
+export const spaceCondition = Schema.Struct({
   id: nonEmpty,
   includeDescendants: Schema.optional(Schema.Boolean),
 })
+export type SpaceCondition = typeof spaceCondition.Type
 
 const decodeConditionValue = Schema.decodeUnknownOption(conditionValue)
 const decodeOpCondition = Schema.decodeUnknownOption(opCondition)
@@ -428,9 +445,7 @@ export const resolveSpaceProgram = Effect.fn('resolveSpaceProgram')(function* (
  * under it — ancestor visibility, one `exists` per row.
  */
 export const inSpaceSql = (at: FiledSpace, includeDescendants: boolean): SQL =>
-  includeDescendants
-    ? sql`exists (select 1 from ${entitySpace} inner join ${space} on ${space.entityId} = ${entitySpace.spaceId} where ${entitySpace.entityId} = ${entity.id} and ${space.path} <@ ${at.path}::ltree)`
-    : sql`exists (select 1 from ${entitySpace} where ${entitySpace.entityId} = ${entity.id} and ${entitySpace.spaceId} = ${at.id}::uuid)`
+  filedInSpaceSql(sql`${entity.id}`, { ...at, includeDescendants })
 
 /** canRead as the reader, in the `where`, so rows and total agree. */
 export const canReadRecordSql = (userId: string): SQL =>
