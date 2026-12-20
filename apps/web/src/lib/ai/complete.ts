@@ -50,6 +50,12 @@ export type CompleteOptions = {
    * of the lane, so a provider can cache it. Nothing per-call belongs here.
    */
   instructions: string
+  /**
+   * Text every call of one run shares (the record's context), sent in the
+   * system part after the instructions so those calls reuse one cached
+   * prefix. Never cut by the budget: the caller sizes it.
+   */
+  shared?: string
   /** What this call is about (the row, the document's name), rendered after the context. */
   subject?: string
   model?: LanguageModel
@@ -268,6 +274,7 @@ export const completeProgram = Effect.fn('complete')(function* (
   const request = yield* buildRequest({
     lane,
     instructions: opts.instructions,
+    ...(opts.shared === undefined ? {} : { mandate: opts.shared }),
     items,
     subject: opts.subject ?? '',
     budgetChars: opts.budgetChars,
