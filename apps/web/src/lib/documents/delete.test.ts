@@ -5,7 +5,13 @@ import { db } from '@spaces/db'
 import { company, document, entity, link } from '@spaces/db/schema'
 import { user } from '@spaces/db/schema/auth'
 import { FIXTURE_ACTOR } from '../../../vitest.seed'
-import { DocumentDeleteRefused, deleteDocumentProgram } from './delete'
+import { Blocked } from '@spaces/core/writes/entities/delete'
+import { ENTITY_REFS } from '@spaces/db/entity-refs'
+import {
+  DocumentDeleteRefused,
+  deleteDocumentMessage,
+  deleteDocumentProgram,
+} from './delete'
 import { unfileDocumentProgram } from './refile'
 import { listDocumentsProgram } from './shelf'
 import { recordTimelineProgram } from '#/lib/timeline/record'
@@ -131,5 +137,16 @@ describe('unfile and delete', () => {
       actorName: FIXTURE_ACTOR.name,
       facts: { document: 'Flent — Series A deck.pdf' },
     })
+  })
+
+  it('says a blocked delete in plain words, without the registry’s reason', () => {
+    const ref = ENTITY_REFS.find((r) => r.key === 'merge_event.winner')
+    if (ref?.del.kind !== 'block') throw new Error('expected a block')
+
+    const line = deleteDocumentMessage(
+      new Blocked({ key: ref.key, reason: ref.del.reason }),
+    )
+    expect(line).toBe("Something still uses this file, so it can't be deleted.")
+    expect(line).not.toContain(ref.del.reason)
   })
 })

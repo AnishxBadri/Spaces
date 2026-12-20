@@ -128,15 +128,21 @@ export const updateTerm = createServerFn({ method: 'POST' })
 /**
  * The term row and its entity, through the one delete executor: what dies
  * with an entity is ENTITY_REFS' answer. Never keep a hand list here.
+ * A failure is turned into a sentence: Effect rejects with the `Blocked`
+ * value itself, which carries no `message`.
  */
 export const deleteTerm = createServerFn({ method: 'POST' })
   .validator(input(Schema.Struct({ id: uuid })))
   .handler(async ({ data }) => {
     await requireUser()
-    const { deleteEntityProgram } =
-      await import('@spaces/core/writes/entities/delete')
+    const { deleteTermProgram, termDeleteMessage } =
+      await import('../glossary/delete')
     const { effectFn } = await import('./effect')
-    await effectFn(deleteEntityProgram)(data.id)
+    try {
+      await effectFn(deleteTermProgram)(data.id)
+    } catch (failure) {
+      throw new Error(termDeleteMessage(failure))
+    }
     return { ok: true }
   })
 

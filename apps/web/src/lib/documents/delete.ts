@@ -67,7 +67,18 @@ export const deleteDocumentProgram = Effect.fn('deleteDocumentProgram')(
         .where(eq(entitySpace.entityId, documentId)),
     )
 
-    yield* deleteDocumentWithBlobGcProgram(documentId)
+    // A refusal carries no cause, so `logFailure` passes it by; the
+    // registry's reason is kept here, for whoever reads the log, since the
+    // reader is shown `documentBlockedLine` instead.
+    yield* deleteDocumentWithBlobGcProgram(documentId).pipe(
+      Effect.tapError((failure) =>
+        failure instanceof Blocked
+          ? Effect.logInfo(
+              `[Blocked] file ${documentId} delete refused by ${failure.key}: ${failure.reason}`,
+            )
+          : Effect.void,
+      ),
+    )
 
     const subjects = [...new Set([...records, ...spaces].map((r) => r.id))]
     if (subjects.length === 0) return { deleted: true }
@@ -98,9 +109,21 @@ export const deleteDocumentProgram = Effect.fn('deleteDocumentProgram')(
   },
 )
 
+/**
+ * Why the file stays, in the reader's words. No registry `block` can name a
+ * file (files are never merged, and every other block points at a
+ * company, a note or a space), so every refusal gets the general line; a
+ * block that can refuse a file gets its own line here, keyed on
+ * `Blocked.key`. The registry's `reason` is written for developers and never
+ * reaches the screen.
+ */
+function documentBlockedLine(_refusal: Blocked): string {
+  return "Something still uses this file, so it can't be deleted."
+}
+
 /** The sentence the client is shown: the refusal's own, else one of ours. */
 export function deleteDocumentMessage(failure: unknown): string {
   if (failure instanceof DocumentDeleteRefused) return failure.message
-  if (failure instanceof Blocked) return failure.reason
+  if (failure instanceof Blocked) return documentBlockedLine(failure)
   return 'Could not delete this file'
 }
