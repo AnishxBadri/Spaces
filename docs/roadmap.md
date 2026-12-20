@@ -64,6 +64,17 @@ Plus Email (project 35: the thread as message cards with the reply as its last c
 - `SPA-560` — the create window and the create-deal dialog show the copy icon and `↗` on a record not yet saved. Project 40; `afk`.
 - `SPA-561` — a failed duplicate dismiss can print the database's text on the card, and `dismissDuplicateProgram` drops its cause at the source. Project 40; `afk`.
 - `SPA-562` — a first boot with two bundled builds of one plugin installs the older one and upgrades on the next boot. Project 40; `afk`.
+- `SPA-563` `context-1` — a space's criteria and a term's definition become dated lines in one table, superseded and never edited; the two old columns go (D123). Project 46; `afk`, `migration`, `touches:entity-refs`.
+- `SPA-564` `context-2` — a record reads the criteria of every space on its path, nearest first, and standing text gets 30% with the mandate cut to fit (D124). Project 46; `afk`, after `SPA-563`.
+- `SPA-567` `context-3` — terms follow the record's paths, two paths that define one word both speak, and `get_context` can be asked from a space (D124). Project 46; `afk`, after `SPA-564`.
+- `SPA-568` `context-4` — `list_spaces`, the tree as an outline an assistant walks into (D127). Project 46; `afk`, after `SPA-563`.
+- `SPA-565` `context-5` — `search_records` narrowed to a space and the spaces below it (D127). Project 46; `afk`.
+- `SPA-569` `context-6` — the space question asked level by level with each space's criteria shown, and a rejection that holds only until the criteria change (D125). Project 46; `afk`, after `SPA-563`.
+- `SPA-571` `context-7` — a criteria change offers a re-check, and its answers stand under the space in Review with a group accept (D126). Project 46; `afk`, after `SPA-563` and `SPA-569`.
+- `SPA-572` `context-8` — a re-check also proposes removing a company that no longer belongs (D126). Project 46; `afk`, after `SPA-571`.
+- `SPA-566` `context-9` — an import column maps to Spaces: exact names file on commit, a deal row files its company, and the batch report can take its filings back (D128). Project 46; `afk`.
+- `SPA-570` `context-10` — the label panel: each imported label mapped to a space once, with the AI's picks and `Create space…` (D128). Project 46; `hitl` (the panel's look, where a created space lands, how an AI pick is marked), after `SPA-566`.
+- `SPA-573` `context-11` — after an import, the space question is offered for the companies no label placed, with the answers in Review by space (D128). Project 46; `afk`, after `SPA-566`, `SPA-569` and `SPA-571`.
 
 ## Next, in order
 
