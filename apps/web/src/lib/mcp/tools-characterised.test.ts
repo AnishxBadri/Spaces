@@ -1451,7 +1451,7 @@ const TOOLS_LIST = {
       name: 'list_spaces',
       title: 'Spaces',
       description:
-        'The space tree as an indented outline, one line per space: its name, the live companies filed in it and below it (each counted once), its id (pass it to get_context, query_records or back here as under), and the first line of its criteria. Children are ordered by name; archived spaces are left out, and a sensitive space shows its name, its id and the word sensitive, nothing more. A line "n more under <space>" stands for spaces folded away by depth or budget: call again with under set to that space to read them. Answers the outline, how many spaces it shows, how many there are under the starting point, and whether anything was folded.',
+        'The space tree as an indented outline, one line per space: its name, the live companies filed in it and below it (each counted once), its id (pass it to get_context, query_records or back here as under), and the first line of its criteria. Children are ordered by name; archived spaces are left out, and a sensitive space shows its name, its id and the word sensitive, nothing more. A line "n more under <space>" stands for spaces folded away by depth or budget: call again with under set to that space to read them. A last line "n more in top-level spaces not shown" means the budget was too small for the top level: call again with a larger budget. Answers the outline, how many spaces it shows, how many there are under the starting point, and whether anything was folded.',
       inputSchema: {
         type: 'object',
         properties: {

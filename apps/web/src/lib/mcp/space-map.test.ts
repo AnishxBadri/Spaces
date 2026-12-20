@@ -24,7 +24,7 @@ const s = (
 
 /** Shown plus every fold line's count is everything handed in. */
 const accounted = (outline: string) =>
-  [...outline.matchAll(/^\s*(\d+) more (?:under|top-level)/gm)].reduce(
+  [...outline.matchAll(/^\s*(\d+) more (?:under|in top-level)/gm)].reduce(
     (sum, m) => sum + Number(m[1]),
     0,
   )
@@ -119,7 +119,9 @@ describe('spaceOutline', () => {
 
     const narrow = spaceOutline(rows, { depth: 2, budget: 500 })
     expect(narrow.outline.length).toBeLessThanOrEqual(500)
-    expect(narrow.outline).toMatch(/^\d+ more top-level spaces$/m)
+    expect(narrow.outline).toMatch(
+      /^\d+ more in top-level spaces not shown \(raise budget\)$/m,
+    )
     expect(narrow.outline.split('\n').at(0)).toMatch(/^Top00 · /)
     expect(narrow.shown + accounted(narrow.outline)).toBe(rows.length)
   })

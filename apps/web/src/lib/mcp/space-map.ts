@@ -61,7 +61,9 @@ function spaceLine(s: MapSpace): string {
 
 const foldLine = (n: number, under: MapSpace | null) =>
   under === null
-    ? `${String(n)} more top-level ${n === 1 ? 'space' : 'spaces'}`
+    ? // Counts every space folded away, not the top-level ones alone, and no
+      // `under` reaches them: a larger budget does.
+      `${String(n)} more in top-level spaces not shown (raise budget)`
     : `${String(n)} more under ${under.name}`
 
 /**
