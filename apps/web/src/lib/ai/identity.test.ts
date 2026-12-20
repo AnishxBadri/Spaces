@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { Effect } from 'effect'
 import { and, count, eq, or } from 'drizzle-orm'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { db } from '@spaces/db'
 import {
   attributeEvent,
@@ -19,8 +19,28 @@ import {
   SuggestionInvalid,
   proposeProgram,
 } from '@spaces/core/writes/suggestions/propose'
+import { afterValuesWrite } from '#/lib/records/after-values-write'
+import { setPersonCompanyInTx } from '#/lib/people/companies'
 import { acceptProgram, acceptRecordProgram, rejectProgram } from './propose'
 import type { Decider } from './propose'
+
+// Both real, watched: the link's write is what the after-commit steps must be
+// handed, and a person-to-company link owes nothing the queue would show.
+vi.mock('#/lib/records/after-values-write', async (importOriginal) => {
+  const real = await importOriginal<{
+    afterValuesWrite: typeof afterValuesWrite
+  }>()
+  return { afterValuesWrite: vi.fn(real.afterValuesWrite) }
+})
+vi.mock('#/lib/people/companies', async (importOriginal) => {
+  const real = await importOriginal<{
+    setPersonCompanyInTx: typeof setPersonCompanyInTx
+  }>()
+  return {
+    ...real,
+    setPersonCompanyInTx: vi.fn(real.setPersonCompanyInTx),
+  }
+})
 
 /**
  * `suggestion(kind: 'identity')`. Accepting walks the claim
@@ -232,6 +252,22 @@ describe('accepting an identity', () => {
     // The company, in the new person's `companies`.
     expect(await companyLinks(personId, companyId)).toHaveLength(1)
     expect(await valueOf(personId, 'companies')).toEqual([companyId])
+  })
+
+  it("hands the company link's write to the after-commit steps", async () => {
+    const { companyId } = await company()
+    const proposed = await proposeIdentity(companyId, { name: 'Handed On' })
+    vi.mocked(afterValuesWrite).mockClear()
+    vi.mocked(setPersonCompanyInTx).mockClear()
+
+    await Effect.runPromise(acceptProgram(proposed.id, ACCEPTER))
+
+    const linked = await vi.mocked(setPersonCompanyInTx).mock.results.at(0)
+      ?.value
+    expect(linked).not.toBeNull()
+    const handed = vi.mocked(afterValuesWrite).mock.calls
+    expect(handed).toHaveLength(1)
+    expect(handed.at(0)?.at(0)).toBe(linked)
   })
 
   it('adds the company once, even when the person is already at it', async () => {

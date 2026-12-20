@@ -73,6 +73,7 @@ import { insertSpaceTag, isLiveSpace } from '#/lib/spaces/tag'
 import { liveSpaceSql } from '#/lib/spaces/live'
 import { emitDomainEvent } from '#/lib/events/emit'
 import { setPersonCompanyInTx } from '#/lib/people/companies'
+import { afterValuesWrite } from '#/lib/records/after-values-write'
 import { insertTaskInTx } from '#/lib/tasks/create'
 import { proposeNewerVersionProgram } from '@spaces/core/writes/documents/newer-version'
 import { documentFilingRefusal } from '@spaces/core/documents/filing'
@@ -343,6 +344,8 @@ async function acceptIdentityInTx(
 ): Promise<{
   resolved: ResolveResult
   linked: boolean
+  /** The person's `companies` write, owed its after-commit steps. */
+  joined: SetValuesResult | null
   filed: string | null
 }> {
   const claim = identityOf(row.payload)
@@ -387,6 +390,7 @@ async function acceptIdentityInTx(
     return {
       resolved,
       linked: await filePageOn(tx, row, resolved.entityId, actor),
+      joined: null,
       filed: null,
     }
 
@@ -417,7 +421,7 @@ async function acceptIdentityInTx(
           actor,
           owed,
         })
-  return { resolved, linked: joined !== null, filed }
+  return { resolved, linked: joined !== null, joined, filed }
 }
 
 /**
@@ -1128,6 +1132,8 @@ export const acceptProgram = Effect.fn('acceptProgram')(function* (
   const owed: Array<DomainEvent | null> = []
   // A re-file's follow-ups, also after the commit.
   const refiled: Array<{ documentId: string; after: RefileAfter }> = []
+  // Values writes whose embed work and events run once the commit lands.
+  const valuesWritten: Array<SetValuesResult> = []
   const accepted = yield* Effect.tryPromise({
     try: () =>
       db.transaction(async (tx) => {
@@ -1184,12 +1190,13 @@ export const acceptProgram = Effect.fn('acceptProgram')(function* (
                 message: 'fields: an identity is accepted whole, not by field',
               },
             ])
-          const { resolved, linked, filed } = await acceptIdentityInTx(
+          const { resolved, linked, joined, filed } = await acceptIdentityInTx(
             tx,
             row,
             actor,
             owed,
           )
+          if (joined) valuesWritten.push(joined)
           const decided = await close(tx, id, 'accepted', actor)
           return {
             kind: 'identity',
@@ -1396,6 +1403,7 @@ export const acceptProgram = Effect.fn('acceptProgram')(function* (
     catch: asFailure,
   })
   for (const event of owed) yield* Effect.promise(() => emitDomainEvent(event))
+  for (const result of valuesWritten) yield* afterValuesWrite(result)
   for (const { documentId, after } of refiled) {
     // Filed on a record after arrival: the same suggestion intake makes.
     if (after.proposeNewer) yield* proposeNewerVersionProgram(documentId)
