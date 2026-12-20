@@ -141,6 +141,8 @@ export function RegistryField({
         def={def}
         value={value ?? null}
         variant="field"
+        // The record does not exist yet: nothing to copy or open.
+        stored={false}
         {...(refNames === undefined ? {} : { refNames })}
         onSave={onChange}
       />

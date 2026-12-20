@@ -172,6 +172,7 @@ export function CreateDealDialog({
                 def={companyDef}
                 value={companyId}
                 variant="field"
+                stored={false}
                 refNames={
                   companyId ? { [companyId]: { name: companyName } } : {}
                 }
@@ -190,6 +191,7 @@ export function CreateDealDialog({
                 def={stageDef}
                 value={stage}
                 variant="field"
+                stored={false}
                 onSave={(v) => setStage(String(v ?? firstStage()))}
               />
             </div>
