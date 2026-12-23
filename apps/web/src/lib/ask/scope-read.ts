@@ -3,6 +3,7 @@ import { and, eq, isNull, or } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { db } from '@spaces/db'
 import { entity, note, objectDef, space, view } from '@spaces/db/schema'
+import { resolveEntityRefProgram } from '@spaces/core/writes/read/record'
 import { canReadNoteSql } from '@spaces/core/writes/read/search'
 import { askQuery } from './query'
 import { NO_SCOPE, droppedLine } from './scope'
@@ -68,6 +69,48 @@ const readableNote = (id: string, userId: string) =>
       .innerJoin(note, eq(note.entityId, noteEntity.id))
       .where(and(eq(noteEntity.id, id), canReadNoteSql(userId))),
   ).pipe(Effect.map((rows) => rows.at(0) ?? null))
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v)
+
+const kindOf = (id: string) =>
+  askQuery(() =>
+    db.select({ kind: entity.kind }).from(entity).where(eq(entity.id, id)),
+  ).pipe(Effect.map((rows) => rows.at(0)?.kind ?? null))
+
+/**
+ * A `get_context` input asked from the turn's space: `space` set to it,
+ * unless the call names a space of its own or its subject is itself a
+ * space, which reads its own path. `from` names the space added, null when
+ * the input went through as it came. A subject that does not resolve goes
+ * through untouched, for the tool to refuse.
+ */
+export const scopeContextProgram = Effect.fn('ask.scopeContext')(function* (
+  userId: string,
+  raw: unknown,
+  asked: { id: string; name: string } | null,
+): Effect.fn.Return<{ input: unknown; from: string | null }> {
+  const same = { input: raw, from: null }
+  if (
+    asked === null ||
+    !isRecord(raw) ||
+    raw.space !== undefined ||
+    typeof raw.entity !== 'string'
+  )
+    return same
+  const subject = yield* Effect.result(
+    resolveEntityRefProgram({ id: userId }, raw.entity).pipe(
+      Effect.flatMap(kindOf),
+    ),
+  )
+  if (
+    subject._tag === 'Failure' ||
+    subject.success === null ||
+    subject.success === 'space'
+  )
+    return same
+  return { input: { ...raw, space: asked.id }, from: asked.name }
+})
 
 export const resolveScopeProgram = Effect.fn('ask.resolveScope')(function* (
   userId: string,

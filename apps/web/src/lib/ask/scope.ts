@@ -6,7 +6,8 @@ import type { AskScopeChip } from './types'
  * - A record, person, space, note or file chip is an entity: the turn's seed
  *   for `get_context`, and the first thing the egress gate reads.
  * - A space chip is also `query_records`' default condition: filed in it or
- *   any space below it, unless the call names its own space.
+ *   any space below it, unless the call names its own space. A turn's one
+ *   space chip is also the space `get_context` reads standing text from.
  * - A view chip adds the saved view's conditions to `query_records` calls on
  *   the view's object.
  * - A chip narrows; with none the turn reads the whole workspace.
@@ -34,6 +35,20 @@ export type TurnScope = {
 }
 
 export const NO_SCOPE: TurnScope = { space: null, view: null }
+
+/**
+ * The space a turn's `get_context` calls are asked from: its space chip,
+ * when it has exactly one. Two chips pick no point of view.
+ */
+export function contextSpace(
+  scope: ReadonlyArray<AskScopeChip>,
+  turn: TurnScope,
+): TurnScope['space'] {
+  const ids = new Set(
+    scope.flatMap((c) => (c.kind === 'space' && c.id !== null ? [c.id] : [])),
+  )
+  return ids.size === 1 ? turn.space : null
+}
 
 type OpCondition = { op: string; value?: unknown }
 

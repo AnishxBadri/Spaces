@@ -41,12 +41,13 @@ import {
 import type { MountedServer } from './mount'
 import {
   SCOPE_DROPPED,
+  contextSpace,
   entityChips,
   scopeQueryInput,
   scopeSentences,
 } from './scope'
 import type { TurnScope } from './scope'
-import { resolveScopeProgram } from './scope-read'
+import { resolveScopeProgram, scopeContextProgram } from './scope-read'
 import type { HeldCard } from './card-store'
 import type { AskCardView } from './cards'
 import {
@@ -481,6 +482,8 @@ export async function* askEvents(asked: AskInput): AsyncGenerator<AskEvent> {
   )
   const input: AskInput = { ...asked, scope: resolved.kept }
   const narrowing = resolved.narrowing
+  // One space chip is the point of view every get_context call reads from.
+  const askedFrom = contextSpace(resolved.kept, narrowing)
   const started = await Effect.runPromise(beginProgram(input))
   const { begun } = started
   yield {
@@ -618,13 +621,23 @@ export async function* askEvents(asked: AskInput): AsyncGenerator<AskEvent> {
             const local =
               attempt.target !== null &&
               isLocalProvider(attempt.target.provider)
+            const scoped =
+              t.name === 'get_context'
+                ? await Effect.runPromise(
+                    scopeContextProgram(input.userId, raw, askedFrom),
+                  )
+                : {
+                    input:
+                      t.name === 'query_records'
+                        ? scopeQueryInput(raw, narrowing)
+                        : raw,
+                    from: null,
+                  }
             const exit = await Effect.runPromiseExit(
               toolRegistry.call(
                 t.name,
                 { ...caller, excludeSensitive: !local },
-                t.name === 'query_records'
-                  ? scopeQueryInput(raw, narrowing)
-                  : raw,
+                scoped.input,
               ),
             )
             if (Exit.isFailure(exit)) {
@@ -637,6 +650,11 @@ export async function* askEvents(asked: AskInput): AsyncGenerator<AskEvent> {
               return { error: failureSentence(exit.cause) }
             }
             const answer = exit.value
+            // A call read from the chip's space says so on its line.
+            const line =
+              scoped.from === null
+                ? answer.input
+                : `${answer.input} from ${scoped.from}`
             const verdict = await Effect.runPromise(
               gateOf(answer.touches, known),
             )
@@ -647,7 +665,7 @@ export async function* askEvents(asked: AskInput): AsyncGenerator<AskEvent> {
                 calls.set(toolCallId, {
                   tool: t.name,
                   state: 'refused',
-                  input: answer.input,
+                  input: line,
                   found: answer.found,
                 })
                 own.abort()
@@ -670,7 +688,7 @@ export async function* askEvents(asked: AskInput): AsyncGenerator<AskEvent> {
                 calls.set(toolCallId, {
                   tool: t.name,
                   state: 'refused',
-                  input: answer.input,
+                  input: line,
                   found: null,
                 })
                 return {
@@ -691,7 +709,7 @@ export async function* askEvents(asked: AskInput): AsyncGenerator<AskEvent> {
             calls.set(toolCallId, {
               tool: t.name,
               state: 'done',
-              input: answer.input,
+              input: line,
               found: answer.found,
             })
             return answer.value

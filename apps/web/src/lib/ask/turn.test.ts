@@ -17,6 +17,7 @@ import {
   user,
   workspace,
 } from '@spaces/db/schema'
+import { setSpaceCriteriaLine } from '@spaces/core/writes/standing/write'
 import { FIXTURE_ACTOR } from '../../../vitest.seed'
 import { setAiRouteProgram } from '#/lib/ai/route'
 import { toolRegistry } from '#/lib/mcp/registry'
@@ -27,7 +28,7 @@ import {
   listThreadsProgram,
   saveAnswerNoteProgram,
 } from './threads'
-import type { AskEvent } from './types'
+import type { AskEvent, AskScopeChip } from './types'
 import { noteViaProgram } from '#/lib/notes/via'
 
 vi.mock('#/lib/queue', () => import('#/test/queue-stub'))
@@ -330,6 +331,117 @@ describe('an Ask turn', () => {
     expect(turn.calls).toEqual([
       { tool: 'search_records', state: 'done', input: '“zeppelins”', found: 0 },
     ])
+  })
+})
+
+describe('a space chip on the question', () => {
+  let made = 0
+  async function aSpace(name: string, criteria: string) {
+    const [ent] = await db
+      .insert(entity)
+      .values({ kind: 'space', canonicalName: name })
+      .returning({ id: entity.id })
+    const slug = `${name.toLowerCase()}_${++made}`
+    await db.insert(space).values({ entityId: ent.id, slug, path: slug })
+    await db.transaction((tx) =>
+      setSpaceCriteriaLine(tx, FIXTURE_ACTOR.id, ent.id, criteria),
+    )
+    return {
+      id: ent.id,
+      chip: { kind: 'space' as const, id: ent.id, name, href: null },
+    }
+  }
+  const STORAGE = 'Grid-scale storage past pilot, under 20M pre.'
+  const MOBILITY = 'Fleet software with paying municipal customers.'
+  async function fixture() {
+    const storage = await aSpace('Storage', STORAGE)
+    const mobility = await aSpace('Mobility', MOBILITY)
+    const voltco = await aCompany('Voltco')
+    await db.insert(entitySpace).values({
+      entityId: voltco,
+      spaceId: mobility.id,
+      source: 'manual',
+      createdBy: FIXTURE_ACTOR.id,
+    })
+    return { storage, mobility, voltco }
+  }
+  /** A turn that calls get_context once, with what the model was handed. */
+  async function askContext(
+    input: Record<string, string>,
+    scope: ReadonlyArray<AskScopeChip>,
+  ) {
+    await route('normal', 'anthropic')
+    let handed = ''
+    const events = await collect(
+      askEvents({
+        userId: FIXTURE_ACTOR.id,
+        threadId: null,
+        question: 'Does it fit?',
+        scope,
+        model: agentModel({ toolName: 'get_context', input }, (prompt) => {
+          handed = prompt
+          return 'It fits.'
+        }),
+      }),
+    )
+    const call = endOf(events).calls.find((c) => c.tool === 'get_context')
+    return { handed, line: call?.input }
+  }
+
+  it('reads a company filed elsewhere from the chip’s space, and says so on its line', async () => {
+    const { storage, voltco } = await fixture()
+    const spy = vi.spyOn(toolRegistry, 'call')
+    const { handed, line } = await askContext({ entity: voltco }, [
+      storage.chip,
+    ])
+    expect(spy).toHaveBeenCalledWith('get_context', expect.anything(), {
+      entity: voltco,
+      space: storage.id,
+    })
+    expect(handed).toContain(STORAGE)
+    expect(handed).not.toContain(MOBILITY)
+    expect(line).toBe(`${voltco} from Storage`)
+  })
+
+  it('reads the company’s own spaces with no chip', async () => {
+    const { voltco } = await fixture()
+    const { handed, line } = await askContext({ entity: voltco }, [])
+    expect(handed).toContain(MOBILITY)
+    expect(handed).not.toContain(STORAGE)
+    expect(line).toBe(voltco)
+  })
+
+  it('adds nothing with two space chips', async () => {
+    const { storage, mobility, voltco } = await fixture()
+    const spy = vi.spyOn(toolRegistry, 'call')
+    const { line } = await askContext({ entity: voltco }, [
+      storage.chip,
+      mobility.chip,
+    ])
+    expect(spy).toHaveBeenCalledWith('get_context', expect.anything(), {
+      entity: voltco,
+    })
+    expect(line).toBe(voltco)
+  })
+
+  it('leaves a call whose subject is a space, and one that names its own space', async () => {
+    const { storage, mobility, voltco } = await fixture()
+    const spy = vi.spyOn(toolRegistry, 'call')
+    const asSubject = await askContext({ entity: storage.id }, [mobility.chip])
+    expect(spy).toHaveBeenCalledWith('get_context', expect.anything(), {
+      entity: storage.id,
+    })
+    expect(asSubject.line).toBe(storage.id)
+
+    const own = await askContext({ entity: voltco, space: mobility.id }, [
+      storage.chip,
+    ])
+    expect(spy).toHaveBeenCalledWith('get_context', expect.anything(), {
+      entity: voltco,
+      space: mobility.id,
+    })
+    expect(own.handed).toContain(MOBILITY)
+    expect(own.handed).not.toContain(STORAGE)
   })
 })
 
