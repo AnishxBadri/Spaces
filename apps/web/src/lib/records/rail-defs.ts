@@ -24,7 +24,7 @@ export const OWN_SECTIONS: Record<RecordPageKind, ReadonlyArray<string>> = {
 
 /**
  * What a record's head already says, so its rail leaves it out: a person's
- * name parts (the title; `Rename…` edits them) and a deal's stage (the
+ * name parts (the title; the head's `···` edits them) and a deal's stage (the
  * badge, the stepper and Move stage).
  */
 export const HEAD_OWNED: Record<RecordPageKind, ReadonlyArray<string>> = {

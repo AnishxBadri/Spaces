@@ -30,11 +30,14 @@ import { RecordHeadActions } from '#/components/record/record-heads'
 import { RecordNotices } from '#/components/record/record-notices'
 import { recordStamp } from '#/components/record/record-archive'
 import { PickPopover } from '#/components/record/details-add'
-import { icon } from '#/components/icons'
 import {
   LongTextParagraphs,
   useLongTextPick,
 } from '#/components/record/long-text'
+import {
+  RecordRenameField,
+  personRenameEntries,
+} from '#/components/record/rename-field'
 import { RenamePersonDialog } from '#/components/record/rename-person'
 import {
   OWN_SECTIONS,
@@ -212,6 +215,7 @@ function PersonRecordPage() {
   const rail = recordRailDefs('person', registry)
   const longText = useLongTextPick(() => changeTab('overview'))
   const [renaming, setRenaming] = useState(false)
+  const [editingParts, setEditingParts] = useState(false)
   const searchCompanies = useMemo(
     () =>
       pickSearch(
@@ -280,6 +284,18 @@ function PersonRecordPage() {
       <RecordHeader
         stamp={recordStamp('Person', sensitivity, archive)}
         archived={archive !== null}
+        {...(renaming
+          ? {
+              nameField: (
+                <RecordRenameField
+                  id={person.id}
+                  name={person.name}
+                  kind="person"
+                  onDone={() => setRenaming(false)}
+                />
+              ),
+            }
+          : {})}
         actions={
           <RecordHeadActions
             record={{ id: person.id, name: person.name, kind: 'person' }}
@@ -288,14 +304,10 @@ function PersonRecordPage() {
             sensitivity={sensitivity}
             template="person"
             pluginActions={pluginActions}
-            more={[
-              {
-                label: 'Rename…',
-                icon: <icon.edit className="size-4" />,
-                opens: true,
-                onSelect: () => setRenaming(true),
-              },
-            ]}
+            more={personRenameEntries(
+              () => setRenaming(true),
+              () => setEditingParts(true),
+            )}
           />
         }
         mark={
@@ -525,8 +537,8 @@ function PersonRecordPage() {
         />
       </RecordBody>
       <RenamePersonDialog
-        open={renaming}
-        onOpenChange={setRenaming}
+        open={editingParts}
+        onOpenChange={setEditingParts}
         first={jsonString(person.values.first_name) ?? ''}
         last={jsonString(person.values.last_name) ?? ''}
         onSave={async (name) => {

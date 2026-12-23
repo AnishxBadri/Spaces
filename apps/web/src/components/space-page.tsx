@@ -14,7 +14,8 @@ import {
   RecordBody,
   RecordHeader,
 } from './record/record-parts'
-import { BAR_HEAD_TITLE, ListPage } from './page-header'
+import { RenameField } from './record/rename-field'
+import { ListPage } from './page-header'
 import { SpaceCriteria } from './space-criteria'
 import { useRecheck } from './space-recheck'
 import { SpaceGlossary } from './space-glossary'
@@ -47,7 +48,6 @@ import {
 } from '#/lib/chassis-prefs'
 import type { SpaceTab } from '#/lib/spaces/page'
 import { useHotkey } from '#/lib/use-hotkey'
-import { cn } from '#/lib/utils'
 import { runBinding, usePageActions } from '#/lib/page-actions'
 import { useTaskSubject } from '#/lib/tasks/window'
 import { openAsk } from '#/lib/ask/dock-store'
@@ -168,8 +168,10 @@ export function SpacePageView({
           ? {
               nameField: (
                 <RenameField
-                  id={spc.id}
                   name={spc.name}
+                  label="Space name"
+                  failure="Could not rename the space"
+                  onSave={(name) => renameSpace({ data: { id: spc.id, name } })}
                   onDone={() => setRenaming(false)}
                 />
               ),
@@ -494,76 +496,6 @@ export function SpaceMenu({
             },
       ]}
     />
-  )
-}
-
-/**
- * Rename in place: the name becomes a boxed field on the head's line, its
- * text where the name's was, with `↵ save` after it.
- * ↵ or a blur saves, Escape keeps the name. Links, filings and watches point
- * at the space id, so nothing else changes.
- */
-function RenameField({
-  id,
-  name,
-  onDone,
-}: {
-  id: string
-  name: string
-  onDone: () => void
-}) {
-  const router = useRouter()
-  const [draft, setDraft] = useState(name)
-  // ↵ and the blur that follows must not save twice.
-  const settled = useRef(false)
-
-  async function save() {
-    if (settled.current) return
-    settled.current = true
-    const next = draft.trim()
-    if (!next || next === name) return onDone()
-    try {
-      await renameSpace({ data: { id, name: next } })
-      void router.invalidate()
-    } catch {
-      toast.error('Could not rename the space')
-    } finally {
-      onDone()
-    }
-  }
-
-  return (
-    <span className="flex min-w-0 items-baseline gap-2">
-      <input
-        autoFocus
-        value={draft}
-        aria-label="Space name"
-        aria-keyshortcuts="Enter"
-        maxLength={120}
-        // `field-sizing: content` fits it to the name where the browser has
-        // it; `size` is the character count for the ones that do not.
-        size={Math.max(draft.length, 1)}
-        onChange={(e) => setDraft(e.target.value)}
-        onFocus={(e) => e.currentTarget.select()}
-        onBlur={() => void save()}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') void save()
-          if (e.key === 'Escape') {
-            settled.current = true
-            onDone()
-          }
-        }}
-        // The box's 1px edge and 6px pad hang out to the left, so the text
-        // stays where the name stood.
-        className={cn(
-          'focus-ring-inset -ml-1.75 field-sizing-content h-7 max-w-full min-w-0 rounded-md border border-hairline bg-paper px-1.5',
-          BAR_HEAD_TITLE,
-        )}
-      />
-      <span aria-hidden className="shrink-0 mono text-micro text-graphite">
-        ↵ save
-      </span>
-    </span>
   )
 }
 

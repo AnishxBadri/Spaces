@@ -33,6 +33,10 @@ import {
   MoveStageVerb,
   RecordHeadActions,
 } from '#/components/record/record-heads'
+import {
+  RecordRenameField,
+  renameEntry,
+} from '#/components/record/rename-field'
 import { RecordNotices } from '#/components/record/record-notices'
 import { recordStamp } from '#/components/record/record-archive'
 import { PickPopover } from '#/components/record/details-add'
@@ -170,6 +174,7 @@ function DealRecordPage() {
   } = Route.useLoaderData()
   const router = useRouter()
   const [moveOpen, setMoveOpen] = useState(false)
+  const [renaming, setRenaming] = useState(false)
   const go = Route.useNavigate()
   const search = Route.useSearch()
   const relationTabs = useRelationTabs({
@@ -327,6 +332,18 @@ function DealRecordPage() {
       <RecordHeader
         stamp={recordStamp('Deal', sensitivity, archive)}
         archived={archive !== null}
+        {...(renaming
+          ? {
+              nameField: (
+                <RecordRenameField
+                  id={deal.id}
+                  name={deal.name}
+                  kind="deal"
+                  onDone={() => setRenaming(false)}
+                />
+              ),
+            }
+          : {})}
         actions={
           <RecordHeadActions
             record={{ id: deal.id, name: deal.name, kind: 'deal' }}
@@ -339,6 +356,7 @@ function DealRecordPage() {
             sensitivity={sensitivity}
             template="deal"
             pluginActions={pluginActions}
+            more={[renameEntry(() => setRenaming(true))]}
           />
         }
         mark={<DitherMark size={16} />}

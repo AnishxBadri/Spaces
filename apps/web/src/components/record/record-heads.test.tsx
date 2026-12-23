@@ -1,4 +1,4 @@
-import { act } from 'react'
+import { act, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -74,6 +74,7 @@ const fns = vi.hoisted(() => ({
   setEntitySensitive: vi.fn(),
   archiveRecord: vi.fn(async () => ({ on: '2026-10-28T10:00:00.000Z' })),
   restoreRecord: vi.fn(async () => ({ restored: true })),
+  updateRecord: vi.fn(async () => ({ ok: true })),
 }))
 vi.mock('#/lib/server-fns', () => fns)
 
@@ -125,6 +126,9 @@ const { RouterProvider, createMemoryHistory, createRootRoute, createRouter } =
   await import('@tanstack/react-router')
 const heads = await import('./record-heads')
 const { SpaceMenu } = await import('#/components/space-page')
+const { RecordHeader } = await import('./record-parts')
+const { RecordRenameField, personRenameEntries, renameEntry } =
+  await import('./rename-field')
 
 let root: Root | null = null
 
@@ -570,4 +574,99 @@ describe('the status stream on a record head', () => {
     const button = document.querySelector('[data-enrich="running"]')
     expect(button?.className).toContain('text-graphite')
   })
+})
+
+/** A company's, person's or deal's head as its route wires the rename. */
+function RenamingHead({
+  kind,
+  name,
+}: {
+  kind: 'company' | 'person' | 'deal'
+  name: string
+}) {
+  const [renaming, setRenaming] = useState(false)
+  return (
+    <RecordHeader
+      stamp={{ kind: 'Company' }}
+      name={name}
+      {...(renaming
+        ? {
+            nameField: (
+              <RecordRenameField
+                id={ID}
+                name={name}
+                kind={kind}
+                onDone={() => setRenaming(false)}
+              />
+            ),
+          }
+        : {})}
+      actions={
+        <heads.RecordHeadActions
+          record={{ id: ID, name, kind }}
+          more={
+            kind === 'person'
+              ? personRenameEntries(
+                  () => setRenaming(true),
+                  () => {},
+                )
+              : [renameEntry(() => setRenaming(true))]
+          }
+        />
+      }
+    />
+  )
+}
+
+describe('renaming a record from its head', () => {
+  it.each([
+    ['company', 'Flent', 'Company name'],
+    ['person', 'Priya Rao', 'Person name'],
+    ['deal', 'Flent Seed', 'Deal name'],
+  ] as const)(
+    '%s: ··· Rename makes the name a field that saves through updateRecord',
+    async (kind, name, label) => {
+      fns.updateRecord.mockClear()
+      await mount(<RenamingHead kind={kind} name={name} />)
+      await openMenu(name)
+      if (kind === 'person') {
+        const listed = rows()
+        expect(listed.indexOf('First and last name…')).toBe(
+          listed.indexOf('Rename') + 1,
+        )
+      }
+      const item = [...document.querySelectorAll('[role="menuitem"]')].find(
+        (el) => text(el) === 'Rename',
+      )
+      if (!(item instanceof HTMLElement)) throw new Error('no Rename')
+      await act(async () => item.click())
+      // The menu's focus scope lets go on a later tick; the field opens after.
+      for (let i = 0; i < 3; i++)
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 0))
+        })
+      const field = document.querySelector(`h1 input[aria-label="${label}"]`)
+      if (!(field instanceof HTMLInputElement)) throw new Error('no field')
+      expect(document.activeElement).toBe(field)
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )?.set
+      await act(async () => {
+        setter?.call(field, `${name} II`)
+        field.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      await act(async () => {
+        field.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+        )
+        await new Promise((r) => setTimeout(r, 0))
+      })
+      expect(fns.updateRecord).toHaveBeenCalledTimes(1)
+      expect(fns.updateRecord).toHaveBeenCalledWith({
+        data: { id: ID, name: `${name} II` },
+      })
+      expect(document.querySelector('h1 input')).toBeNull()
+    },
+  )
 })

@@ -1,7 +1,7 @@
 import { splitReadouts } from '#/lib/records/overview'
 import { pickSearch } from '#/lib/records/pick-search'
 import { createFileRoute, redirect, useRouter } from '@tanstack/react-router'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import type { ReactElement } from 'react'
 import { toast } from 'sonner'
 import { AttributeCreateDialog } from '#/components/attributes/attribute-create-dialog'
@@ -20,6 +20,10 @@ import {
 } from '#/components/record/record-parts'
 import { ListPage } from '#/components/page-header'
 import { RecordHeadActions } from '#/components/record/record-heads'
+import {
+  RecordRenameField,
+  renameEntry,
+} from '#/components/record/rename-field'
 import { RecordNotices } from '#/components/record/record-notices'
 import { recordStamp } from '#/components/record/record-archive'
 import { PickPopover } from '#/components/record/details-add'
@@ -177,6 +181,7 @@ function CompanyRecordPage() {
   const router = useRouter()
   const go = Route.useNavigate()
   const search = Route.useSearch()
+  const [renaming, setRenaming] = useState(false)
 
   // Both sides of each relationship come from the one resolver.
   const team = relationRows(company.relations, 'team', true)
@@ -269,6 +274,18 @@ function CompanyRecordPage() {
       <RecordHeader
         stamp={recordStamp('Company', sensitivity, archive)}
         archived={archive !== null}
+        {...(renaming
+          ? {
+              nameField: (
+                <RecordRenameField
+                  id={company.id}
+                  name={company.name}
+                  kind="company"
+                  onDone={() => setRenaming(false)}
+                />
+              ),
+            }
+          : {})}
         actions={
           <RecordHeadActions
             record={{ id: company.id, name: company.name, kind: 'company' }}
@@ -277,6 +294,7 @@ function CompanyRecordPage() {
             sensitivity={sensitivity}
             template="company"
             pluginActions={pluginActions}
+            more={[renameEntry(() => setRenaming(true))]}
           />
         }
         mark={

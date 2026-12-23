@@ -165,6 +165,76 @@ describe('renaming a record', () => {
   })
 })
 
+describe('a rename from the head', () => {
+  // The head of a company, a person and a deal sends `updateRecord` a
+  // name, which runs exactly this program: the old name stays as an alias
+  // and the activity log gains one `renamed` row.
+  it.each(['company', 'person', 'deal'] as const)(
+    '%s: writes the alias and the activity row',
+    async (kind) => {
+      const { renameRecordProgram } =
+        await import('@spaces/core/writes/entities/rename')
+      const { resolveEntity } =
+        await import('@spaces/core/writes/entities/resolve')
+      const { objectIdForKindAsync } =
+        await import('@spaces/core/writes/attributes/objects')
+      const { normalizeName } = await import('@spaces/sdk/identity')
+      const { Effect } = await import('effect')
+      const { db } = await import('@spaces/db')
+      const { entity } = await import('@spaces/db/schema')
+      const { activity } = await import('@spaces/db/schema/activity')
+      const { and, eq } = await import('drizzle-orm')
+      const tag = randomUUID().slice(0, 8)
+      const actor = await actorId()
+      const before = `Head ${tag} Before`
+      const after = `Head ${tag} After`
+
+      const id =
+        kind === 'deal'
+          ? (
+              await db
+                .insert(entity)
+                .values({
+                  kind: 'deal',
+                  objectId: await objectIdForKindAsync('deal'),
+                  canonicalName: before,
+                  createdBy: actor,
+                })
+                .returning({ id: entity.id })
+            )[0].id
+          : (
+              await resolveEntity({
+                kind,
+                name: before,
+                source: { class: 'manual' },
+                createdBy: actor,
+              })
+            ).entityId
+
+      await Effect.runPromise(renameRecordProgram(actor, { id, name: after }))
+
+      const row = (
+        await db
+          .select({ name: entity.canonicalName })
+          .from(entity)
+          .where(eq(entity.id, id))
+      ).at(0)
+      expect(row?.name).toBe(after)
+      const aliases = await nameAliases(id)
+      expect(aliases.map((a) => a.valueNorm).sort()).toEqual(
+        [normalizeName(before), normalizeName(after)].sort(),
+      )
+      const logged = await db
+        .select({ actorId: activity.actorId })
+        .from(activity)
+        .where(
+          and(eq(activity.subjectEntityId, id), eq(activity.verb, 'renamed')),
+        )
+      expect(logged).toEqual([{ actorId: actor }])
+    },
+  )
+})
+
 describe('the dedupe card — "Also seen as"', () => {
   it('never lists the record’s own current name', async () => {
     const { entityContext } = await import('../inbox/context')

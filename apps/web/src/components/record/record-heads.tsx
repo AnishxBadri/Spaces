@@ -72,7 +72,10 @@ export function RecordHeadActions({
   template?: TemplateKind | undefined
   pluginActions?: ReadonlyArray<RecordAction> | undefined
   archived?: boolean | undefined
-  /** The record's own rarer verbs, in the `···` after Copy link: `Rename…`. */
+  /**
+   * The record's own rarer verbs, in the `···` after Copy link: `Rename`,
+   * and on a person `First and last name…`.
+   */
   more?: ReadonlyArray<MoreMenuEntry> | undefined
 }) {
   const navigate = useNavigate()
