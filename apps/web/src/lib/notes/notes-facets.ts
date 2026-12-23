@@ -6,14 +6,10 @@ import { entity, note } from '@spaces/db/schema'
 import { user } from '@spaces/db/schema/auth'
 import { notesScope, notesSearchConditions } from './list-rows'
 import type { NotesTab } from './list-view'
-import type {
-  NotesFacet,
-  NotesFilters,
-  NotesHas,
-  NotesVisible,
-} from './notes-filter'
+import type { NotesFacet, NotesFilters, NotesVisible } from './notes-filter'
 import {
   hasSql,
+  myPersonSql,
   notesFilterConditions,
   unfiledSql,
   visibleSql,
@@ -33,7 +29,12 @@ export type NotesFacets = {
   /** The `Me` chip's: the notes the reader wrote. */
   readonly mine: number
   readonly visible: Readonly<Record<NotesVisible, number>>
-  readonly has: Readonly<Record<NotesHas, number>>
+  readonly has: {
+    readonly items: number
+    readonly files: number
+    /** Null when the reader has no person record: the chip is not offered. */
+    readonly mentions: number | null
+  }
   /** Every member, with the notes they wrote; the picker's rows. */
   readonly by: ReadonlyArray<{
     readonly id: string
@@ -77,8 +78,17 @@ export const notesFacetsProgram = Effect.fn('notesFacets')(function* (params: {
   const mine = yield* counted('by', eq(note.authorId, viewer.id))
   const workspace = yield* counted('visible', visibleSql('workspace'))
   const only = yield* counted('visible', visibleSql('private'))
-  const items = yield* counted('has', hasSql('items'))
-  const files = yield* counted('has', hasSql('files'))
+  const items = yield* counted('has', hasSql('items', viewer))
+  const files = yield* counted('has', hasSql('files', viewer))
+  const person =
+    (yield* notesQuery(() =>
+      db
+        .select({ id: myPersonSql(viewer) })
+        .from(user)
+        .where(eq(user.id, viewer.id)),
+    )).at(0)?.id ?? null
+  const mentions =
+    person === null ? null : yield* counted('has', hasSql('mentions', viewer))
   const shown = yield* counted(null)
   const total =
     (yield* notesQuery(() =>
@@ -108,7 +118,7 @@ export const notesFacetsProgram = Effect.fn('notesFacets')(function* (params: {
     unfiled,
     mine,
     visible: { workspace, private: only },
-    has: { items, files },
+    has: { items, files, mentions },
     // A member who can no longer sign in is offered only for what they wrote.
     by: members
       .filter((m) => m.banned !== true || wrote.has(m.id))

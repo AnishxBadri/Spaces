@@ -1,4 +1,5 @@
 import { Effect } from 'effect'
+import { eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import { db } from '@spaces/db'
 import {
@@ -39,6 +40,24 @@ async function anEntity(
   return row.id
 }
 
+async function aPerson(name: string, emails: Array<string>): Promise<string> {
+  const row = (
+    await db
+      .insert(entity)
+      .values({ kind: 'person', canonicalName: name, values: { emails } })
+      .returning({ id: entity.id })
+  ).at(0)
+  if (!row) throw new Error('no person')
+  return row.id
+}
+
+async function aMember(id: string): Promise<string> {
+  await db
+    .insert(user)
+    .values({ id, name: 'Priya Raman', email: `${id}@spaces.test` })
+  return id
+}
+
 async function aNote(
   title: string,
   opts: {
@@ -70,9 +89,10 @@ const linked = (from: string, to: string, relation: 'tagged_in' | 'mentions') =>
 async function listed(
   filters: Partial<NotesFilters>,
   q = '',
+  reader: { readonly id: string } = viewer,
 ): Promise<Array<string>> {
   const { rows } = await notesList({
-    viewer,
+    viewer: reader,
     tab: 'all',
     filters: { ...NO_NOTES_FILTERS, ...filters },
     q,
@@ -80,10 +100,14 @@ async function listed(
   return rows.map((r) => r.id)
 }
 
-const facets = (filters: Partial<NotesFilters> = {}, q = '') =>
+const facets = (
+  filters: Partial<NotesFilters> = {},
+  q = '',
+  reader: { readonly id: string } = viewer,
+) =>
   Effect.runPromise(
     notesFacetsProgram({
-      viewer,
+      viewer: reader,
       tab: 'all',
       q,
       filters: { ...NO_NOTES_FILTERS, ...filters },
@@ -217,7 +241,85 @@ describe('the Notes filters', () => {
     expect((await facets()).has).toEqual({
       items: items.length,
       files: files.length,
+      // The fixture member has no person record.
+      mentions: null,
     })
+  })
+
+  // Each test signs in as its own member: the file's rows outlive a test.
+  it("narrows to a note that mentions the reader's own person record", async () => {
+    const reader = { id: await aMember('mentions-reader') }
+    // The sign-in email is matched ignoring case, against any of the emails.
+    const me = await aPerson('Mentions Reader', [
+      'reader@other.test',
+      'Mentions-Reader@Spaces.TEST',
+    ])
+    const someone = await aPerson('Someone Else', ['someone@spaces.test'])
+    const other = await aMember('mentions-other')
+    const aboutMe = await aNote('About me', { authorId: reader.id })
+    const aboutThem = await aNote('About them', { authorId: reader.id })
+    const theirsShared = await aNote('Their shared mention', {
+      authorId: other,
+    })
+    // Another member's private note that mentions me: never read here.
+    const theirsPrivate = await aNote('Their private mention', {
+      authorId: other,
+      visibility: 'private',
+    })
+    await linked(aboutMe, me, 'mentions')
+    await linked(aboutThem, someone, 'mentions')
+    await linked(theirsShared, me, 'mentions')
+    await linked(theirsPrivate, me, 'mentions')
+
+    const mentions = await listed({ has: ['mentions'] }, '', reader)
+    expect(mentions).toEqual(expect.arrayContaining([aboutMe, theirsShared]))
+    expect(mentions).toHaveLength(2)
+    expect((await facets({}, '', reader)).has.mentions).toBe(2)
+    // The chip's count follows the other facets, as every chip's does.
+    expect((await facets({ by: other }, '', reader)).has.mentions).toBe(1)
+  })
+
+  it('offers no `Mentions of me` to a reader with no person record, or two', async () => {
+    const reader = { id: await aMember('mentions-alone') }
+    const mentioned = await aNote('Mentions a stranger')
+    await linked(
+      mentioned,
+      await aPerson('Stranger', ['stranger@spaces.test']),
+      'mentions',
+    )
+    expect((await facets({}, '', reader)).has.mentions).toBeNull()
+    // Arriving with it on reads no notes, not an error.
+    expect(await listed({ has: ['mentions'] }, '', reader)).toEqual([])
+
+    const one = await aPerson('Alone One', ['mentions-alone@spaces.test'])
+    await linked(mentioned, one, 'mentions')
+    expect((await facets({}, '', reader)).has.mentions).toBe(1)
+    // A second live person with the email: which is the reader is a guess.
+    await aPerson('Alone Two', ['MENTIONS-ALONE@spaces.test'])
+    expect((await facets({}, '', reader)).has.mentions).toBeNull()
+    expect(await listed({ has: ['mentions'] }, '', reader)).toEqual([])
+  })
+
+  it('counts only a live, unmerged person as the reader', async () => {
+    const reader = { id: await aMember('mentions-merged') }
+    const one = await aPerson('Merged One', ['mentions-merged@spaces.test'])
+    const mentioned = await aNote('Mentions me')
+    await linked(mentioned, one, 'mentions')
+    // A duplicate merged into it, and an archived one, do not count.
+    const merged = await aPerson('Merged Dup', ['mentions-merged@spaces.test'])
+    await db
+      .update(entity)
+      .set({ mergedIntoId: one })
+      .where(eq(entity.id, merged))
+    const archived = await aPerson('Merged Old', [
+      'mentions-merged@spaces.test',
+    ])
+    await db
+      .update(entity)
+      .set({ archivedAt: new Date() })
+      .where(eq(entity.id, archived))
+    expect((await facets({}, '', reader)).has.mentions).toBe(1)
+    expect(await listed({ has: ['mentions'] }, '', reader)).toEqual([mentioned])
   })
 
   it('counts each chip with every other facet on and its own off', async () => {

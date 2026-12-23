@@ -77,7 +77,9 @@ export function NotesFilter({
     }
   }, [open, tab, q, filters])
 
-  const n = (count: number | undefined) =>
+  // A chip with no count of its own (`Mentions of me` left on by a reader
+  // with no person record) reads 0: it shows nothing.
+  const n = (count: number | null | undefined) =>
     facets === null ? null : (count ?? 0)
   const rows: ReadonlyArray<FilterFacetRow> = [
     {
@@ -117,7 +119,14 @@ export function NotesFilter({
     {
       id: 'has',
       label: 'Has',
-      chips: NOTES_HAS.map((h) => ({
+      // `Mentions of me` is offered only to a reader with a person record,
+      // and stays while it is on so it can be pressed off.
+      chips: NOTES_HAS.filter(
+        (h) =>
+          h !== 'mentions' ||
+          filters.has.includes(h) ||
+          (facets !== null && facets.has.mentions !== null),
+      ).map((h) => ({
         id: h,
         label: HAS_LABELS[h],
         count: n(facets?.has[h]),

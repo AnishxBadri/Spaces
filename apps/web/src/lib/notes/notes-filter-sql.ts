@@ -35,11 +35,32 @@ export function visibleSql(visible: NotesVisible): SQL {
 }
 
 /**
+ * The reader's own person record: the one live person (not merged away, not
+ * archived) whose emails hold the reader's sign-in email, ignoring case.
+ * Null when no person does, or when more than one does, since then which
+ * one is the reader is a guess. Uncorrelated, so read once per query.
+ */
+export function myPersonSql(viewer: {
+  readonly id: string
+}): SQL<string | null> {
+  return sql<
+    string | null
+  >`(select (array_agg(p.id))[1] from entity p join "user" me on me.id = ${viewer.id}
+    where p.kind = 'person' and p.merged_into_id is null and p.archived_at is null
+      and exists (select 1 from jsonb_array_elements_text(case when jsonb_typeof(p.values -> 'emails') = 'array' then p.values -> 'emails' else '[]'::jsonb end) e(email)
+        where lower(e.email) = lower(me.email))
+    having count(*) = 1)`
+}
+
+/**
  * `Action items`: an open `task` suggestion that cites the note beside its
  * meeting, on a record not archived, as the row's pending mark counts
- * them. `Files`: its text mentions a file.
+ * them. `Files`: its text mentions a file. `Mentions of me`: its text
+ * mentions the reader's own person record, so none when they have none.
  */
-export function hasSql(has: NotesHas): SQL {
+export function hasSql(has: NotesHas, viewer: { readonly id: string }): SQL {
+  if (has === 'mentions')
+    return sql`exists (select 1 from ${link} where ${link.fromEntityId} = ${note.entityId} and ${link.relation} = 'mentions' and ${link.toEntityId} = ${myPersonSql(viewer)})`
   return has === 'items'
     ? sql`exists (select 1 from ${suggestion} where ${suggestion.kind} = 'task' and ${suggestion.status} = 'open'
         and ${suggestion.refs} @> array['note:' || ${note.entityId}::text]::text[]
@@ -74,7 +95,7 @@ export function notesFilterConditions(
       ...(f.mine ? [eq(note.authorId, viewer.id)] : []),
     ])
   if (except !== 'visible') any(f.visible.map(visibleSql))
-  if (except !== 'has') any(f.has.map(hasSql))
+  if (except !== 'has') any(f.has.map((h) => hasSql(h, viewer)))
   return out
 }
 

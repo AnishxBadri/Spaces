@@ -12,8 +12,11 @@ import { tokens } from '#/lib/list/address'
 export const NOTES_VISIBLE = ['workspace', 'private'] as const
 export type NotesVisible = (typeof NOTES_VISIBLE)[number]
 
-/** `Has`: pending action items, or a file mentioned in its text. */
-export const NOTES_HAS = ['items', 'files'] as const
+/**
+ * `Has`: pending action items, a file mentioned in its text, or a mention
+ * of the reader's own person record.
+ */
+export const NOTES_HAS = ['items', 'files', 'mentions'] as const
 export type NotesHas = (typeof NOTES_HAS)[number]
 
 export const NOTES_GROUPS = [
@@ -36,6 +39,7 @@ export const VISIBLE_LABELS: Readonly<Record<NotesVisible, string>> = {
 export const HAS_LABELS: Readonly<Record<NotesHas, string>> = {
   items: 'Action items',
   files: 'Files',
+  mentions: 'Mentions of me',
 }
 
 export const GROUP_LABELS: Readonly<Record<NotesGroup, string>> = {
