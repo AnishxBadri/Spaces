@@ -12,12 +12,7 @@ import {
 } from '@spaces/db/schema'
 import { holding, investment } from '@spaces/db/schema/portfolio'
 import type { AttributeOptions, EntityValues } from '@spaces/db/schema'
-import {
-  CORE_OBJECTS,
-  finite,
-  int,
-  uuidString,
-} from '@spaces/core/attributes/registry'
+import { CORE_OBJECTS, finite, int } from '@spaces/core/attributes/registry'
 import type { IdentityKey } from '@spaces/core/attributes/registry'
 import type { HoldingMetrics } from '@spaces/core/portfolio/metrics'
 import type { Ownership } from '@spaces/core/portfolio/ownership'
@@ -34,7 +29,7 @@ import { filedInSpaceSql } from '@spaces/core/writes/read/in-space-sql'
 import { loadHoldingDetail, loadPortfolio } from '#/lib/portfolio/detail'
 import type { Condition, ConditionOp } from '@spaces/core/views/filter'
 import { searchAllProgram } from '#/lib/search/query'
-import type { SearchHit } from '#/lib/search/query'
+import type { SearchHit, SearchParent } from '#/lib/search/query'
 import { compileViewWhere, scopeOf, viewLensProgram } from '#/lib/views/counts'
 import type { ViewLens } from '#/lib/views/counts'
 import {
@@ -56,7 +51,9 @@ import type { MapSpace, SpaceMap } from './space-map'
 import {
   McpToolQueryFailed,
   McpToolRefused,
+  resolveEntityRefProgram,
 } from '@spaces/core/writes/read/record'
+import { appOrigin, recordUrl } from './record-url'
 
 /**
  * The MCP surface's read tools beyond `get_record`:
@@ -150,6 +147,31 @@ const pickObject = (
       )
 }
 
+/**
+ * Each record's page in the app, read from its kind and object: for a
+ * result that names a record by id alone. An id with no row maps to null.
+ */
+export const recordUrlsProgram = Effect.fn('recordUrlsProgram')(function* (
+  ids: ReadonlyArray<string>,
+): Effect.fn.Return<Map<string, string | null>, McpToolQueryFailed> {
+  if (ids.length === 0) return new Map()
+  const rows = yield* query(() =>
+    db
+      .select({ id: entity.id, kind: entity.kind, objectSlug: objectDef.slug })
+      .from(entity)
+      .leftJoin(objectDef, eq(objectDef.id, entity.objectId))
+      .where(inArray(entity.id, [...new Set(ids)])),
+  )
+  const origin = appOrigin()
+  return new Map(rows.map((r) => [r.id, recordUrl(r, origin)] as const))
+})
+
+/** A search hit and the record its file is filed on, each with its page. */
+export type McpSearchHit = SearchHit & {
+  url: string | null
+  parent: (SearchParent & { url: string | null }) | null
+}
+
 export const searchRecordsProgram = Effect.fn('searchRecordsProgram')(
   function* (
     reader: Reader,
@@ -158,7 +180,10 @@ export const searchRecordsProgram = Effect.fn('searchRecordsProgram')(
       object?: string | undefined
       space?: SpaceCondition | undefined
     },
-  ): Effect.fn.Return<Array<SearchHit>, McpToolRefused | McpToolQueryFailed> {
+  ): Effect.fn.Return<
+    Array<McpSearchHit>,
+    McpToolRefused | McpToolQueryFailed
+  > {
     const narrowed =
       input.object === undefined
         ? null
@@ -170,13 +195,28 @@ export const searchRecordsProgram = Effect.fn('searchRecordsProgram')(
             ...(yield* resolveSpaceProgram(input.space.id)),
             includeDescendants: input.space.includeDescendants ?? true,
           }
-    return yield* searchAllProgram({
+    const hits = yield* searchAllProgram({
       userId: reader.id,
       q: input.query,
       semantic: true,
       ...(narrowed === null ? {} : { objectId: narrowed.id }),
       ...(filed === null ? {} : { space: filed }),
     }).pipe(Effect.mapError((e) => new McpToolQueryFailed({ cause: e })))
+    const origin = appOrigin()
+    return hits.map((h) => ({
+      ...h,
+      // A task lands on Tasks with its row in focus, as Cmd-K sends it.
+      url: recordUrl(
+        h.rowKind === 'task'
+          ? { kind: 'task', id: h.id }
+          : { kind: h.kind, id: h.id, objectSlug: h.objectSlug },
+        origin,
+      ),
+      parent:
+        h.parent === null
+          ? null
+          : { ...h.parent, url: recordUrl(h.parent, origin) },
+    }))
   },
 )
 
@@ -395,6 +435,8 @@ export type QueryRecordsRow = {
   values: EntityValues
   /** The sort key as text; null when the record has none. */
   sortValue: string | null
+  /** The record's page in the app. */
+  url: string | null
 }
 
 export type QueryRecordsResult = {
@@ -642,15 +684,25 @@ export const queryRecordsProgram = Effect.fn('queryRecordsProgram')(function* (
       .from(entity)
       .where(q.where),
   )
+  const { kind } = scopeOf(q.object)
+  const origin = appOrigin()
   return {
     object: q.object.slug,
     total: counted.at(0)?.total ?? 0,
-    rows,
+    rows: rows.map((r) => ({
+      ...r,
+      url: recordUrl({ kind, id: r.id, objectSlug: q.object.slug }, origin),
+    })),
   }
 })
 
 // ---------------------------------------------------------------------------
 // list_spaces
+
+/** The outline, and beside it each line's space with its page. */
+export type SpaceMapAnswer = SpaceMap & {
+  links: Array<{ id: string; name: string; url: string | null }>
+}
 
 /**
  * The live space tree from the top, or from `under`, as `spaceOutline`
@@ -666,7 +718,7 @@ export const spaceMapProgram = Effect.fn('spaceMapProgram')(function* (input: {
   depth: number
   budget: number
   brief?: boolean
-}): Effect.fn.Return<SpaceMap, McpToolRefused | McpToolQueryFailed> {
+}): Effect.fn.Return<SpaceMapAnswer, McpToolRefused | McpToolQueryFailed> {
   const from =
     input.under === undefined
       ? undefined
@@ -746,7 +798,7 @@ export const spaceMapProgram = Effect.fn('spaceMapProgram')(function* (input: {
     }
     return up
   }
-  return spaceOutline(
+  const map = spaceOutline(
     reach.map((r): MapSpace => ({
       id: r.id,
       name: r.name,
@@ -763,6 +815,14 @@ export const spaceMapProgram = Effect.fn('spaceMapProgram')(function* (input: {
     })),
     { depth: input.depth, budget: input.budget, brief: input.brief === true },
   )
+  const origin = appOrigin()
+  return {
+    ...map,
+    links: map.lines.map((l) => ({
+      ...l,
+      url: recordUrl({ kind: 'space', id: l.id }, origin),
+    })),
+  }
 })
 
 // ---------------------------------------------------------------------------
@@ -782,8 +842,9 @@ export const portfolioSummaryInput = Schema.Struct({
 
 /** `holding_detail`'s input, decoded at the MCP boundary. */
 export const holdingDetailInput = Schema.Struct({
-  holdingId: uuidString.annotate({
-    description: 'A holding id, as portfolio_summary lists it',
+  holdingId: nonEmpty.annotate({
+    description:
+      'The holding’s id, as portfolio_summary lists it, or the exact name of its company (case is ignored)',
   }),
   asOf: Schema.optional(asOfDay),
 })
@@ -812,6 +873,8 @@ type MissingRate = { currency: string; date: string }
 
 export type SummaryHolding = {
   holdingId: string
+  /** The holding's page in the app. */
+  url: string | null
   companyId: string
   companyName: string
   openedAt: string
@@ -905,6 +968,7 @@ export const portfolioSummaryProgram = Effect.fn('portfolioSummaryProgram')(
     const omit = yield* sensitiveHoldingsProgram()
     const book = yield* query(() => loadPortfolio(input.asOf, { omit }))
     const nameOf = new Map(book.holdings.map((h) => [h.id, h.companyName]))
+    const origin = appOrigin()
     const { rollup } = book
     return {
       asOf: input.asOf ?? null,
@@ -924,6 +988,7 @@ export const portfolioSummaryProgram = Effect.fn('portfolioSummaryProgram')(
       },
       holdings: book.holdings.map((h) => ({
         holdingId: h.id,
+        url: recordUrl({ kind: 'holding', id: h.id }, origin),
         companyId: h.companyId,
         companyName: h.companyName,
         openedAt: h.openedAt,
@@ -957,6 +1022,8 @@ const standingAt = <T extends LedgerRow>(
 
 export type HoldingDetailResult = {
   holdingId: string
+  /** The holding's page in the app. */
+  url: string | null
   companyId: string
   companyName: string
   openedAt: string
@@ -1000,32 +1067,53 @@ export type HoldingDetailResult = {
 
 /**
  * One holding's ledger and figures through `loadHoldingDetail`, the tear
- * sheet's read. A sensitive holding refuses exactly as an unknown id does,
- * so its existence does not leak.
+ * sheet's read. `holdingId` is the holding's id, or its company's exact name
+ * as `resolveEntityRefProgram` reads one, companies only. A sensitive
+ * holding refuses exactly as an unknown one does, so its existence does not
+ * leak.
  */
 export const holdingDetailProgram = Effect.fn('holdingDetailProgram')(
-  function* (input: {
-    holdingId: string
-    asOf?: string | undefined
-  }): Effect.fn.Return<
+  function* (
+    reader: Reader,
+    input: {
+      holdingId: string
+      asOf?: string | undefined
+    },
+  ): Effect.fn.Return<
     HoldingDetailResult,
     McpToolRefused | McpToolQueryFailed
   > {
-    const { holdingId, asOf } = input
+    const { asOf } = input
+    const ref = input.holdingId.trim()
+    const byId = UUID.test(ref)
+    const companyId = byId
+      ? null
+      : yield* resolveEntityRefProgram(reader, ref, { kinds: ['company'] })
     const known = yield* query(() =>
       db
         .select({ id: holding.id })
         .from(holding)
-        .where(eq(holding.id, holdingId)),
+        .where(
+          companyId === null
+            ? eq(holding.id, ref.toLowerCase())
+            : eq(holding.companyId, companyId),
+        ),
     )
-    const sensitive = yield* sensitiveHoldingsProgram(holdingId)
-    if (known.length === 0 || sensitive.has(holdingId))
+    const holdingId = known.at(0)?.id
+    const sensitive =
+      holdingId === undefined
+        ? new Set<string>()
+        : yield* sensitiveHoldingsProgram(holdingId)
+    if (holdingId === undefined || sensitive.has(holdingId))
       return yield* new McpToolRefused({
-        message: `No holding ${holdingId} — portfolio_summary lists them`,
+        message: byId
+          ? `No holding ${ref} — portfolio_summary lists them`
+          : `No holding in "${ref}" — portfolio_summary lists them`,
       })
     const d = yield* query(() => loadHoldingDetail(holdingId, asOf))
     return {
       holdingId: d.id,
+      url: recordUrl({ kind: 'holding', id: d.id }),
       companyId: d.companyId,
       companyName: d.companyName,
       openedAt: d.openedAt,

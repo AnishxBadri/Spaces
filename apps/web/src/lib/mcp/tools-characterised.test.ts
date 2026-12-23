@@ -95,16 +95,17 @@ const ROWS: ReadonlyArray<Row> = [
     'get_record',
     'the upper-case max id',
     { id: 'FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF' },
-    REFUSED,
+    { id: 'FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF' },
   ],
   [
     'get_record',
     'a version-0 id',
     { id: '0b6ad7a2-6a3e-0c4f-9a43-5d1f1d8b6c11' },
-    REFUSED,
+    { id: '0b6ad7a2-6a3e-0c4f-9a43-5d1f1d8b6c11' },
   ],
-  ['get_record', 'a name', { id: 'Acme' }, REFUSED],
-  ['get_record', 'a padded id', { id: ` ${ID}` }, REFUSED],
+  ['get_record', 'a name', { id: 'Acme' }, { id: 'Acme' }],
+  ['get_record', 'a padded id', { id: ` ${ID}` }, { id: ` ${ID}` }],
+  ['get_record', 'an empty name', { id: '' }, REFUSED],
 
   [
     'propose_suggestion',
@@ -414,7 +415,8 @@ const ROWS: ReadonlyArray<Row> = [
     { holdingId: ID, asOf: '2026-01-31' },
     { holdingId: ID, asOf: '2026-01-31' },
   ],
-  ['holding_detail', 'a name', { holdingId: 'Acme' }, REFUSED],
+  ['holding_detail', 'a name', { holdingId: 'Acme' }, { holdingId: 'Acme' }],
+  ['holding_detail', 'an empty name', { holdingId: '' }, REFUSED],
   ['holding_detail', 'no holding', { asOf: '2026-01-31' }, REFUSED],
 
   ['list_registry', 'everything', {}, {}],
@@ -1044,14 +1046,14 @@ const TOOLS_LIST = {
       name: 'get_context',
       title: 'Record context',
       description:
-        'What Spaces knows about one record — its attributes, history, notes, memos, documents, the full path of every space it is filed in, the other companies in its leaf space, tasks, and the criteria, guidance and terms of the spaces on its paths — ranked and trimmed to a character budget, each item with a citation. Pass `space` to ask from a space: the criteria, guidance and terms then come from that space’s path alone, whether or not the record is filed there. A space answers as a market: its path, subspace tree with counts, companies by stage, memos and terms. A document answers with its own pages first. Pass an id, or an exact name.',
+        'What Spaces knows about one record — its attributes, history, notes, memos, documents, the full path of every space it is filed in, the other companies in its leaf space, tasks, and the criteria, guidance and terms of the spaces on its paths — ranked and trimmed to a character budget, each item with a citation. Pass `space` to ask from a space: the criteria, guidance and terms then come from that space’s path alone, whether or not the record is filed there. A space answers as a market: its path, subspace tree with counts, companies by stage, memos and terms. A document answers with its own pages first. The seed carries its url, its page in Spaces. Pass an id, or an exact name.',
       inputSchema: {
         type: 'object',
         properties: {
           entity: {
             type: 'string',
             minLength: 1,
-            description: 'Record id (uuid), or the record’s exact name',
+            description: 'Record id, or the exact name (case is ignored)',
           },
           task: {
             type: 'string',
@@ -1087,16 +1089,14 @@ const TOOLS_LIST = {
       name: 'get_record',
       title: 'Record',
       description:
-        'One record, shaped by its object’s attribute registry: every attribute with its stored value and a readable rendering (the inverse half of a relationship marked derived, its value read from the other side), then its links in both directions and the spaces it is tagged into.',
+        'One record, shaped by its object’s attribute registry: every attribute with its stored value and a readable rendering (the inverse half of a relationship marked derived, its value read from the other side), then its links in both directions and the spaces it is tagged into. Its url is its page in Spaces.',
       inputSchema: {
         type: 'object',
         properties: {
           id: {
             type: 'string',
-            pattern:
-              '^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$',
-            format: 'uuid',
-            description: 'Record id (uuid)',
+            minLength: 1,
+            description: 'Record id, or the exact name (case is ignored)',
           },
         },
         required: ['id'],
@@ -1115,14 +1115,14 @@ const TOOLS_LIST = {
       name: 'propose_suggestion',
       title: 'Propose a suggestion',
       description:
-        'Propose attribute values for one record. Nothing is written: the proposal lands in Review in Spaces, labelled with this token, and a person accepts or rejects it. The patch is keyed by attribute slug (see get_record), each field wrapped as {value, refs, confidence}; it is validated against the record’s live attribute registry and refused field by field.',
+        'Propose attribute values for one record. Nothing is written: the proposal lands in Review in Spaces, labelled with this token, and a person accepts or rejects it. The patch is keyed by attribute slug (see get_record), each field wrapped as {value, refs, confidence}; it is validated against the record’s live attribute registry and refused field by field. The answer carries the record’s url, its page in Spaces.',
       inputSchema: {
         type: 'object',
         properties: {
           entity: {
             type: 'string',
             minLength: 1,
-            description: 'Record id (uuid), or the record’s exact name',
+            description: 'Record id, or the exact name (case is ignored)',
           },
           patch: {
             type: 'object',
@@ -1161,7 +1161,7 @@ const TOOLS_LIST = {
       name: 'search_records',
       title: 'Search records',
       description:
-        'Search Spaces the way its Cmd-K box does — record names and aliases (typo-tolerant), note bodies, document text, tasks, and meaning when an embedding model is configured — fused into one ranked list of at most 20 hits. Each hit carries its id (pass it to get_record or get_context), kind, name, object, and a snippet marked «like this». Pass `object` to keep only one object’s records. Pass `space` {id, includeDescendants} to keep only what belongs in that space and, by default, any space below it: a record filed there, a note or file filed there or on such a record, and a task about such a record — narrowed before the cap, so a space with three matches answers three. An unknown space is refused by name.',
+        'Search Spaces the way its Cmd-K box does — record names and aliases (typo-tolerant), note bodies, document text, tasks, and meaning when an embedding model is configured — fused into one ranked list of at most 20 hits. Each hit carries its id (pass it to get_record or get_context), kind, name, object, url (its page in Spaces; a task’s opens Tasks with it in focus), and a snippet marked «like this»; a file’s hit names the record it is filed on, with that record’s url. Pass `object` to keep only one object’s records. Pass `space` {id, includeDescendants} to keep only what belongs in that space and, by default, any space below it: a record filed there, a note or file filed there or on such a record, and a task about such a record — narrowed before the cap, so a space with three matches answers three. An unknown space is refused by name.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -1210,7 +1210,7 @@ const TOOLS_LIST = {
       name: 'query_records',
       title: 'Query records',
       description:
-        'Records of one object that meet conditions, sorted, with the total that match — computed in the database by the same compiler as the list pages’ filters and view counts, never estimated and never summarised. Conditions are keyed by attribute slug (see list_registry) with ops is, is_not, contains, empty, not_empty, gt, lt; a bare value means "is". A space condition {id, includeDescendants} keeps records filed in that space and, by default, any space below it. The interaction columns last_interaction, first_email, last_email and next_meeting filter as days and sort by time. Each row carries its id (pass it to get_record or get_context), name, stored values and sort value; at most 200 rows, and total counts them all. An unknown attribute or space is refused by name.',
+        'Records of one object that meet conditions, sorted, with the total that match — computed in the database by the same compiler as the list pages’ filters and view counts, never estimated and never summarised. Conditions are keyed by attribute slug (see list_registry) with ops is, is_not, contains, empty, not_empty, gt, lt; a bare value means "is". A space condition {id, includeDescendants} keeps records filed in that space and, by default, any space below it. The interaction columns last_interaction, first_email, last_email and next_meeting filter as days and sort by time. Each row carries its id (pass it to get_record or get_context), name, url (its page in Spaces), stored values and sort value; at most 200 rows, and total counts them all. An unknown attribute or space is refused by name.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -1416,7 +1416,7 @@ const TOOLS_LIST = {
       name: 'portfolio_summary',
       title: 'Portfolio summary',
       description:
-        'The portfolio as the Portfolio page reads it, computed from the event ledger rather than estimated: per holding and for the whole book, invested (cost basis), value (what is still held — the latest mark, or cost when never marked), distributions (cash returned), TVPI, DPI and gross IRR (annualized; 0.15 is 15%). Money is plain numbers in the named currency: each holding in its own currency when all its events share one, else base; the total always in base. A holding missing an exchange rate has null figures, names the rates it needs, and is left out of the total. Each holding carries its id for holding_detail.',
+        'The portfolio as the Portfolio page reads it, computed from the event ledger rather than estimated: per holding and for the whole book, invested (cost basis), value (what is still held — the latest mark, or cost when never marked), distributions (cash returned), TVPI, DPI and gross IRR (annualized; 0.15 is 15%). Money is plain numbers in the named currency: each holding in its own currency when all its events share one, else base; the total always in base. A holding missing an exchange rate has null figures, names the rates it needs, and is left out of the total. Each holding carries its id for holding_detail and its url, its page in Spaces.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -1442,16 +1442,15 @@ const TOOLS_LIST = {
       name: 'holding_detail',
       title: 'Holding detail',
       description:
-        'One holding’s figures (as portfolio_summary), ownership, and its ledger — investments, marks and distributions — as it stood on the as-of day: entries dated after it are left out, a voided entry is gone once its void had happened, and correction rows never appear. An entry voided after the as-of day is shown, with reversedAt naming when it was voided. Money is plain numbers with each entry’s currency.',
+        'One holding’s figures (as portfolio_summary), ownership, and its ledger — investments, marks and distributions — as it stood on the as-of day: entries dated after it are left out, a voided entry is gone once its void had happened, and correction rows never appear. An entry voided after the as-of day is shown, with reversedAt naming when it was voided. Money is plain numbers with each entry’s currency. Its url is the holding’s page in Spaces.',
       inputSchema: {
         type: 'object',
         properties: {
           holdingId: {
             type: 'string',
-            pattern:
-              '^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$',
-            format: 'uuid',
-            description: 'A holding id, as portfolio_summary lists it',
+            minLength: 1,
+            description:
+              'The holding’s id, as portfolio_summary lists it, or the exact name of its company (case is ignored)',
           },
           asOf: {
             type: 'string',
@@ -1502,7 +1501,7 @@ const TOOLS_LIST = {
       name: 'list_spaces',
       title: 'Spaces',
       description:
-        'The space tree as an indented outline, one line per space: its name, the live companies filed in it and below it (each counted once), its id (pass it to get_context, query_records or back here as under), and the first line of its criteria. Children are ordered by name; archived spaces are left out, and a sensitive space shows its name, its id and the word sensitive, nothing more. A line "n more under <space>" stands for spaces folded away by depth or budget: call again with under set to that space to read them. A last line "n more in top-level spaces not shown" means the budget was too small for the top level: call again with a larger budget. Answers the outline, how many spaces it shows, how many there are under the starting point, and whether anything was folded.',
+        'The space tree as an indented outline, one line per space: its name, the live companies filed in it and below it (each counted once), its id (pass it to get_context, query_records or back here as under), and the first line of its criteria. Children are ordered by name; archived spaces are left out, and a sensitive space shows its name, its id and the word sensitive, nothing more. A line "n more under <space>" stands for spaces folded away by depth or budget: call again with under set to that space to read them. A last line "n more in top-level spaces not shown" means the budget was too small for the top level: call again with a larger budget. Answers the outline, beside it links (each shown space’s name, id and url, its page in Spaces, in outline order), how many spaces it shows, how many there are under the starting point, and whether anything was folded.',
       inputSchema: {
         type: 'object',
         properties: {

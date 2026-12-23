@@ -573,9 +573,14 @@ describe('SPA-28: search_records and list_registry', () => {
         })
         expect(res.isError).not.toBe(true)
         // The palette's settled answer is its second wave; with no pin both
-        // waves are the same lexical statement.
+        // waves are the same lexical statement. The tool adds only each
+        // hit's url, and its parent's.
         const palette = await searchAllHandler({ q, semantic: true })
-        expect(textOf(res)).toBe(JSON.stringify(palette))
+        expect(
+          JSON.parse(textOf(res), (key: string, value: unknown) =>
+            key === 'url' ? undefined : value,
+          ),
+        ).toEqual(palette)
         expect(palette).toEqual(await searchAllHandler({ q }))
       }
       await client.close()

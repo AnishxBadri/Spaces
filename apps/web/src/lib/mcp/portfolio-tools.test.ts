@@ -1,6 +1,6 @@
 import { Cause, Effect, Exit, Option } from 'effect'
 import { eq } from 'drizzle-orm'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@spaces/db'
 import { company, entity } from '@spaces/db/schema'
 import {
@@ -24,6 +24,10 @@ import type { PortfolioFigures } from './tools-read'
  */
 
 const actor = FIXTURE_ACTOR.id
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+})
 
 async function holdingFor(name: string, sensitive = false) {
   const co = (
@@ -173,7 +177,7 @@ const sensitiveToo = () => (hushed ??= book().then(seedSensitive))
 const summary = (asOf?: string) =>
   Effect.runPromise(portfolioSummaryProgram({ asOf }))
 const detail = (holdingId: string, asOf?: string) =>
-  Effect.runPromise(holdingDetailProgram({ holdingId, asOf }))
+  Effect.runPromise(holdingDetailProgram({ id: actor }, { holdingId, asOf }))
 
 const cents = (n: number | null) => (n === null ? null : Math.round(n * 100))
 
@@ -342,6 +346,20 @@ describe('holding_detail', () => {
     ])
     expect(b.figures?.currency).toBe('EUR')
   })
+
+  it('is found by its company’s name, in any case, a deal of that name aside, and links to its page', async () => {
+    vi.stubEnv('APP_URL', 'https://deals.example.com/')
+    const { alpha } = await book()
+    await db
+      .insert(entity)
+      .values({ kind: 'deal', canonicalName: 'Alpha Ledger' })
+    const byName = await detail('alpha ledger')
+    expect(byName.holdingId).toBe(alpha)
+    expect(byName.url).toBe(`https://deals.example.com/portfolio/${alpha}`)
+    expect((await summary()).holdings.map((h) => h.url)).toContain(
+      `https://deals.example.com/portfolio/${alpha}`,
+    )
+  })
 })
 
 describe('sensitive holdings', () => {
@@ -366,7 +384,7 @@ describe('sensitive holdings', () => {
     const { delta, echo } = await sensitiveToo()
     const message = async (holdingId: string) => {
       const exit = await Effect.runPromiseExit(
-        holdingDetailProgram({ holdingId }),
+        holdingDetailProgram({ id: actor }, { holdingId }),
       )
       if (Exit.isSuccess(exit)) throw new Error('expected a refusal')
       const failure = Cause.findErrorOption(exit.cause)
@@ -383,6 +401,13 @@ describe('sensitive holdings', () => {
     )
     expect(await message(unknown)).toBe(
       `No holding ${unknown} — portfolio_summary lists them`,
+    )
+    // By name, a sensitive holding reads as a company with none.
+    expect(await message('Delta Hushed')).toBe(
+      `No holding in "Delta Hushed" — portfolio_summary lists them`,
+    )
+    expect(await message('No Such Ledger')).toBe(
+      'No record named "No Such Ledger"',
     )
 
     // Unflag the company: the holding is back.

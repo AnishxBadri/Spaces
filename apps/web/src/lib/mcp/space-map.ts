@@ -32,6 +32,8 @@ export type SpaceMap = {
   folded: boolean
   /** Shown spaces that are not sensitive: what the outline reveals. */
   reveals: ReadonlyArray<string>
+  /** Every shown space, in outline order: what each line stands for. */
+  lines: ReadonlyArray<{ id: string; name: string }>
 }
 
 export const MAP_DEPTH_DEFAULT = 2
@@ -177,5 +179,6 @@ export function spaceOutline(
     total: spaces.length,
     folded: out.folded,
     reveals: out.shown.filter((s) => !s.sensitive).map((s) => s.id),
+    lines: out.shown.map((s) => ({ id: s.id, name: s.name })),
   }
 }

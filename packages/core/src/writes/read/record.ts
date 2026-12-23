@@ -1,5 +1,6 @@
 import { Effect, Schema } from 'effect'
-import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
 import { db } from '@spaces/db'
 import {
   document,
@@ -31,8 +32,8 @@ import { recordRelationsProgram } from './relations'
  * - canRead is the token user's, at every door a private note could leave
  *   through: the record itself (not found, not refused — its existence is
  *   not disclosed) and the far end of every link. Nothing here writes.
- * - `resolveEntityRefProgram` lets `get_context(entity)` take a name as well
- *   as an id.
+ * - `resolveEntityRefProgram` lets every tool input that names a record take
+ *   its exact name as well as its id.
  */
 
 export class McpToolRefused extends Schema.TaggedError<McpToolRefused>()(
@@ -52,7 +53,6 @@ const query = <T>(run: () => Promise<T>) =>
   })
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const NAME_MATCHES_SHOWN = 5
 
 type Reader = { id: string }
 
@@ -100,35 +100,68 @@ const GATED = new Set(['note', 'document'])
 const notFound = (ref: string) =>
   new McpToolRefused({ message: `No record ${ref}` })
 
+type EntityKind = (typeof entity.$inferSelect)['kind']
+
 /**
  * An id, or an exact (case-insensitive) record name, to one record id the
- * reader may see. A name that fits several records refuses, listing them,
- * so the assistant asks again by id.
+ * reader may see.
+ * - `kinds` narrows a name to the kinds the tool wants (a holding is a
+ *   company's), so another kind's namesake neither answers nor collides.
+ * - A name no live record has, but a merged-away one had, answers its
+ *   survivor, as that record's id would.
+ * - A name that fits several records refuses, listing every one with its
+ *   kind, object and id, so the assistant asks again by id.
  */
 export const resolveEntityRefProgram = Effect.fn('resolveEntityRefProgram')(
   function* (
     reader: Reader,
     ref: string,
+    opts: { kinds?: ReadonlyArray<EntityKind> } = {},
   ): Effect.fn.Return<string, McpToolRefused | McpToolQueryFailed> {
     const wanted = ref.trim()
     if (UUID.test(wanted)) return wanted.toLowerCase()
     if (!wanted) return yield* notFound('with an empty name')
-    const rows = yield* query(() =>
+    const named = sql`lower(${entity.canonicalName}) = lower(${wanted})`
+    const survivor = alias(entity, 'survivor')
+    const ofKind = (col: typeof entity.kind | typeof survivor.kind) =>
+      opts.kinds === undefined ? undefined : inArray(col, [...opts.kinds])
+    const live = yield* query(() =>
       db
         .select({
           id: entity.id,
           kind: entity.kind,
           name: entity.canonicalName,
+          object: objectDef.slug,
         })
         .from(entity)
-        .where(
-          and(
-            isNull(entity.mergedIntoId),
-            sql`lower(${entity.canonicalName}) = lower(${wanted})`,
-          ),
-        )
+        .leftJoin(objectDef, eq(objectDef.id, entity.objectId))
+        .where(and(isNull(entity.mergedIntoId), named, ofKind(entity.kind)))
         .orderBy(asc(entity.kind), asc(entity.id)),
     )
+    const rows =
+      live.length > 0
+        ? live
+        : yield* query(() =>
+            db
+              .selectDistinct({
+                id: survivor.id,
+                kind: survivor.kind,
+                name: survivor.canonicalName,
+                object: objectDef.slug,
+              })
+              .from(entity)
+              .innerJoin(survivor, eq(survivor.id, entity.mergedIntoId))
+              .leftJoin(objectDef, eq(objectDef.id, survivor.objectId))
+              .where(
+                and(
+                  isNotNull(entity.mergedIntoId),
+                  isNull(survivor.mergedIntoId),
+                  named,
+                  ofKind(survivor.kind),
+                ),
+              )
+              .orderBy(asc(survivor.kind), asc(survivor.id)),
+          )
     const hidden = yield* unreadableIds(
       reader,
       rows.filter((r) => GATED.has(r.kind)).map((r) => r.id),
@@ -138,9 +171,11 @@ export const resolveEntityRefProgram = Effect.fn('resolveEntityRefProgram')(
     if (!only) return yield* notFound(`named "${wanted}"`)
     if (visible.length > 1)
       return yield* new McpToolRefused({
-        message: `${visible.length} records are named "${wanted}" — ask again by id: ${visible
-          .slice(0, NAME_MATCHES_SHOWN)
-          .map((r) => `${r.name} (${r.kind}, ${r.id})`)
+        message: `${String(visible.length)} records are named "${wanted}" — ask again by id: ${visible
+          .map(
+            (r) =>
+              `${r.name} (${[r.kind, ...(r.object === null ? [] : [r.object]), r.id].join(', ')})`,
+          )
           .join('; ')}`,
       })
     return only.id

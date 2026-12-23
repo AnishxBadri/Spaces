@@ -26,16 +26,18 @@ import {
   portfolioSummaryProgram,
   queryRecordsInput,
   queryRecordsProgram,
+  recordUrlsProgram,
   resolveSpaceProgram,
   searchRecordsProgram,
   spaceCondition,
   spaceMapProgram,
 } from './tools-read'
+import { recordUrl } from './record-url'
 import { MAP_BUDGET_DEFAULT, MAP_DEPTH_DEFAULT } from './space-map'
 import { decoderFor, modelSchema, toolInputSchema } from './input-schema'
 import type { ToolInputSchema } from './input-schema'
 import { advertise } from '#/lib/schema-keywords'
-import { between, int, uuidString } from '@spaces/core/attributes/registry'
+import { between, int } from '@spaces/core/attributes/registry'
 
 /**
  * The one tool table: every tool the external MCP server registers and Ask
@@ -182,9 +184,9 @@ const readOnly: ToolAnnotations = { readOnlyHint: true, openWorldHint: false }
 
 const nonEmpty = Schema.String.check(Schema.isMinLength(1))
 
-/** A record by id or exact name. */
+/** A record by id or exact name; resolved by `resolveEntityRefProgram`. */
 const recordRef = nonEmpty.annotate({
-  description: 'Record id (uuid), or the record’s exact name',
+  description: 'Record id, or the exact name (case is ignored)',
 })
 
 /** The entity a context ref belongs to, when it names one. */
@@ -198,7 +200,7 @@ const getContext = defineTool({
   name: 'get_context',
   title: 'Record context',
   description:
-    'What Spaces knows about one record — its attributes, history, notes, memos, documents, the full path of every space it is filed in, the other companies in its leaf space, tasks, and the criteria, guidance and terms of the spaces on its paths — ranked and trimmed to a character budget, each item with a citation. Pass `space` to ask from a space: the criteria, guidance and terms then come from that space’s path alone, whether or not the record is filed there. A space answers as a market: its path, subspace tree with counts, companies by stage, memos and terms. A document answers with its own pages first. Pass an id, or an exact name.',
+    'What Spaces knows about one record — its attributes, history, notes, memos, documents, the full path of every space it is filed in, the other companies in its leaf space, tasks, and the criteria, guidance and terms of the spaces on its paths — ranked and trimmed to a character budget, each item with a citation. Pass `space` to ask from a space: the criteria, guidance and terms then come from that space’s path alone, whether or not the record is filed there. A space answers as a market: its path, subspace tree with counts, companies by stage, memos and terms. A document answers with its own pages first. The seed carries its url, its page in Spaces. Pass an id, or an exact name.',
   decoder: Schema.Struct({
     entity: recordRef,
     task: Schema.optional(
@@ -227,7 +229,7 @@ const getContext = defineTool({
       const entityId = yield* resolveEntityRefProgram(me, entity)
       const from =
         space === undefined ? undefined : yield* resolveSpaceProgram(space)
-      return yield* recordContextProgram({
+      const out = yield* recordContextProgram({
         entityId,
         user: me,
         // Ask and a token both act as one person, who alone reads the answer.
@@ -239,6 +241,11 @@ const getContext = defineTool({
         excludeSensitive: caller.excludeSensitive === true,
         space: from?.id,
       }).pipe(Effect.provide(SimilarLaneLive))
+      const urls = yield* recordUrlsProgram([out.seed.id])
+      return {
+        ...out,
+        seed: { ...out.seed, url: urls.get(out.seed.id) ?? null },
+      }
     }),
   // Everything the context is about — a space's subspaces and members too —
   // so the egress gate reads a sensitive descendant.
@@ -259,13 +266,26 @@ const getRecord = defineTool({
   name: 'get_record',
   title: 'Record',
   description:
-    'One record, shaped by its object’s attribute registry: every attribute with its stored value and a readable rendering (the inverse half of a relationship marked derived, its value read from the other side), then its links in both directions and the spaces it is tagged into.',
-  decoder: Schema.Struct({
-    id: uuidString.annotate({ description: 'Record id (uuid)' }),
-  }),
+    'One record, shaped by its object’s attribute registry: every attribute with its stored value and a readable rendering (the inverse half of a relationship marked derived, its value read from the other side), then its links in both directions and the spaces it is tagged into. Its url is its page in Spaces.',
+  decoder: Schema.Struct({ id: recordRef }),
   annotations: readOnly,
   writes: null,
-  run: (caller, { id }) => getRecordProgram({ id: caller.userId }, id),
+  run: (caller, { id }) =>
+    Effect.gen(function* () {
+      const me = { id: caller.userId }
+      const record = yield* getRecordProgram(
+        me,
+        yield* resolveEntityRefProgram(me, id),
+      )
+      return {
+        ...record,
+        url: recordUrl({
+          kind: record.kind,
+          id: record.id,
+          objectSlug: record.object?.slug ?? null,
+        }),
+      }
+    }),
   touches: (out) => [out.id],
   found: () => 1,
   input: ({ id }) => id,
@@ -277,7 +297,7 @@ const proposeSuggestion = defineTool({
   name: 'propose_suggestion',
   title: 'Propose a suggestion',
   description:
-    'Propose attribute values for one record. Nothing is written: the proposal lands in Review in Spaces, labelled with this token, and a person accepts or rejects it. The patch is keyed by attribute slug (see get_record), each field wrapped as {value, refs, confidence}; it is validated against the record’s live attribute registry and refused field by field.',
+    'Propose attribute values for one record. Nothing is written: the proposal lands in Review in Spaces, labelled with this token, and a person accepts or rejects it. The patch is keyed by attribute slug (see get_record), each field wrapped as {value, refs, confidence}; it is validated against the record’s live attribute registry and refused field by field. The answer carries the record’s url, its page in Spaces.',
   decoder: Schema.Struct({
     entity: recordRef,
     // A plain object is a declaration JSON Schema cannot see into, so the
@@ -315,7 +335,16 @@ const proposeSuggestion = defineTool({
       patch,
       rationale,
       ...(refs === undefined ? {} : { refs: [...refs] }),
-    }),
+    }).pipe(
+      Effect.flatMap((out) =>
+        recordUrlsProgram([out.entityId]).pipe(
+          Effect.map((urls) => ({
+            ...out,
+            url: urls.get(out.entityId) ?? null,
+          })),
+        ),
+      ),
+    ),
   touches: (out) => [out.entityId],
   found: () => 1,
   input: ({ entity }) => entity,
@@ -358,7 +387,7 @@ const searchRecords = defineTool({
   name: 'search_records',
   title: 'Search records',
   description:
-    'Search Spaces the way its Cmd-K box does — record names and aliases (typo-tolerant), note bodies, document text, tasks, and meaning when an embedding model is configured — fused into one ranked list of at most 20 hits. Each hit carries its id (pass it to get_record or get_context), kind, name, object, and a snippet marked «like this». Pass `object` to keep only one object’s records. Pass `space` {id, includeDescendants} to keep only what belongs in that space and, by default, any space below it: a record filed there, a note or file filed there or on such a record, and a task about such a record — narrowed before the cap, so a space with three matches answers three. An unknown space is refused by name.',
+    'Search Spaces the way its Cmd-K box does — record names and aliases (typo-tolerant), note bodies, document text, tasks, and meaning when an embedding model is configured — fused into one ranked list of at most 20 hits. Each hit carries its id (pass it to get_record or get_context), kind, name, object, url (its page in Spaces; a task’s opens Tasks with it in focus), and a snippet marked «like this»; a file’s hit names the record it is filed on, with that record’s url. Pass `object` to keep only one object’s records. Pass `space` {id, includeDescendants} to keep only what belongs in that space and, by default, any space below it: a record filed there, a note or file filed there or on such a record, and a task about such a record — narrowed before the cap, so a space with three matches answers three. An unknown space is refused by name.',
   decoder: Schema.Struct({
     query: Schema.String.check(
       Schema.isMinLength(1),
@@ -395,7 +424,7 @@ const searchRecords = defineTool({
 const queryRecords = defineTool({
   name: 'query_records',
   title: 'Query records',
-  description: `Records of one object that meet conditions, sorted, with the total that match — computed in the database by the same compiler as the list pages’ filters and view counts, never estimated and never summarised. Conditions are keyed by attribute slug (see list_registry) with ops is, is_not, contains, empty, not_empty, gt, lt; a bare value means "is". A space condition {id, includeDescendants} keeps records filed in that space and, by default, any space below it. The interaction columns last_interaction, first_email, last_email and next_meeting filter as days and sort by time. Each row carries its id (pass it to get_record or get_context), name, stored values and sort value; at most ${QUERY_RECORDS_MAX} rows, and total counts them all. An unknown attribute or space is refused by name.`,
+  description: `Records of one object that meet conditions, sorted, with the total that match — computed in the database by the same compiler as the list pages’ filters and view counts, never estimated and never summarised. Conditions are keyed by attribute slug (see list_registry) with ops is, is_not, contains, empty, not_empty, gt, lt; a bare value means "is". A space condition {id, includeDescendants} keeps records filed in that space and, by default, any space below it. The interaction columns last_interaction, first_email, last_email and next_meeting filter as days and sort by time. Each row carries its id (pass it to get_record or get_context), name, url (its page in Spaces), stored values and sort value; at most ${QUERY_RECORDS_MAX} rows, and total counts them all. An unknown attribute or space is refused by name.`,
   decoder: queryRecordsInput,
   annotations: readOnly,
   writes: null,
@@ -410,7 +439,7 @@ const portfolioSummary = defineTool({
   name: 'portfolio_summary',
   title: 'Portfolio summary',
   description:
-    'The portfolio as the Portfolio page reads it, computed from the event ledger rather than estimated: per holding and for the whole book, invested (cost basis), value (what is still held — the latest mark, or cost when never marked), distributions (cash returned), TVPI, DPI and gross IRR (annualized; 0.15 is 15%). Money is plain numbers in the named currency: each holding in its own currency when all its events share one, else base; the total always in base. A holding missing an exchange rate has null figures, names the rates it needs, and is left out of the total. Each holding carries its id for holding_detail.',
+    'The portfolio as the Portfolio page reads it, computed from the event ledger rather than estimated: per holding and for the whole book, invested (cost basis), value (what is still held — the latest mark, or cost when never marked), distributions (cash returned), TVPI, DPI and gross IRR (annualized; 0.15 is 15%). Money is plain numbers in the named currency: each holding in its own currency when all its events share one, else base; the total always in base. A holding missing an exchange rate has null figures, names the rates it needs, and is left out of the total. Each holding carries its id for holding_detail and its url, its page in Spaces.',
   decoder: portfolioSummaryInput,
   annotations: readOnly,
   writes: null,
@@ -424,12 +453,12 @@ const holdingDetail = defineTool({
   name: 'holding_detail',
   title: 'Holding detail',
   description:
-    'One holding’s figures (as portfolio_summary), ownership, and its ledger — investments, marks and distributions — as it stood on the as-of day: entries dated after it are left out, a voided entry is gone once its void had happened, and correction rows never appear. An entry voided after the as-of day is shown, with reversedAt naming when it was voided. Money is plain numbers with each entry’s currency.',
+    'One holding’s figures (as portfolio_summary), ownership, and its ledger — investments, marks and distributions — as it stood on the as-of day: entries dated after it are left out, a voided entry is gone once its void had happened, and correction rows never appear. An entry voided after the as-of day is shown, with reversedAt naming when it was voided. Money is plain numbers with each entry’s currency. Its url is the holding’s page in Spaces.',
   decoder: holdingDetailInput,
   annotations: readOnly,
   writes: null,
-  run: (_caller, { holdingId, asOf }) =>
-    holdingDetailProgram({ holdingId, asOf }),
+  run: (caller, { holdingId, asOf }) =>
+    holdingDetailProgram({ id: caller.userId }, { holdingId, asOf }),
   touches: (out) => [out.companyId],
   found: () => 1,
   input: ({ holdingId }) => holdingId,
@@ -461,7 +490,7 @@ const listSpaces = defineTool({
   name: 'list_spaces',
   title: 'Spaces',
   description:
-    'The space tree as an indented outline, one line per space: its name, the live companies filed in it and below it (each counted once), its id (pass it to get_context, query_records or back here as under), and the first line of its criteria. Children are ordered by name; archived spaces are left out, and a sensitive space shows its name, its id and the word sensitive, nothing more. A line "n more under <space>" stands for spaces folded away by depth or budget: call again with under set to that space to read them. A last line "n more in top-level spaces not shown" means the budget was too small for the top level: call again with a larger budget. Answers the outline, how many spaces it shows, how many there are under the starting point, and whether anything was folded.',
+    'The space tree as an indented outline, one line per space: its name, the live companies filed in it and below it (each counted once), its id (pass it to get_context, query_records or back here as under), and the first line of its criteria. Children are ordered by name; archived spaces are left out, and a sensitive space shows its name, its id and the word sensitive, nothing more. A line "n more under <space>" stands for spaces folded away by depth or budget: call again with under set to that space to read them. A last line "n more in top-level spaces not shown" means the budget was too small for the top level: call again with a larger budget. Answers the outline, beside it links (each shown space’s name, id and url, its page in Spaces, in outline order), how many spaces it shows, how many there are under the starting point, and whether anything was folded.',
   decoder: Schema.Struct({
     under: Schema.optional(
       nonEmpty.annotate({
@@ -493,8 +522,9 @@ const listSpaces = defineTool({
   found: (out) => out.shown,
   input: ({ under }) =>
     under === undefined ? 'spaces' : `spaces under ${under}`,
-  value: ({ outline, shown, total, folded }) => ({
+  value: ({ outline, shown, total, folded, links }) => ({
     outline,
+    links,
     shown,
     total,
     folded,
