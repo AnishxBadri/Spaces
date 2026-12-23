@@ -10,7 +10,7 @@ import type { McpToolRefused } from '@spaces/core/writes/read/record'
 import type { SuggestionKind } from '@spaces/core/writes/suggestions/propose'
 import { listInboxProgram } from '#/lib/inbox/queue'
 import type { InboxKind, InboxRow } from '#/lib/inbox/queue'
-import { MEMORY_CARD } from '#/lib/inbox/memory-offer'
+import { MEMORY_CARD, memoryOfferLines } from '#/lib/inbox/memory-offer'
 import { waitingTitle } from '#/lib/inbox/waiting-title'
 import {
   actorNamesProgram,
@@ -350,10 +350,15 @@ export const listProposalsProgram = Effect.fn('listProposalsProgram')(
           proposed:
             record?.sensitive === true
               ? withheld(record.name)
-              : waitingTitle(
+              : // An offered memory sits on no record, so its line is
+                // the sentence and who it is for.
+                ((r.kind === 'guidance_line'
+                  ? memoryOfferLines(r.payload)?.join(' · ')
+                  : undefined) ??
+                waitingTitle(
                   { kind: r.kind, payload: r.payload, source: null },
                   (slug) => names?.get(slug) ?? slug,
-                ),
+                )),
           record,
           status: r.status,
           at: r.createdAt.toISOString(),

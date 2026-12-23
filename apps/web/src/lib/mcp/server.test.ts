@@ -332,6 +332,7 @@ describe('an MCP client with a per-user token', () => {
       'list_spaces',
       'list_tasks',
       'portfolio_summary',
+      'propose_memory',
       'propose_suggestion',
       'query_records',
       'search_records',
@@ -1200,7 +1201,9 @@ describe('the protocol revision it speaks', () => {
         title: entry?.title,
         readOnlyHint: entry?.writes === null,
         destructiveHint: false,
-        idempotentHint: entry?.writes === null,
+        // A memory offer repeated while it waits answers the waiting one.
+        idempotentHint:
+          entry?.writes === null || listed.name === 'propose_memory',
         openWorldHint: false,
       })
     }

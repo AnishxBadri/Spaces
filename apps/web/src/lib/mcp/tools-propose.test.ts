@@ -296,7 +296,7 @@ describe('propose_suggestion — the same one door, from outside', () => {
 })
 
 describe('an agent is a client of the four contracts — no fifth contract, no privileged write path (spec §6)', () => {
-  it('offers no accept, write, delete or merge tool; propose is the one non-read tool', async () => {
+  it('offers no accept, write, delete or merge tool; the proposals are the only non-read tools', async () => {
     const client = await connect((await mint(FIXTURE_ACTOR.id, 'rule')).token)
     const { tools } = await client.listTools()
     await client.close()
@@ -305,8 +305,11 @@ describe('an agent is a client of the four contracts — no fifth contract, no p
         /accept|approve|decide|reject|write|set|update|edit|patch|create|insert|delete|remove|archive|merge|tag|link|send/i,
       )
     const writers = tools.filter((t) => t.annotations?.readOnlyHint !== true)
-    expect(writers.map((t) => t.name)).toEqual(['propose_suggestion'])
-    expect(writers[0]?.annotations?.destructiveHint).toBe(false)
+    expect(writers.map((t) => t.name).sort()).toEqual([
+      'propose_memory',
+      'propose_suggestion',
+    ])
+    for (const w of writers) expect(w.annotations?.destructiveHint).toBe(false)
   })
 
   it('refuses accept() from an integration actor — by type, and at runtime', async () => {
