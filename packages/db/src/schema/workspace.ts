@@ -76,6 +76,10 @@ export type WorkspaceSettings = {
   providers?: ProvidersSetting
 } & { [k: string]: Json | undefined }
 
+/** The MCP limits a workspace starts with, per token. */
+export const MCP_CALLS_PER_MINUTE = 120
+export const MCP_WRITES_PER_DAY = 50
+
 /**
  * The workspace singleton — one deployment, one workspace, one row.
  *
@@ -95,6 +99,14 @@ export const workspace = pgTable(
       .$type<WorkspaceSettings>()
       .notNull()
       .default({}),
+    // What one MCP token may do: calls in any minute, and tasks, notes and
+    // proposals together in any 24 hours.
+    mcpCallsPerMinute: integer('mcp_calls_per_minute')
+      .notNull()
+      .default(MCP_CALLS_PER_MINUTE),
+    mcpWritesPerDay: integer('mcp_writes_per_day')
+      .notNull()
+      .default(MCP_WRITES_PER_DAY),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),

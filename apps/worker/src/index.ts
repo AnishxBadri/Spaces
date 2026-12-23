@@ -43,6 +43,7 @@ import { pluginBreakerLayer } from './plugins/breaker'
 import { dedupeSweep } from './jobs/dedupe-sweep'
 import { sweepOrphanBlobs } from './jobs/sweep-orphan-blobs'
 import { pruneIngress } from './jobs/prune-ingress'
+import { pruneMcpCalls } from './jobs/prune-mcp-calls'
 import {
   feedEnqueue,
   feedFetch,
@@ -780,6 +781,12 @@ async function main() {
     { includeMetadata: true },
     runJob(feedPrune, { host, layer: Layer.empty }),
   )
+  // MCP call log rows past their 90 days: one delete, no Layer.
+  await boss.work(
+    QUEUES.mcpCallPrune,
+    { includeMetadata: true },
+    runJob(pruneMcpCalls, { host, layer: Layer.empty }),
+  )
   // A next meeting that has started becomes last contact: one recompute.
   await boss.work(
     QUEUES.rollInteractionStats,
@@ -788,7 +795,8 @@ async function main() {
   )
 
   // The clock's jobs (`CORE_SCHEDULES`): dedupe, orphan blobs, ingress
-  // prune, stats roll, storage change poll, feed poll, prune and logos.
+  // prune, stats roll, storage change poll, feed poll, prune and logos, and
+  // the MCP log sweep.
   await scheduleCoreJobs(boss)
 
   // The heartbeat. Last, so the row only appears once this process

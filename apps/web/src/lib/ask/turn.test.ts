@@ -280,6 +280,7 @@ describe('an Ask turn', () => {
         input: '“Acme”',
         card: null,
         proposal: false,
+        wrote: null,
       }),
     )
     const model = agentModel(

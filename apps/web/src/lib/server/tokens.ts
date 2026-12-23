@@ -26,6 +26,9 @@ export const createApiToken = createServerFn({ method: 'POST' })
         scopes: Schema.mutable(Schema.Array(Schema.Literals(API_SCOPES))).check(
           Schema.isMaxLength(API_SCOPES.length),
         ),
+        // Over MCP: no tool that writes or proposes. Fixed once minted;
+        // omitted, the token may write.
+        readOnly: Schema.optionalKey(Schema.Boolean),
       }),
     ),
   )

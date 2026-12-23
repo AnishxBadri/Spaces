@@ -1,4 +1,4 @@
-import { Cause, Effect, Exit, Option, Result } from 'effect'
+import { Cause, Clock, Effect, Exit, Option, Result } from 'effect'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import {
@@ -10,8 +10,17 @@ import {
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { authenticateBearerProgram } from '#/lib/tokens/store'
 import type { TokenUser } from '#/lib/tokens/store'
+import type { McpCallOutcome } from '@spaces/db/schema'
 import { toolRegistry } from './registry'
-import type { ToolCaller } from './registry'
+import type { ToolAnswer, ToolCaller } from './registry'
+import {
+  READ_ONLY_SENTENCE,
+  callLimitRefusalProgram,
+  readMcpLimitsProgram,
+  recordMcpCallProgram,
+  writeLimitRefusalProgram,
+} from './call-log'
+import type { McpCallLogFailed } from './call-log'
 
 /**
  * The MCP server: the tool table in
@@ -27,6 +36,9 @@ import type { ToolCaller } from './registry'
  * - `tools/list` and `tools/call` are answered on the SDK's underlying
  *   server, from the registry's own JSON Schema and decode, so the SDK never
  *   reads a tool's schema; the answers are the ones its `registerTool` gave.
+ * - A read-only token is never listed, and is refused, a tool that writes.
+ * - Every `tools/call` is held to the token's limits and logged, refusals
+ *   included, without its input or its answer (`call-log`).
  */
 
 const SERVER_INFO = { name: 'spaces', version: '0.1.0' }
@@ -36,26 +48,103 @@ const text = (body: string, isError = false): CallToolResult =>
     ? { content: [{ type: 'text', text: body }], isError: true }
     : { content: [{ type: 'text', text: body }] }
 
-/**
- * Run a tool's program to a result. A typed refusal is the assistant's to
- * read (`isError` with the message); a defect is logged and answered
- * generically, so a stack never leaves the box.
- */
-async function answer<TValue, TError extends { message: string }>(
-  program: Effect.Effect<TValue, TError>,
-): Promise<CallToolResult> {
-  const exit = await Effect.runPromiseExit(program)
-  if (Exit.isSuccess(exit)) return text(JSON.stringify(exit.value))
-  const failure = Cause.findErrorOption(exit.cause)
-  if (Option.isSome(failure) && failure.value.message)
-    return text(failure.value.message, true)
-  console.error('[mcp] tool failed', Cause.pretty(exit.cause))
-  return text('The tool failed on the server', true)
+/** How one call ended: the answer, and what its log row says. */
+type Settled = {
+  result: CallToolResult
+  outcome: McpCallOutcome
+  touches: ReadonlyArray<string>
+  wrote: ToolAnswer['wrote']
 }
+
+const ended = (
+  outcome: 'refused' | 'limited' | 'failed',
+  result: CallToolResult,
+): Settled => ({ result, outcome, touches: [], wrote: null })
+
+const FAILED_ON_SERVER = 'The tool failed on the server'
 
 /** A refusal in the words and code the SDK's own tool handler used. */
 const invalidParams = (message: string) =>
   text(new McpError(ErrorCode.InvalidParams, message).message, true)
+
+/**
+ * One `tools/call`, through the limits, the read-only rule and the tool's
+ * decode, to the registry. A typed refusal is the assistant's to read
+ * (`isError` with the message); a defect is logged and answered
+ * generically, so a stack never leaves the box.
+ */
+const settleCall = Effect.fn('settleMcpCall')(function* (
+  reader: TokenUser,
+  caller: ToolCaller,
+  name: string,
+  args: unknown,
+  now: number,
+): Effect.fn.Return<Settled, McpCallLogFailed> {
+  const limits = yield* readMcpLimitsProgram()
+  const slow = yield* callLimitRefusalProgram(reader.tokenId, limits, now)
+  if (slow !== null) return ended('limited', text(slow, true))
+  const tool = toolRegistry.tools.find((t) => t.name === name)
+  if (tool === undefined)
+    return ended('refused', invalidParams(`Tool ${name} not found`))
+  if (reader.readOnly && tool.writes !== null)
+    return ended('refused', text(READ_ONLY_SENTENCE, true))
+  const input = tool.decode(args)
+  if (Result.isFailure(input))
+    return ended(
+      'refused',
+      invalidParams(
+        `Input validation error: Invalid arguments for tool ${name}: ${input.failure}`,
+      ),
+    )
+  if (tool.writes !== null) {
+    const full = yield* writeLimitRefusalProgram(reader.tokenId, limits, now)
+    if (full !== null) return ended('limited', text(full, true))
+  }
+  const exit = yield* Effect.exit(
+    toolRegistry.call(name, caller, input.success),
+  )
+  if (Exit.isSuccess(exit))
+    return {
+      result: text(JSON.stringify(exit.value.value)),
+      outcome: 'answered',
+      touches: exit.value.touches,
+      wrote: exit.value.wrote,
+    }
+  const failure = Cause.findErrorOption(exit.cause)
+  if (Option.isSome(failure) && failure.value.message)
+    return ended('refused', text(failure.value.message, true))
+  console.error('[mcp] tool failed', Cause.pretty(exit.cause))
+  return ended('failed', text(FAILED_ON_SERVER, true))
+})
+
+/** Settle a call, then log it; neither a limit's store nor the log fails it. */
+const callTool = Effect.fn('callMcpTool')(function* (
+  reader: TokenUser,
+  caller: ToolCaller,
+  name: string,
+  args: unknown,
+): Effect.fn.Return<CallToolResult> {
+  const now = yield* Clock.currentTimeMillis
+  const settled = yield* settleCall(reader, caller, name, args, now).pipe(
+    Effect.catch((failed) =>
+      Effect.sync(() => {
+        console.error('[mcp] call limits could not be read', failed.cause)
+        return ended('failed', text(FAILED_ON_SERVER, true))
+      }),
+    ),
+  )
+  yield* recordMcpCallProgram({
+    tokenId: reader.tokenId,
+    userId: reader.id,
+    tool: name,
+    touches: settled.touches,
+    outcome: settled.outcome,
+    wrote: settled.wrote,
+    at: new Date(now),
+    durationMs: (yield* Clock.currentTimeMillis) - now,
+  })
+  return settled.result
+})
 
 export function buildMcpServer(reader: TokenUser): McpServer {
   const mcp = new McpServer(SERVER_INFO)
@@ -65,32 +154,24 @@ export function buildMcpServer(reader: TokenUser): McpServer {
   }
   mcp.server.registerCapabilities({ tools: { listChanged: true } })
   mcp.server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: toolRegistry.tools.map((tool) => ({
-      name: tool.name,
-      title: tool.title,
-      description: tool.description,
-      inputSchema: tool.inputSchema,
-      annotations: tool.annotations,
-      execution: { taskSupport: 'forbidden' as const },
-    })),
+    tools: toolRegistry.tools
+      .filter((tool) => !(reader.readOnly && tool.writes !== null))
+      .map((tool) => ({
+        name: tool.name,
+        title: tool.title,
+        description: tool.description,
+        inputSchema: tool.inputSchema,
+        annotations: tool.annotations,
+        execution: { taskSupport: 'forbidden' as const },
+      })),
   }))
   // Called through the registry at request time, never captured here, so
   // the external client and Ask share one door.
-  mcp.server.setRequestHandler(CallToolRequestSchema, async (request) => {
-    const { name } = request.params
-    const tool = toolRegistry.tools.find((t) => t.name === name)
-    if (tool === undefined) return invalidParams(`Tool ${name} not found`)
-    const input = tool.decode(request.params.arguments)
-    if (Result.isFailure(input))
-      return invalidParams(
-        `Input validation error: Invalid arguments for tool ${name}: ${input.failure}`,
-      )
-    return answer(
-      toolRegistry
-        .call(name, caller, input.success)
-        .pipe(Effect.map((a) => a.value)),
-    )
-  })
+  mcp.server.setRequestHandler(CallToolRequestSchema, (request) =>
+    Effect.runPromise(
+      callTool(reader, caller, request.params.name, request.params.arguments),
+    ),
+  )
   return mcp
 }
 

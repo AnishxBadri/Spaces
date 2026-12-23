@@ -63,6 +63,7 @@ export const FAILURE_LINES = {
   saveTerm: "Couldn't save the term.",
   timeline: "Couldn't load the timeline.",
   tokens: "Couldn't load API tokens.",
+  mcpCalls: "Couldn't read the assistant's call log.",
   views: "Couldn't load views.",
   saveView: "Couldn't save the view.",
   saveWatch: "Couldn't save the watch.",

@@ -12,6 +12,8 @@ import {
 } from './registry'
 import { buildMcpServer } from './server'
 import { toolInputSchema } from './input-schema'
+import { createApiTokenProgram } from '#/lib/tokens/store'
+import { FIXTURE_ACTOR } from '../../../vitest.seed'
 
 /**
  * The tool table at its edges, as each client meets it: the `tools/list` an
@@ -817,13 +819,21 @@ const modelVerdict = async (
   return out.success ? out.value : REFUSED
 }
 
+/**
+ * A fresh token each time: every call is held to its limits and logged
+ * against it, so the table's rows never share one minute's calls.
+ */
 const connect = async () => {
+  const token = await Effect.runPromise(
+    createApiTokenProgram({ userId: FIXTURE_ACTOR.id, name: 'characterised' }),
+  )
   const server = buildMcpServer({
-    id: 'characterised',
+    id: FIXTURE_ACTOR.id,
     name: 'Characterised',
     email: 'characterised@spaces.test',
-    tokenId: 'token',
+    tokenId: token.id,
     scopes: [],
+    readOnly: false,
   })
   const [serverSide, clientSide] = InMemoryTransport.createLinkedPair()
   await server.connect(serverSide)
@@ -934,6 +944,7 @@ describe('tools/call through the MCP server', () => {
         input: '',
         card: null,
         proposal: false,
+        wrote: null,
       })
     })
     return handed

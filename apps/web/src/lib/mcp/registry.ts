@@ -1,5 +1,6 @@
 import { Effect, Result, Schema, SchemaTransformation } from 'effect'
 import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js'
+import type { McpWriteKind } from '@spaces/db/schema/tokens'
 import { parseRef } from '@spaces/core/context/ref'
 import {
   DEFAULT_BUDGET_CHARS,
@@ -76,6 +77,8 @@ export type ToolAnswer = {
    * read, so it is no evidence for a card or a citation.
    */
   proposal: boolean
+  /** What the call wrote, for the MCP call log; null for a tool that reads. */
+  wrote: { kind: McpWriteKind; id: string } | null
 }
 
 /** A refusal or failure, carrying the sentence the caller is shown. */
@@ -98,6 +101,13 @@ type ToolSpec<TInput, TOut> = {
   input: (input: TInput) => string
   card?: (out: TOut) => CardDraft
   proposal?: true
+  /**
+   * What a call writes or proposes, and the written row's id; null for a
+   * tool that only reads. Required, so a new tool declares it: a read-only
+   * token neither lists nor calls a tool that writes, and each write counts
+   * toward the token's daily limit.
+   */
+  writes: { kind: McpWriteKind; id: (out: TOut) => string } | null
   /** What the model is handed; default the whole output. */
   value?: (out: TOut) => unknown
 }
@@ -109,6 +119,8 @@ export type RegisteredTool = {
   /** The input as a client is shown it: `toolInputSchema` of `decoder`. */
   readonly inputSchema: ToolInputSchema
   readonly annotations: ToolAnnotations
+  /** What a call writes or proposes; null for a tool that only reads. */
+  readonly writes: McpWriteKind | null
   readonly decoder: Schema.Decoder<unknown>
   /** The call's input as the tool reads it, or every refusal in one sentence. */
   readonly decode: (raw: unknown) => Result.Result<unknown, string>
@@ -129,6 +141,7 @@ function defineTool<TInput, TOut>(
     description: spec.description,
     inputSchema: toolInputSchema(spec.decoder),
     annotations: spec.annotations,
+    writes: spec.writes === null ? null : spec.writes.kind,
     decoder: spec.decoder,
     decode: read,
     invoke: (caller, raw) => {
@@ -149,6 +162,10 @@ function defineTool<TInput, TOut>(
           input: spec.input(input),
           card: spec.card?.(out) ?? null,
           proposal: spec.proposal === true,
+          wrote:
+            spec.writes === null
+              ? null
+              : { kind: spec.writes.kind, id: spec.writes.id(out) },
         })),
       )
     },
@@ -203,6 +220,7 @@ const getContext = defineTool({
     ),
   }),
   annotations: readOnly,
+  writes: null,
   run: (caller, { entity, task, budget, space }) =>
     Effect.gen(function* () {
       const me = { id: caller.userId }
@@ -246,6 +264,7 @@ const getRecord = defineTool({
     id: uuidString.annotate({ description: 'Record id (uuid)' }),
   }),
   annotations: readOnly,
+  writes: null,
   run: (caller, { id }) => getRecordProgram({ id: caller.userId }, id),
   touches: (out) => [out.id],
   found: () => 1,
@@ -301,6 +320,7 @@ const proposeSuggestion = defineTool({
   found: () => 1,
   input: ({ entity }) => entity,
   proposal: true,
+  writes: { kind: 'proposal', id: (out) => out.suggestionId },
 })
 
 // Ask's action card: a proposal shown beside the answer, never applied by
@@ -323,6 +343,9 @@ const proposeCard = defineTool({
   input: ({ kind, record }) => `${kind} ${record}`,
   card: (out) => out,
   proposal: true,
+  // Ask's alone and never over MCP: the card is a draft until the reader
+  // applies it.
+  writes: null,
   value: (out) => ({
     proposed: out.kind,
     record: out.record.name,
@@ -355,6 +378,7 @@ const searchRecords = defineTool({
     ),
   }),
   annotations: readOnly,
+  writes: null,
   run: (caller, { query, object, space }) =>
     searchRecordsProgram({ id: caller.userId }, { query, object, space }),
   touches: (hits) =>
@@ -374,6 +398,7 @@ const queryRecords = defineTool({
   description: `Records of one object that meet conditions, sorted, with the total that match — computed in the database by the same compiler as the list pages’ filters and view counts, never estimated and never summarised. Conditions are keyed by attribute slug (see list_registry) with ops is, is_not, contains, empty, not_empty, gt, lt; a bare value means "is". A space condition {id, includeDescendants} keeps records filed in that space and, by default, any space below it. The interaction columns last_interaction, first_email, last_email and next_meeting filter as days and sort by time. Each row carries its id (pass it to get_record or get_context), name, stored values and sort value; at most ${QUERY_RECORDS_MAX} rows, and total counts them all. An unknown attribute or space is refused by name.`,
   decoder: queryRecordsInput,
   annotations: readOnly,
+  writes: null,
   run: (caller, input) => queryRecordsProgram({ id: caller.userId }, input),
   touches: (out) => out.rows.map((r) => r.id),
   found: (out) => out.total,
@@ -388,6 +413,7 @@ const portfolioSummary = defineTool({
     'The portfolio as the Portfolio page reads it, computed from the event ledger rather than estimated: per holding and for the whole book, invested (cost basis), value (what is still held — the latest mark, or cost when never marked), distributions (cash returned), TVPI, DPI and gross IRR (annualized; 0.15 is 15%). Money is plain numbers in the named currency: each holding in its own currency when all its events share one, else base; the total always in base. A holding missing an exchange rate has null figures, names the rates it needs, and is left out of the total. Each holding carries its id for holding_detail.',
   decoder: portfolioSummaryInput,
   annotations: readOnly,
+  writes: null,
   run: (_caller, { asOf }) => portfolioSummaryProgram({ asOf }),
   touches: (out) => out.holdings.map((h) => h.companyId),
   found: (out) => out.holdings.length,
@@ -401,6 +427,7 @@ const holdingDetail = defineTool({
     'One holding’s figures (as portfolio_summary), ownership, and its ledger — investments, marks and distributions — as it stood on the as-of day: entries dated after it are left out, a voided entry is gone once its void had happened, and correction rows never appear. An entry voided after the as-of day is shown, with reversedAt naming when it was voided. Money is plain numbers with each entry’s currency.',
   decoder: holdingDetailInput,
   annotations: readOnly,
+  writes: null,
   run: (_caller, { holdingId, asOf }) =>
     holdingDetailProgram({ holdingId, asOf }),
   touches: (out) => [out.companyId],
@@ -422,6 +449,7 @@ const listRegistry = defineTool({
     ),
   }),
   annotations: readOnly,
+  writes: null,
   run: (_caller, { object }) => listRegistryProgram({ object }),
   touches: () => [],
   input: ({ object }) => object ?? 'all objects',
@@ -453,6 +481,7 @@ const listSpaces = defineTool({
     ),
   }),
   annotations: readOnly,
+  writes: null,
   run: (_caller, { under, depth, budget }) =>
     spaceMapProgram({
       under,

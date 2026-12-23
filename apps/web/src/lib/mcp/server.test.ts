@@ -213,6 +213,7 @@ describe('the token store', () => {
       'lastUsedAt',
       'name',
       'prefix',
+      'readOnly',
       'revokedAt',
       'scopes',
     ])
@@ -933,5 +934,54 @@ describe('portfolio_summary and holding_detail over the wire', () => {
     })
     await client.close()
     expect(badDay.isError).toBe(true)
+  })
+})
+
+describe('a read-only token', () => {
+  it('does not list propose_suggestion, refuses a call to it, and answers a read', async () => {
+    const created = await Effect.runPromise(
+      createApiTokenProgram({
+        userId: FIXTURE_ACTOR.id,
+        name: 'reader',
+        readOnly: true,
+      }),
+    )
+    expect(created.readOnly).toBe(true)
+    const client = await connect(created.token)
+    const { tools } = await client.listTools()
+    expect(tools.map((t) => t.name)).toEqual(
+      toolRegistry.tools.filter((t) => t.writes === null).map((t) => t.name),
+    )
+    expect(tools.map((t) => t.name)).not.toContain('propose_suggestion')
+
+    const spy = vi.spyOn(toolRegistry, 'call')
+    const refused = await client.callTool({
+      name: 'propose_suggestion',
+      arguments: {
+        entity: fixture.companyId,
+        patch: {},
+        rationale: 'a try',
+      },
+    })
+    expect(refused.isError).toBe(true)
+    expect(textOf(refused)).toBe('This token is read-only.')
+    expect(spy).not.toHaveBeenCalled()
+
+    const answered = await client.callTool({
+      name: 'get_record',
+      arguments: { id: fixture.companyId },
+    })
+    expect(answered.isError).toBeFalsy()
+    await client.close()
+    spy.mockRestore()
+  })
+
+  it('lists every tool to a token that may write', async () => {
+    const created = await mint(FIXTURE_ACTOR.id, 'writer')
+    expect(created.readOnly).toBe(false)
+    const client = await connect(created.token)
+    const { tools } = await client.listTools()
+    await client.close()
+    expect(tools.map((t) => t.name)).toContain('propose_suggestion')
   })
 })

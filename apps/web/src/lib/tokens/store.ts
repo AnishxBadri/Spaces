@@ -93,6 +93,8 @@ export type ApiTokenRow = {
   name: string
   prefix: string
   scopes: Array<ApiScope>
+  /** Over MCP it neither lists nor calls a tool that writes or proposes. */
+  readOnly: boolean
   createdAt: string
   lastUsedAt: string | null
   revokedAt: string | null
@@ -119,6 +121,8 @@ export const createApiTokenProgram = Effect.fn('createApiTokenProgram')(
     name: string
     /** What the token may do at `/api/v1`. Omitted: nothing scoped. */
     scopes?: ReadonlyArray<string>
+    /** Chosen here and never changed. Omitted: the token may write. */
+    readOnly?: boolean
   }): Effect.fn.Return<
     CreatedApiToken,
     ApiTokenRejected | ApiTokenQueryFailed
@@ -146,6 +150,7 @@ export const createApiTokenProgram = Effect.fn('createApiTokenProgram')(
           tokenHash: minted.hash,
           prefix: minted.prefix,
           scopes,
+          readOnly: input.readOnly === true,
         })
         .returning(),
     )).at(0)
@@ -156,6 +161,7 @@ export const createApiTokenProgram = Effect.fn('createApiTokenProgram')(
       name: row.name,
       prefix: row.prefix,
       scopes: decodeScopes(row.scopes),
+      readOnly: row.readOnly,
       createdAt: row.createdAt.toISOString(),
       lastUsedAt: null,
       revokedAt: null,
@@ -176,6 +182,7 @@ export const listApiTokensProgram = Effect.fn('listApiTokensProgram')(
           name: apiToken.name,
           prefix: apiToken.prefix,
           scopes: apiToken.scopes,
+          readOnly: apiToken.readOnly,
           createdAt: apiToken.createdAt,
           lastUsedAt: apiToken.lastUsedAt,
           revokedAt: apiToken.revokedAt,
@@ -189,6 +196,7 @@ export const listApiTokensProgram = Effect.fn('listApiTokensProgram')(
       name: r.name,
       prefix: r.prefix,
       scopes: decodeScopes(r.scopes),
+      readOnly: r.readOnly,
       createdAt: r.createdAt.toISOString(),
       lastUsedAt: iso(r.lastUsedAt),
       revokedAt: iso(r.revokedAt),
@@ -237,6 +245,8 @@ export type TokenUser = {
   email: string
   tokenId: string
   scopes: Array<ApiScope>
+  /** The MCP server leaves out, and refuses, every tool that writes. */
+  readOnly: boolean
 }
 
 const BEARER = /^Bearer\s+(\S+)\s*$/i
@@ -277,6 +287,7 @@ export const authenticateTokenProgram = Effect.fn('authenticateTokenProgram')(
           tokenId: apiToken.id,
           tokenHash: apiToken.tokenHash,
           scopes: apiToken.scopes,
+          readOnly: apiToken.readOnly,
           userId: user.id,
           name: user.name,
           email: user.email,
@@ -302,6 +313,7 @@ export const authenticateTokenProgram = Effect.fn('authenticateTokenProgram')(
       email: hit.email,
       tokenId: hit.tokenId,
       scopes: decodeScopes(hit.scopes),
+      readOnly: hit.readOnly,
     }
   },
 )

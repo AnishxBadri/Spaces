@@ -715,6 +715,13 @@
       "when": 1797789301847,
       "tag": "0101_standing_line",
       "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1798020547782,
+      "tag": "0102_mcp_call",
+      "breakpoints": true
     }
   ]
 }

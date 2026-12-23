@@ -613,6 +613,7 @@ const loaders: Record<string, () => object> = {
         name: 'laptop',
         prefix: 'sp_abc',
         scopes: [],
+        readOnly: false,
         createdAt: ISO,
         lastUsedAt: null,
         revokedAt: null,
@@ -2182,9 +2183,18 @@ describe('the workspace and integration forms, by sheets 02, 05, 07 and 08', () 
     await click(
       dialog()?.querySelector('button[aria-label="Read records you can see"]'),
     )
+    // Read only is the one box under the scopes, with its hint.
+    expect(dialog()?.textContent).toContain(
+      'An assistant on this token reads, and never writes or proposes',
+    )
+    await click(dialog()?.querySelector('button[aria-label="Read only"]'))
     await click(byText('Create token', dialog() ?? document))
     expect(writes.createApiToken).toHaveBeenCalledWith({
-      data: { name: 'Claude Desktop', scopes: ['records:read'] },
+      data: {
+        name: 'Claude Desktop',
+        scopes: ['records:read'],
+        readOnly: true,
+      },
     })
     const panel = dialog()?.querySelector('[data-created-token]')
     expect(panel?.textContent).toContain('Copy it now. Spaces shows it once.')
@@ -2217,6 +2227,31 @@ describe('the workspace and integration forms, by sheets 02, 05, 07 and 08', () 
     }
   })
 
+  it('API tokens: a read-only token’s row lists Read only among what it may do', async () => {
+    const original = loaders.tokens
+    loaders.tokens = () => ({
+      tokens: [
+        {
+          id: 't3',
+          name: 'reader',
+          prefix: 'sp_def',
+          scopes: ['records:read'],
+          readOnly: true,
+          createdAt: ISO,
+          lastUsedAt: null,
+          revokedAt: null,
+        },
+      ],
+    })
+    try {
+      await mount('/settings/tokens')
+      const row = document.querySelector('[data-token-row]')
+      expect(row?.textContent).toContain('Read, Read only')
+    } finally {
+      loaders.tokens = original
+    }
+  })
+
   it('API tokens: a revoked row is struck through and reads Revoked with its day', async () => {
     const original = loaders.tokens
     loaders.tokens = () => ({
@@ -2226,6 +2261,7 @@ describe('the workspace and integration forms, by sheets 02, 05, 07 and 08', () 
           name: 'old laptop',
           prefix: 'sp_old',
           scopes: ['records:read'],
+          readOnly: false,
           createdAt: '2026-09-01T09:00:00.000Z',
           lastUsedAt: '2026-09-18T09:00:00.000Z',
           revokedAt: '2026-09-20T09:00:00.000Z',

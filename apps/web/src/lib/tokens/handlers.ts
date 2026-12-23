@@ -23,12 +23,14 @@ export async function listApiTokensHandler() {
 export async function createApiTokenHandler(data: {
   name: string
   scopes: Array<string>
+  readOnly?: boolean
 }) {
   const u = await requireUser()
   return effectFn(createApiTokenProgram)({
     userId: u.id,
     name: data.name,
     scopes: data.scopes,
+    ...(data.readOnly === undefined ? {} : { readOnly: data.readOnly }),
   })
 }
 

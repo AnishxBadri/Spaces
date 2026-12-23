@@ -15,6 +15,7 @@ import { FEED_LOGO_CRON, FEED_POLL_CRON } from '@spaces/core/feeds/fetch'
  *   promise.
  * - Feeds are polled every half hour, their old headlines deleted nightly
  *   and their logos fetched again weekly.
+ * - MCP call log rows past their 90 days are deleted nightly.
  */
 export const CORE_SCHEDULES: ReadonlyArray<{
   readonly queue: QueueName
@@ -30,6 +31,7 @@ export const CORE_SCHEDULES: ReadonlyArray<{
   { queue: QUEUES.feedPoll, cron: FEED_POLL_CRON },
   { queue: QUEUES.feedPrune, cron: '20 5 * * *' },
   { queue: QUEUES.feedLogos, cron: FEED_LOGO_CRON },
+  { queue: QUEUES.mcpCallPrune, cron: '50 5 * * *' },
 ]
 
 export const CORE_SCHEDULE_TZ = 'Etc/UTC'

@@ -44,6 +44,8 @@ Space context (project 46, D123 to D128): a space's criteria and a term's defini
 
 Memory (project 48, D129, D134): every context says who it is for, the asker alone or a shared result, with no default; a person's own memory enters only their own Ask answers and `get_context` on their token, never Suggest spaces, a column run, Summarize, a deck reading or a meeting brief; a space as the subject reads its path's memory and the fund's; a person's line that reaches anyone else's context, or any shared one, fails as `ContextLeak`, an admin included; every select from `standing_line` goes through the one reader behind the fence test; a citation reads `Memory · the fund`, `Memory · Energy › Storage` or `Memory · yours` (`SPA-583`).
 
+MCP server (project 47, D127, D130, D131, D135): every `tools/call` a token makes writes one `mcp_call` row (the tool, the touched record ids, the outcome, what it wrote, when and how long; never its input or answer), swept after 90 days by `mcp-call.prune`; a token is held to 120 calls a minute and 50 writes a day, counted from those rows and kept on the workspace row; a token minted `Read only` neither lists nor calls a tool whose table entry declares `writes` (migration 0102, core 0.4.18) (`SPA-598`).
+
 ## Open
 
 - `SPA-389` `ai-b` — the mandate in every judging lane, and cached tokens on the ledger. Project 31; `migration`, `hitl`: the owner confirms AI column answers may change under the mandate.
@@ -76,7 +78,6 @@ Memory (project 48, D129, D134): every context says who it is for, the asker alo
 - `SPA-595` `mcp-2` — a name works wherever an id does, and every result links back to its record. Project 47; `afk`.
 - `SPA-596` `mcp-3` — an assistant can list tasks and meetings. Project 47; `afk`.
 - `SPA-597` `mcp-4` — an assistant can ask what changed, what waits in Review, and what became of its proposals. Project 47; `afk`.
-- `SPA-598` `mcp-5` — every MCP call is logged without its words, a token is limited, and a token can be read-only (D135, D130). Project 47; `afk`, `migration`.
 - `SPA-599` `mcp-6` — an assistant creates a task and writes a note directly; the note is private to the token's owner (D130). Project 47; `afk`, after `SPA-598`.
 - `SPA-606` `mcp-7` — a token's page shows what it did, a write shows `via`, and an admin sets the limits (D130, D135). Project 47; `hitl` (not drawn: the token's page and the limits on the Paper page Settings, the mark on Tasks and Notes), after `SPA-598` and `SPA-599`.
 - `SPA-600` `mcp-8` — the server is checked against the MCP revision of 2026-07-28. Project 47; `afk`.

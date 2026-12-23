@@ -236,6 +236,11 @@ export const QUEUES = {
    */
   feedPrune: 'feed.prune',
   /**
+   * Daily delete of MCP call log rows past their 90 days. Retried: a delete
+   * by cutoff is idempotent.
+   */
+  mcpCallPrune: 'mcp-call.prune',
+  /**
    * The photos of a fetch's new headlines, fetched and stored as blobs, on
    * their own queue so a slow image host never holds up a feed fetch. The
    * job carries its item ids; a photo that fails is never tried again.

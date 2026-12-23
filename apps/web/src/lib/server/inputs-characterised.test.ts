@@ -1329,6 +1329,18 @@ table('tokens', [
     { name: '', scopes: [] },
     { name: '', scopes: [] },
   ],
+  [
+    'createApiToken',
+    'a read-only token',
+    { name: 'x', scopes: [], readOnly: true },
+    { name: 'x', scopes: [], readOnly: true },
+  ],
+  [
+    'createApiToken',
+    'read only as a word',
+    { name: 'x', scopes: [], readOnly: 'yes' },
+    REFUSED,
+  ],
   ['createApiToken', 'a bad scope', { name: 'x', scopes: ['admin'] }, REFUSED],
   [
     'createApiToken',

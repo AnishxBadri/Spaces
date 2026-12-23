@@ -45,6 +45,8 @@ type Created = Awaited<ReturnType<typeof createApiToken>>
  *   has the prefix.
  * - Scopes are ticked at mint time and fixed. MCP reads none; a token with
  *   none still opens it, and at `/api/v1` answers only `GET /api/v1/me`.
+ * - `Read only` is ticked at mint time too: over MCP the token neither
+ *   lists nor calls a tool that writes or proposes.
  * - Revoke is final and asks first.
  */
 export const Route = createFileRoute('/_app/settings/tokens')({
@@ -62,13 +64,15 @@ const OFFERED: ReadonlyArray<ApiScope> = [
 /** A cell's title: the whole instant, `4 Oct 2026 14:02`. */
 const stamp = (iso: string) => `${formatFullDay(iso)} ${formatTime(iso)}`
 
-/** What a token may do, in words: `Read, Propose`. */
-function mayWords(scopes: ReadonlyArray<string>): string {
+/** What a token may do, in words: `Read, Propose`, `Read only` last. */
+function mayWords(scopes: ReadonlyArray<string>, readOnly: boolean): string {
   const words = OFFERED.filter((s) => scopes.includes(s)).map(
     (s) => API_SCOPE_WORDS[s],
   )
   const unknown = scopes.filter((s) => !isApiScope(s))
-  return [...words, ...unknown].join(', ') || '—'
+  return (
+    [...words, ...unknown, ...(readOnly ? ['Read only'] : [])].join(', ') || '—'
+  )
 }
 
 function TokensRoute() {
@@ -143,7 +147,7 @@ function TokensRoute() {
                 {t.name}
               </span>
               <span className="w-32 shrink-0 truncate text-label">
-                {mayWords(t.scopes)}
+                {mayWords(t.scopes, t.readOnly)}
               </span>
               <span
                 className="w-16 shrink-0 mono text-micro text-graphite"
@@ -209,6 +213,7 @@ function NewTokenDialog({
 }) {
   const [name, setName] = useState('')
   const [scopes, setScopes] = useState<ReadonlyArray<ApiScope>>([])
+  const [readOnly, setReadOnly] = useState(false)
   const [created, setCreated] = useState<Created | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
@@ -218,6 +223,7 @@ function NewTokenDialog({
     if (!next) {
       setName('')
       setScopes([])
+      setReadOnly(false)
       setCreated(null)
       setError(null)
     }
@@ -239,7 +245,7 @@ function NewTokenDialog({
     setError(null)
     try {
       const token = await createApiToken({
-        data: { name: name.trim(), scopes: [...scopes] },
+        data: { name: name.trim(), scopes: [...scopes], readOnly },
       })
       setCreated(token)
       onCreated()
@@ -303,6 +309,22 @@ function NewTokenDialog({
                   </span>
                 </label>
               ))}
+              <label className="flex cursor-pointer items-start gap-2">
+                <Checkbox
+                  checked={readOnly}
+                  disabled={pending}
+                  aria-label="Read only"
+                  onCheckedChange={setReadOnly}
+                  className="mt-0.5"
+                />
+                <span className="flex flex-col">
+                  <span className="text-ui">Read only</span>
+                  <span className="text-micro text-graphite">
+                    An assistant on this token reads, and never writes or
+                    proposes
+                  </span>
+                </span>
+              </label>
             </div>
             {error ? (
               <p role="alert" className="text-ui text-destructive">
