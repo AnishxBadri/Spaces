@@ -273,6 +273,91 @@ export const blobEntry = (sha: string) =>
   `documents/blobs/${sha.slice(0, 2)}/${sha}`
 
 // ---------------------------------------------------------------------------
+// Criteria and memory
+// ---------------------------------------------------------------------------
+
+/** A space as the memory files name it; `path` is its ltree of slugs. */
+export type ExportSpace = { id: string; path: string; name: string }
+
+/** A live criteria or memory line of the fund (`spaceId` null) or a space. */
+export type ExportStandingLine = {
+  kind: 'criteria' | 'definition' | 'guidance'
+  spaceId: string | null
+  text: string
+}
+
+export type ExportFile = { path: string; body: string }
+
+export const FUND_MEMORY_PATH = 'memory/fund.md'
+
+/** One markdown bullet; a line break inside it stays inside the bullet. */
+const bullet = (text: string) => `- ${text.replaceAll('\n', '\n  ')}`
+
+/** A title, then each section that holds something; null when none does. */
+function standingMarkdown(
+  title: string,
+  criteria: string | null,
+  memory: ReadonlyArray<string>,
+): string | null {
+  const sections = [
+    ...(criteria === null ? [] : [`## Criteria\n\n${criteria}`]),
+    ...(memory.length === 0
+      ? []
+      : [`## Memory\n\n${memory.map(bullet).join('\n')}`]),
+  ]
+  if (sections.length === 0) return null
+  return `# ${title}\n\n${sections.join('\n\n')}\n`
+}
+
+/**
+ * `memory/fund.md` and one file per space with criteria or memory, at its
+ * path of slugs (`memory/energy/storage/grid-batteries.md`). A space's file
+ * holds its own lines only, in the order given; nothing inherited.
+ * - `spaces` names every space a line sits on and their ancestors; a line on
+ *   a space it does not hold is left out.
+ * - Slugs are `[a-z0-9_]` and unique among siblings, so the path is unique;
+ *   the one clash, a root space slugged `fund`, takes the head of its id.
+ */
+export function memoryFiles(
+  spaces: ReadonlyArray<ExportSpace>,
+  lines: ReadonlyArray<ExportStandingLine>,
+): Array<ExportFile> {
+  const byPath = new Map(spaces.map((s) => [s.path, s]))
+  const files: Array<ExportFile> = []
+  const fund = standingMarkdown(
+    'The fund',
+    null,
+    lines
+      .filter((l) => l.kind === 'guidance' && l.spaceId === null)
+      .map((l) => l.text),
+  )
+  if (fund !== null) files.push({ path: FUND_MEMORY_PATH, body: fund })
+  for (const s of [...spaces].sort((a, b) => a.path.localeCompare(b.path))) {
+    const own = lines.filter((l) => l.spaceId === s.id)
+    const labels = s.path.split('.')
+    const title = labels
+      .map((_, i) => byPath.get(labels.slice(0, i + 1).join('.'))?.name ?? '')
+      .filter((name) => name !== '')
+      .join(' › ')
+    const body = standingMarkdown(
+      title,
+      own.find((l) => l.kind === 'criteria')?.text ?? null,
+      own.filter((l) => l.kind === 'guidance').map((l) => l.text),
+    )
+    if (body === null) continue
+    const path = `memory/${labels.map((l) => l.replaceAll('_', '-')).join('/')}.md`
+    files.push({
+      path:
+        path === FUND_MEMORY_PATH
+          ? `memory/${labels.join('-')}-${s.id.slice(0, 8)}.md`
+          : path,
+      body,
+    })
+  }
+  return files
+}
+
+// ---------------------------------------------------------------------------
 // The job's line
 // ---------------------------------------------------------------------------
 

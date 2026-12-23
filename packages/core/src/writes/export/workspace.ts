@@ -11,6 +11,7 @@ import {
   link,
   note,
   objectDef,
+  space,
   user,
 } from '@spaces/db/schema'
 import {
@@ -20,12 +21,14 @@ import {
   csvLine,
   exportColumns,
   exportRow,
+  memoryFiles,
   noteMarkdown,
   notePath,
 } from '../../export/workspace'
 import { importObjectOf } from '../import/registry'
 import type { ImportObject } from '../import/registry'
 import { storage } from '../storage'
+import { liveLinesForExport } from '../standing/read'
 import { putMeasuredFileProgram } from '../documents/intake'
 import { ZipSink } from './zip-sink'
 import type { ExportCounts, ExportStored } from '../../export/workspace'
@@ -37,6 +40,9 @@ import type { Json } from '@spaces/db/json'
  * documents as `documents/manifest.csv` plus their bytes under
  * `documents/blobs/`.
  *
+ * - **What the AI reads.** Each live space's criteria and memory, and the
+ *   fund's memory, as markdown under `memory/`. A person's own memory stays
+ *   out, the requesting admin's included: the zip is the fund's.
  * - **What it leaves out.** A note or a document is exported only when it is
  *   `shared`, which `canRead` opens to every member. A private note, a synced
  *   email's body (a note private to its mailbox owner) and a private
@@ -271,6 +277,26 @@ async function writeDocuments(zip: ZipSink): Promise<number> {
   return count
 }
 
+/**
+ * The fund's memory and each live space's criteria and memory, one markdown
+ * file each; no file, and no `memory/` folder, when there is none.
+ */
+async function writeMemory(zip: ZipSink): Promise<void> {
+  const lines = await liveLinesForExport(db)
+  if (lines.length === 0) return
+  const spaces = await db
+    .select({
+      id: space.entityId,
+      path: space.path,
+      name: entity.canonicalName,
+    })
+    .from(space)
+    .innerJoin(entity, eq(entity.id, space.entityId))
+    .where(isNull(entity.mergedIntoId))
+    .orderBy(asc(space.path))
+  for (const f of memoryFiles(spaces, lines)) await zip.file(f.path, f.body)
+}
+
 /** The zip, built into `path`. */
 const buildZip = Effect.fn('buildZip')(function* (
   path: string,
@@ -298,6 +324,7 @@ const buildZip = Effect.fn('buildZip')(function* (
   }
   const notes = yield* io(() => writeNotes(zip, authors))
   const documents = yield* io(() => writeDocuments(zip))
+  yield* io(() => writeMemory(zip))
   const stored = yield* io(() => zip.finish())
   return { ...stored, objects: objects.length, records, notes, documents }
 })

@@ -6,6 +6,7 @@ import {
   exportColumns,
   exportRow,
   exportSummary,
+  memoryFiles,
   noteMarkdown,
   notePath,
   readExportSummary,
@@ -154,6 +155,47 @@ describe('notes', () => {
 
   it('names the file by day, title and id', () => {
     expect(notePath(n)).toBe('notes/2026-11-18-intro-call-3f2a9c1e.md')
+  })
+})
+
+describe('memoryFiles', () => {
+  const root = { id: 'a1111111-0000', path: 'fund', name: 'Fund' }
+  const child = {
+    id: 'b2222222-0000',
+    path: 'fund.deep_tech',
+    name: 'Deep tech',
+  }
+
+  it('gives a root space slugged fund its own file beside the fund memory', () => {
+    const files = memoryFiles(
+      [root, child],
+      [
+        { kind: 'guidance', spaceId: null, text: 'Be brief.' },
+        { kind: 'criteria', spaceId: root.id, text: 'Funds of funds.' },
+        { kind: 'guidance', spaceId: child.id, text: 'Two lines\nin one.' },
+      ],
+    )
+    expect(files).toEqual([
+      {
+        path: 'memory/fund.md',
+        body: '# The fund\n\n## Memory\n\n- Be brief.\n',
+      },
+      {
+        path: 'memory/fund-a1111111.md',
+        body: '# Fund\n\n## Criteria\n\nFunds of funds.\n',
+      },
+      {
+        path: 'memory/fund/deep-tech.md',
+        body: '# Fund › Deep tech\n\n## Memory\n\n- Two lines\n  in one.\n',
+      },
+    ])
+  })
+
+  it('writes nothing for no lines, and ignores a definition', () => {
+    expect(memoryFiles([root], [])).toEqual([])
+    expect(
+      memoryFiles([root], [{ kind: 'definition', spaceId: null, text: 'x' }]),
+    ).toEqual([])
   })
 })
 

@@ -91,6 +91,37 @@ export const liveGuidanceFor = (
     .orderBy(asc(standingLine.createdAt), asc(standingLine.id))
 
 /**
+ * What the workspace export writes: every live criteria line and every live
+ * fund or space memory line. No person's own line is selected, and none on a
+ * space that is archived or sits under an archived one. By creation, then id.
+ */
+export const liveLinesForExport = (db: Db) =>
+  db
+    .select({
+      kind: standingLine.kind,
+      spaceId: standingLine.spaceId,
+      text: standingLine.text,
+    })
+    .from(standingLine)
+    .where(
+      and(
+        inArray(standingLine.kind, ['criteria', 'guidance']),
+        isNull(standingLine.endedAt),
+        isNull(standingLine.userId),
+        or(
+          isNull(standingLine.spaceId),
+          sql`not exists (
+            select 1 from space s
+            join space arch on arch.path @> s.path
+            where s.entity_id = ${standingLine.spaceId}
+              and arch.archived_at is not null
+          )`,
+        ),
+      ),
+    )
+    .orderBy(asc(standingLine.createdAt), asc(standingLine.id))
+
+/**
  * Whose each of these lines is (null for the fund's, a space's, a
  * criteria or a definition), ended ones too: what the context's output
  * check re-reads rather than trusting the fetch.
