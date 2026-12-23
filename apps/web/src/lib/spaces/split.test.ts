@@ -1,9 +1,11 @@
+import { randomUUID } from 'node:crypto'
 import { Effect } from 'effect'
 import { and, eq, inArray } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import { db } from '@spaces/db'
-import { company, entity, entitySpace } from '@spaces/db/schema'
+import { company, entity, entitySpace, note } from '@spaces/db/schema'
 import { activity } from '@spaces/db/schema/activity'
+import { user } from '@spaces/db/schema/auth'
 import { createSpaceRow } from '#/lib/server/shared'
 import { getSpaceProgram } from './read'
 import { MoveHereRefused, moveHereProgram } from './split'
@@ -55,6 +57,43 @@ const lines = (entityIds: Array<string>) =>
         inArray(activity.verb, ['space.tagged', 'space.untagged']),
       ),
     )
+
+async function otherMember(): Promise<string> {
+  const tag = randomUUID().slice(0, 8)
+  const row = (
+    await db
+      .insert(user)
+      .values({
+        id: `split-${tag}`,
+        name: 'The Other Partner',
+        email: `split-${tag}@spaces.test`,
+      })
+      .returning({ id: user.id })
+  ).at(0)
+  if (!row) throw new Error('user insert returned nothing')
+  return row.id
+}
+
+const NOTE_TITLE = 'Varda bridge terms'
+const NOTE_TEXT = 'They would take a 20% discount to close by March.'
+
+async function aPrivateNote(authorId: string): Promise<string> {
+  const row = (
+    await db
+      .insert(entity)
+      .values({ kind: 'note', canonicalName: NOTE_TITLE, createdBy: authorId })
+      .returning({ id: entity.id })
+  ).at(0)
+  if (!row) throw new Error('entity insert returned nothing')
+  await db.insert(note).values({
+    entityId: row.id,
+    title: NOTE_TITLE,
+    bodyMd: NOTE_TEXT,
+    authorId,
+    visibility: 'private',
+  })
+  return row.id
+}
 
 /** In-space manufacturing with Materials under it, the demo's shape. */
 async function demo() {
@@ -140,5 +179,45 @@ describe('Move here', () => {
     )
     expect(failure).toBeInstanceOf(MoveHereRefused)
     expect(await filedIn(d.varda)).toEqual([d.parent])
+  })
+
+  it('moves another member’s private note with the space and shows the mover neither its name nor its text', async () => {
+    const d = await demo()
+    const other = await otherMember()
+    const memo = await aPrivateNote(other)
+    await file(memo, d.parent)
+
+    // The picker the mover chooses from lists companies; the note is not in it.
+    const before = await Effect.runPromise(getSpaceProgram(d.parent, me))
+    expect(before.companies.map((c) => c.id)).not.toContain(memo)
+    expect(JSON.stringify(before)).not.toContain(NOTE_TITLE)
+    expect(JSON.stringify(before)).not.toContain(NOTE_TEXT)
+
+    const moved = await Effect.runPromise(
+      moveHereProgram(me, {
+        fromSpaceId: d.parent,
+        toSpaceId: d.child,
+        entityIds: [d.varda, memo],
+      }),
+    )
+    expect(await filedIn(memo)).toEqual([d.child])
+    expect(moved.moved.sort()).toEqual([d.varda, memo].sort())
+    // A note owes no `filed` event; Varda's is the only one.
+    expect(moved.emits).toHaveLength(1)
+    expect(JSON.stringify(moved)).not.toContain(NOTE_TITLE)
+    expect(JSON.stringify(moved)).not.toContain(NOTE_TEXT)
+
+    // Neither space page shows the mover the note afterwards.
+    for (const spaceId of [d.parent, d.child]) {
+      const page = JSON.stringify(
+        await Effect.runPromise(getSpaceProgram(spaceId, me)),
+      )
+      expect(page).not.toContain(NOTE_TITLE)
+      expect(page).not.toContain(NOTE_TEXT)
+    }
+
+    // Its author finds it filed in the subspace it followed.
+    const theirs = await Effect.runPromise(getSpaceProgram(d.child, other))
+    expect(theirs.filed.map((f) => f.id)).toEqual([memo])
   })
 })

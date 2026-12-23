@@ -51,6 +51,9 @@ const refuse = (message: string) => new MoveHereRefused({ message })
  * - The target must be a direct subspace of the source.
  * - Only the source's own filings move; one filed through a subspace is
  *   already in a child, and the whole move refuses rather than half-run.
+ * - No note read gate, unlike a hand filing: moving a space's contents is
+ *   structural, a private note follows its space, and the mover gets back
+ *   ids and a count, never a note's name or text.
  */
 export const moveHereProgram = Effect.fn('moveHereProgram')(function* (
   actorId: string,
