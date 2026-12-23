@@ -1,8 +1,18 @@
 import { randomUUID } from 'node:crypto'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Json } from '@spaces/core/json'
 import type { Decider } from './propose'
 import { FIXTURE_ACTOR } from '../../../vitest.seed'
+import { afterValuesWrite } from '#/lib/records/after-values-write'
+
+// Real, watched: an accepted value's write is what its after-commit steps
+// must be handed.
+vi.mock('#/lib/records/after-values-write', async (importOriginal) => {
+  const real = await importOriginal<{
+    afterValuesWrite: typeof afterValuesWrite
+  }>()
+  return { afterValuesWrite: vi.fn(real.afterValuesWrite) }
+})
 
 /**
  * The suggestion table end to end: propose writes a row and no
@@ -31,6 +41,33 @@ async function setup() {
 }
 
 describe('propose → accept', () => {
+  it("hands the accepted value's write to the after-commit steps, once", async () => {
+    const { Effect } = await import('effect')
+    const { proposeProgram } =
+      await import('@spaces/core/writes/suggestions/propose')
+    const { acceptProgram } = await import('./propose')
+    const { accepter, entityId } = await setup()
+    const proposed = await Effect.runPromise(
+      proposeProgram({
+        entityId,
+        kind: 'attribute_patch',
+        payload: { location: { value: 'Lisbon', refs: [], confidence: 0.7 } },
+        rationale: 'Read off the deck',
+        proposedBy: { type: 'system' },
+      }),
+    )
+    vi.mocked(afterValuesWrite).mockClear()
+
+    const accepted = await Effect.runPromise(
+      acceptProgram(proposed.id, { type: 'user', id: accepter.id }),
+    )
+
+    if (accepted.kind !== 'attribute_patch') throw new Error(accepted.kind)
+    const handed = vi.mocked(afterValuesWrite).mock.calls
+    expect(handed).toHaveLength(1)
+    expect(handed.at(0)?.at(0)).toBe(accepted.write)
+  })
+
   it('writes the value as the accepter, with the suggestion as the receipt', async () => {
     const { Effect } = await import('effect')
     const { proposeProgram } =
@@ -511,7 +548,6 @@ describe('bulk accept', () => {
 
   it('runs each item in its own transaction — items before and after a failure land', async () => {
     const { Effect } = await import('effect')
-    const { vi } = await import('vitest')
     const { acceptRecordProgram } = await import('./propose')
     const { db } = await import('@spaces/db')
     const { accepter, entityId } = await setup()

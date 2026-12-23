@@ -62,7 +62,6 @@ import type {
 import type { CaptureObject } from '@spaces/core/writes/ai/capture-read'
 import type { DomainEvent } from '@spaces/sdk'
 import { alreadyDecidedMessage } from '#/lib/inbox/held'
-import { dealLinked } from '@spaces/core/writes/events/dispatch'
 import {
   SupersedesRefused,
   markNewerVersionInTx,
@@ -340,7 +339,7 @@ async function acceptIdentityInTx(
   tx: Tx,
   row: Anchored,
   actor: Decider,
-  owed: Array<DomainEvent | null>,
+  valuesWritten: Array<SetValuesResult>,
 ): Promise<{
   resolved: ResolveResult
   linked: boolean
@@ -419,7 +418,7 @@ async function acceptIdentityInTx(
           slug: claim.attribute,
           personId: resolved.entityId,
           actor,
-          owed,
+          valuesWritten,
         })
   return { resolved, linked: joined !== null, joined, filed }
 }
@@ -485,11 +484,11 @@ async function fileIntoReference(
     slug: string
     personId: string
     actor: Decider
-    /** The `deal.linked` events the write owes after the commit. */
-    owed: Array<DomainEvent | null>
+    /** The write, owed its after-commit steps. */
+    valuesWritten: Array<SetValuesResult>
   },
 ): Promise<string | null> {
-  const { row, recordId, slug, personId, actor, owed } = input
+  const { row, recordId, slug, personId, actor, valuesWritten } = input
   const def = (await registryFor(tx, recordId)).find((d) => d.slug === slug)
   if (
     def === undefined ||
@@ -515,15 +514,16 @@ async function fileIntoReference(
     if (held !== undefined && held !== null) return null
     next = personId
   }
-  const { dealParties } = await setValuesInTx(tx, {
-    entityId: recordId,
-    patch: { [slug]: next },
-    actor,
-    source: 'suggestion',
-    suggestionId: row.id,
-    refs: row.refs,
-  })
-  for (const party of dealParties) owed.push(dealLinked(party, 'manual'))
+  valuesWritten.push(
+    await setValuesInTx(tx, {
+      entityId: recordId,
+      patch: { [slug]: next },
+      actor,
+      source: 'suggestion',
+      suggestionId: row.id,
+      refs: row.refs,
+    }),
+  )
   return slug
 }
 
@@ -1127,12 +1127,13 @@ export const acceptProgram = Effect.fn('acceptProgram')(function* (
         message: 'decided_by: only a person accepts a suggestion',
       },
     ])
-  // The events an accept owes — a space tag's `filed`, a deal party's
-  // `deal.linked` — dispatched once the commit lands.
+  // The events an accept owes — a space tag's or a discovery's `filed` —
+  // dispatched once the commit lands.
   const owed: Array<DomainEvent | null> = []
   // A re-file's follow-ups, also after the commit.
   const refiled: Array<{ documentId: string; after: RefileAfter }> = []
-  // Values writes whose embed work and events run once the commit lands.
+  // Values writes whose embed work and events run once the commit lands;
+  // a rolled-back accept never reaches them.
   const valuesWritten: Array<SetValuesResult> = []
   const accepted = yield* Effect.tryPromise({
     try: () =>
@@ -1194,7 +1195,7 @@ export const acceptProgram = Effect.fn('acceptProgram')(function* (
             tx,
             row,
             actor,
-            owed,
+            valuesWritten,
           )
           if (joined) valuesWritten.push(joined)
           const decided = await close(tx, id, 'accepted', actor)
@@ -1390,6 +1391,7 @@ export const acceptProgram = Effect.fn('acceptProgram')(function* (
           suggestionId: row.id,
           refs: row.refs,
         })
+        valuesWritten.push(write)
         const decided =
           Object.keys(rest).length === 0
             ? await close(tx, id, 'accepted', actor)
