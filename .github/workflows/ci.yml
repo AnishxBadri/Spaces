@@ -183,16 +183,32 @@ jobs:
       # answer, both from inside the group, or the suite below proves nothing.
       - name: Self-check — no route out, Postgres on loopback
         run: |
-          offline() { sudo -E -u "$USER" -g nonet env "PATH=$PATH" "HOME=$HOME" "$@"; }
+          # A sudo that does not preserve the environment hands the command
+          # only what `env` names, so every variable the suites read is named.
+          offline() {
+            sudo -u "$USER" -g nonet env "PATH=$PATH" "HOME=$HOME" \
+              "DATABASE_URL=$DATABASE_URL" "CI=${CI:-}" \
+              "TURBO_TELEMETRY_DISABLED=$TURBO_TELEMETRY_DISABLED" "DO_NOT_TRACK=$DO_NOT_TRACK" "$@"
+          }
           if offline curl -sS --max-time 10 -o /dev/null https://example.com; then
             echo "::error::https://example.com answered from inside nonet: the network is not cut"
             exit 1
           fi
           offline node -e "require('node:net').connect(5432, '127.0.0.1').on('connect', () => process.exit(0)).on('error', (e) => { console.error(e.message); process.exit(1) })"
+          if ! offline sh -c '[ -n "$DATABASE_URL" ]'; then
+            echo "::error::DATABASE_URL is empty inside nonet: the suites below would have no database"
+            exit 1
+          fi
       - name: Worker and plugin suites, offline
         run: |
-          sudo -E -u "$USER" -g nonet env "PATH=$PATH" "HOME=$HOME" \
-            pnpm exec turbo run test --filter=@spaces/worker --filter='./plugins/*' --filter='./plugins/_fixtures/*'
+          # A sudo that does not preserve the environment hands the command
+          # only what `env` names, so every variable the suites read is named.
+          offline() {
+            sudo -u "$USER" -g nonet env "PATH=$PATH" "HOME=$HOME" \
+              "DATABASE_URL=$DATABASE_URL" "CI=${CI:-}" \
+              "TURBO_TELEMETRY_DISABLED=$TURBO_TELEMETRY_DISABLED" "DO_NOT_TRACK=$DO_NOT_TRACK" "$@"
+          }
+          offline pnpm exec turbo run test --filter=@spaces/worker --filter='./plugins/*' --filter='./plugins/_fixtures/*'
 
   # The runtime image, built once per run as its own named job (SPA-183), so
   # a broken build is red under its own name rather than as the first step of
