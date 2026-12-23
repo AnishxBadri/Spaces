@@ -480,6 +480,54 @@ const ROWS: ReadonlyArray<Row> = [
   ['list_meetings', 'a day that is not a day', { from: '2026-13-01' }, REFUSED],
   ['list_meetings', 'a timestamp', { to: '2026-01-07T00:00:00Z' }, REFUSED],
   ['list_meetings', 'an empty with', { with: '' }, REFUSED],
+
+  ['list_changes', 'a day', { since: '2026-01-01' }, { since: '2026-01-01' }],
+  [
+    'list_changes',
+    'a day, in a space, on a record',
+    {
+      since: '2026-01-01',
+      space: { id: 'Storage', includeDescendants: false },
+      record: 'Acme',
+    },
+    {
+      since: '2026-01-01',
+      space: { id: 'Storage', includeDescendants: false },
+      record: 'Acme',
+    },
+  ],
+  ['list_changes', 'no since', {}, REFUSED],
+  ['list_changes', 'a since that is not a day', { since: 'Monday' }, REFUSED],
+  [
+    'list_changes',
+    'a space as a bare name',
+    { since: '2026-01-01', space: 'Storage' },
+    REFUSED,
+  ],
+  [
+    'list_changes',
+    'an empty record',
+    { since: '2026-01-01', record: '' },
+    REFUSED,
+  ],
+
+  ['list_review', 'the whole queue', {}, {}],
+  [
+    'list_review',
+    'a record in a space',
+    { record: 'Acme', space: 'Storage' },
+    { record: 'Acme', space: 'Storage' },
+  ],
+  ['list_review', 'an empty space', { space: '' }, REFUSED],
+
+  ['list_proposals', 'all of them', {}, {}],
+  [
+    'list_proposals',
+    'the accepted ones',
+    { status: 'accepted' },
+    { status: 'accepted' },
+  ],
+  ['list_proposals', 'a status not offered', { status: 'decided' }, REFUSED],
 ]
 
 const CARD_ROWS: ReadonlyArray<Row> = [
@@ -1671,6 +1719,111 @@ const TOOLS_LIST = {
             minLength: 1,
             description:
               'Only the meetings linked to this record: its id, or the exact name (case is ignored)',
+          },
+        },
+        additionalProperties: false,
+      },
+      annotations: {
+        readOnlyHint: true,
+        openWorldHint: false,
+      },
+      execution: {
+        taskSupport: 'forbidden',
+      },
+    },
+    {
+      name: 'list_changes',
+      title: 'Changes',
+      description:
+        'What changed since a day, newest first, as History reads it: a record created, a deal’s stage moved, values changed, a record filed in or removed from a space, a note or a file added, a task done. At most 100, with total counting every match and cut saying whether the list was cut. Each change carries when (at), who made it, one sentence saying what happened, the record it happened to (id, name, url — its page in Spaces) and the other records the sentence names. Value changes one person made to one record within a minute of each other are one change naming the fields. A note’s or a file’s name appears only when the token’s owner may read it; a sensitive record is named and what changed on it is withheld. since is a UTC day at most 90 days back. An unknown record or space is refused by name.',
+      inputSchema: {
+        $schema: 'http://json-schema.org/draft-07/schema#',
+        type: 'object',
+        properties: {
+          since: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+            description: 'The first day, YYYY-MM-DD, at most 90 days back',
+          },
+          space: {
+            type: 'object',
+            properties: {
+              id: {
+                type: 'string',
+                minLength: 1,
+              },
+              includeDescendants: {
+                type: 'boolean',
+              },
+            },
+            required: ['id'],
+            additionalProperties: false,
+            description:
+              'Only changes on records filed in this space (its id, or its exact name). includeDescendants, default true, also takes records filed in any space below it',
+          },
+          record: {
+            type: 'string',
+            minLength: 1,
+            description:
+              'Only the changes on this record: its id, or the exact name (case is ignored)',
+          },
+        },
+        required: ['since'],
+        additionalProperties: false,
+      },
+      annotations: {
+        readOnlyHint: true,
+        openWorldHint: false,
+      },
+      execution: {
+        taskSupport: 'forbidden',
+      },
+    },
+    {
+      name: 'list_review',
+      title: 'Review',
+      description:
+        'What waits in Review for the token’s owner, exactly as their Review page lists it: how many cards wait (total) and how many of each kind (byKind), then the first 50, newest first. Each card carries its kind, the record or space it is about (id, name, url; null for a card on several records), one line saying what is proposed, when it was proposed (at), and who or what proposed it (by). A sensitive record is named and what is proposed for it is withheld. An unknown record or space is refused by name.',
+      inputSchema: {
+        $schema: 'http://json-schema.org/draft-07/schema#',
+        type: 'object',
+        properties: {
+          record: {
+            type: 'string',
+            minLength: 1,
+            description:
+              'Only the cards about this record: its id, or the exact name (case is ignored)',
+          },
+          space: {
+            type: 'string',
+            minLength: 1,
+            description:
+              'Only the cards in this space, as Review’s space filter reads them: its id, or its exact name',
+          },
+        },
+        additionalProperties: false,
+      },
+      annotations: {
+        readOnlyHint: true,
+        openWorldHint: false,
+      },
+      execution: {
+        taskSupport: 'forbidden',
+      },
+    },
+    {
+      name: 'list_proposals',
+      title: 'My proposals',
+      description:
+        'What this token has proposed into Review, newest first, at most 50, with total counting them all; another token’s proposals, even its owner’s, are not listed. Each carries its id, kind, one line saying what was proposed, the record it is about (id, name, url; null for one with no record yet), its status (open, accepted or rejected), when it was proposed (at), and for a decided one who decided it and when. A sensitive record is named and what was proposed for it is withheld.',
+      inputSchema: {
+        $schema: 'http://json-schema.org/draft-07/schema#',
+        type: 'object',
+        properties: {
+          status: {
+            type: 'string',
+            enum: ['open', 'accepted', 'rejected'],
+            description: 'Only the proposals with this status; omit for all',
           },
         },
         additionalProperties: false,

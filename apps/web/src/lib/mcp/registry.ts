@@ -38,6 +38,17 @@ import {
   listMeetingsToolProgram,
   listTasksToolProgram,
 } from './tools-agenda'
+import {
+  CHANGES_DAYS_BACK,
+  CHANGES_MAX,
+  listChangesProgram,
+} from './tools-changes'
+import {
+  PROPOSAL_STATUSES,
+  REVIEW_MAX,
+  listProposalsProgram,
+  listReviewProgram,
+} from './tools-review'
 import { isCalendarDate } from '#/lib/ask/cards'
 import { MAP_BUDGET_DEFAULT, MAP_DEPTH_DEFAULT } from './space-map'
 import {
@@ -645,6 +656,103 @@ const listMeetings = defineTool({
       .join(' '),
 })
 
+// What happened, what waits, and what became of this caller's proposals:
+// an assistant checking its own work.
+const listChanges = defineTool({
+  name: 'list_changes',
+  title: 'Changes',
+  description: `What changed since a day, newest first, as History reads it: a record created, a deal’s stage moved, values changed, a record filed in or removed from a space, a note or a file added, a task done. At most ${String(CHANGES_MAX)}, with total counting every match and cut saying whether the list was cut. Each change carries when (at), who made it, one sentence saying what happened, the record it happened to (id, name, url — its page in Spaces) and the other records the sentence names. Value changes one person made to one record within a minute of each other are one change naming the fields. A note’s or a file’s name appears only when the token’s owner may read it; a sensitive record is named and what changed on it is withheld. since is a UTC day at most ${String(CHANGES_DAYS_BACK)} days back. An unknown record or space is refused by name.`,
+  decoder: Schema.Struct({
+    since: day.annotate({
+      description: `The first day, YYYY-MM-DD, at most ${String(CHANGES_DAYS_BACK)} days back`,
+    }),
+    space: Schema.optional(
+      spaceCondition.annotate({
+        description:
+          'Only changes on records filed in this space (its id, or its exact name). includeDescendants, default true, also takes records filed in any space below it',
+      }),
+    ),
+    record: Schema.optional(
+      recordRef.annotate({
+        description:
+          'Only the changes on this record: its id, or the exact name (case is ignored)',
+      }),
+    ),
+  }),
+  annotations: readOnly,
+  writes: null,
+  run: (caller, input) => listChangesProgram({ id: caller.userId }, input),
+  touches: (out) =>
+    out.changes.flatMap((c) => [c.record.id, ...c.others.map((o) => o.id)]),
+  found: (out) => out.total,
+  input: ({ since, space, record }) =>
+    [
+      `since ${since}`,
+      space === undefined ? undefined : `in ${space.id}`,
+      record === undefined ? undefined : `on ${record}`,
+    ]
+      .filter((part) => part !== undefined)
+      .join(' '),
+})
+
+const listReview = defineTool({
+  name: 'list_review',
+  title: 'Review',
+  description: `What waits in Review for the token’s owner, exactly as their Review page lists it: how many cards wait (total) and how many of each kind (byKind), then the first ${String(REVIEW_MAX)}, newest first. Each card carries its kind, the record or space it is about (id, name, url; null for a card on several records), one line saying what is proposed, when it was proposed (at), and who or what proposed it (by). A sensitive record is named and what is proposed for it is withheld. An unknown record or space is refused by name.`,
+  decoder: Schema.Struct({
+    record: Schema.optional(
+      recordRef.annotate({
+        description:
+          'Only the cards about this record: its id, or the exact name (case is ignored)',
+      }),
+    ),
+    space: Schema.optional(
+      nonEmpty.annotate({
+        description:
+          'Only the cards in this space, as Review’s space filter reads them: its id, or its exact name',
+      }),
+    ),
+  }),
+  annotations: readOnly,
+  writes: null,
+  run: (caller, input) => listReviewProgram({ id: caller.userId }, input),
+  touches: (out) =>
+    out.cards.flatMap((c) => [
+      ...(c.record === null ? [] : [c.record.id]),
+      ...c.others.map((o) => o.id),
+    ]),
+  found: (out) => out.total,
+  input: ({ record, space }) =>
+    [
+      'review',
+      record === undefined ? undefined : `on ${record}`,
+      space === undefined ? undefined : `in ${space}`,
+    ]
+      .filter((part) => part !== undefined)
+      .join(' '),
+})
+
+const listProposals = defineTool({
+  name: 'list_proposals',
+  title: 'My proposals',
+  description: `What this token has proposed into Review, newest first, at most ${String(REVIEW_MAX)}, with total counting them all; another token’s proposals, even its owner’s, are not listed. Each carries its id, kind, one line saying what was proposed, the record it is about (id, name, url; null for one with no record yet), its status (open, accepted or rejected), when it was proposed (at), and for a decided one who decided it and when. A sensitive record is named and what was proposed for it is withheld.`,
+  decoder: Schema.Struct({
+    status: Schema.optional(
+      Schema.Literals(PROPOSAL_STATUSES).annotate({
+        description: 'Only the proposals with this status; omit for all',
+      }),
+    ),
+  }),
+  annotations: readOnly,
+  writes: null,
+  run: (caller, input) =>
+    listProposalsProgram({ id: caller.userId }, caller.proposer, input),
+  touches: (out) =>
+    out.proposals.flatMap((p) => (p.record === null ? [] : [p.record.id])),
+  found: (out) => out.total,
+  input: ({ status }) => status ?? 'all',
+})
+
 export const MCP_TOOLS: ReadonlyArray<RegisteredTool> = [
   getContext,
   getRecord,
@@ -657,6 +765,9 @@ export const MCP_TOOLS: ReadonlyArray<RegisteredTool> = [
   listSpaces,
   listTasks,
   listMeetings,
+  listChanges,
+  listReview,
+  listProposals,
 ]
 
 /**

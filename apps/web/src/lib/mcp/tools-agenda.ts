@@ -41,10 +41,11 @@ const query = <T>(run: () => Promise<T>) =>
     catch: (cause) => new McpToolQueryFailed({ cause }),
   })
 
-const utcToday = () => new Date().toISOString().slice(0, 10)
+/** Today, as the server's UTC day. */
+export const utcToday = () => new Date().toISOString().slice(0, 10)
 
 /** The UTC day `n` days after `day`. */
-const shiftUtcDay = (day: string, n: number): string => {
+export const shiftUtcDay = (day: string, n: number): string => {
   const at = new Date(`${day}T00:00:00Z`)
   at.setUTCDate(at.getUTCDate() + n)
   return at.toISOString().slice(0, 10)
