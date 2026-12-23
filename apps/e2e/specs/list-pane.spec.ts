@@ -82,7 +82,7 @@ async function measure(page: Page) {
       box: rect('[data-table-box]'),
       foot: rect('[data-table-foot]'),
       head: rect('thead th'),
-      search: rect('input[type="search"]'),
+      search: rect('[data-search-field]'),
       rows: document.querySelectorAll('tbody [data-row]').length,
     }
   })
