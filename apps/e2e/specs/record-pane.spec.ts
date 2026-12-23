@@ -78,6 +78,27 @@ async function measure(page: Page) {
   })
 }
 
+/**
+ * Waits until the record's tabs are React's, so a scroll from here on is
+ * heard and kept. A scroll made over server-rendered markup is dropped, and
+ * hydration then puts the folder back at the tab's remembered top. A click
+ * before hydration does nothing, so this clicks `away` until it opens, then
+ * returns to `home`.
+ */
+async function hydrateTabs(page: Page, away: string, home: RegExp) {
+  const tablist = page.getByRole('tablist')
+  const there = tablist.getByRole('tab', { name: away })
+  const back = tablist.getByRole('tab', { name: home })
+  await expect(async () => {
+    await there.click()
+    await expect(there).toHaveAttribute('aria-selected', 'true', {
+      timeout: 1_000,
+    })
+  }).toPass()
+  await back.click()
+  await expect(back).toHaveAttribute('aria-selected', 'true')
+}
+
 test.describe('at 1440×900', () => {
   test.use({ viewport: { width: 1440, height: 900 } })
 
@@ -110,6 +131,8 @@ test.describe('at 1440×900', () => {
     const folder = adminPage.locator('[data-folder-scroll]')
     await expect(adminPage.locator('[data-thread]').first()).toBeVisible()
     await expect(adminPage.locator('[data-head-bar]')).toHaveCount(0)
+    await hydrateTabs(adminPage, 'Overview', /^Interactions/)
+    await expect(adminPage.locator('[data-thread]').first()).toBeVisible()
     const before = await measure(adminPage)
     expect(before.folderOverflows).toBe(true)
     await folder.evaluate((el) => el.scrollBy(0, 400))
