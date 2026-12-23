@@ -665,6 +665,7 @@ export const spaceMapProgram = Effect.fn('spaceMapProgram')(function* (input: {
   under: string | undefined
   depth: number
   budget: number
+  brief?: boolean
 }): Effect.fn.Return<SpaceMap, McpToolRefused | McpToolQueryFailed> {
   const from =
     input.under === undefined
@@ -760,7 +761,7 @@ export const spaceMapProgram = Effect.fn('spaceMapProgram')(function* (input: {
           workspaceDefault,
         }).sensitivity === 'sensitive',
     })),
-    { depth: input.depth, budget: input.budget },
+    { depth: input.depth, budget: input.budget, brief: input.brief === true },
   )
 })
 

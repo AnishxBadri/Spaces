@@ -47,13 +47,21 @@ const firstLine = (text: string): string =>
     .map((l) => l.trim())
     .find((l) => l !== '') ?? ''
 
-/** A space's own line, without indent. */
-function spaceLine(s: MapSpace): string {
+const companiesOf = (n: number) =>
+  `${String(n)} ${n === 1 ? 'company' : 'companies'}`
+
+/**
+ * A space's own line, without indent. A brief line is the name and its
+ * count, for a reader that passes names: no id and no criteria.
+ */
+function spaceLine(s: MapSpace, brief: boolean): string {
+  if (brief)
+    return s.sensitive ? s.name : `${s.name} · ${companiesOf(s.companies)}`
   if (s.sensitive) return `${s.name} · ${s.id} · sensitive`
   const criteria = s.criteria === null ? '' : firstLine(s.criteria)
   return [
     s.name,
-    `${String(s.companies)} ${s.companies === 1 ? 'company' : 'companies'}`,
+    companiesOf(s.companies),
     s.id,
     ...(criteria === '' ? [] : [truncate(criteria, CRITERIA_MAX)]),
   ].join(' · ')
@@ -69,6 +77,7 @@ const foldLine = (n: number, under: MapSpace | null) =>
 /**
  * The outline of `spaces`, from the rows with no parent among them.
  * - Levels past `depth` fold under their parent.
+ * - `brief` prints each line without its id and criteria.
  * - Past `budget` characters the deepest shown level folds first, then the
  *   last shown children of the widest top-level space one at a time. A
  *   top-level space folds only once nothing below the top is shown and the
@@ -76,8 +85,9 @@ const foldLine = (n: number, under: MapSpace | null) =>
  */
 export function spaceOutline(
   spaces: ReadonlyArray<MapSpace>,
-  opts: { depth: number; budget: number },
+  opts: { depth: number; budget: number; brief?: boolean },
 ): SpaceMap {
+  const brief = opts.brief === true
   const ids = new Set(spaces.map((s) => s.id))
   const children = new Map<string, Array<MapSpace>>()
   const roots: Array<MapSpace> = []
@@ -121,7 +131,7 @@ export function spaceOutline(
     const shown: Array<MapSpace> = []
     let folded = false
     const visit = (s: MapSpace, level: number) => {
-      lines.push(`${'  '.repeat(level)}${spaceLine(s)}`)
+      lines.push(`${'  '.repeat(level)}${spaceLine(s, brief)}`)
       shown.push(s)
       const list = kids(s)
       const k = keep.get(s.id) ?? 0

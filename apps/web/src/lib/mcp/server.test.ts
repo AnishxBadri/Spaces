@@ -1,13 +1,21 @@
 import { createHash } from 'node:crypto'
 import { Effect, Schema } from 'effect'
-import { eq } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { db } from '@spaces/db'
-import { company, entity, link, note } from '@spaces/db/schema'
+import {
+  company,
+  entity,
+  entitySpace,
+  link,
+  mandate,
+  note,
+  space,
+} from '@spaces/db/schema'
 import { holding, investment, mark } from '@spaces/db/schema/portfolio'
 import { user } from '@spaces/db/schema/auth'
 import { apiToken } from '@spaces/db/schema/tokens'
@@ -18,7 +26,8 @@ import {
   listApiTokensProgram,
   revokeApiTokenProgram,
 } from '#/lib/tokens/store'
-import { handleMcpRequest } from './server'
+import { handleMcpRequest, mcpInstructions } from './server'
+import { INSTRUCTIONS_MAX } from './instructions'
 import { toolRegistry } from './registry'
 import { searchAllHandler } from '#/lib/search/search-all-handler'
 import { setMemberBannedHandler } from '#/lib/members/suspend'
@@ -983,5 +992,79 @@ describe('a read-only token', () => {
     const { tools } = await client.listTools()
     await client.close()
     expect(tools.map((t) => t.name)).toContain('propose_suggestion')
+  })
+})
+
+describe('the note sent with initialize', () => {
+  it('holds the mandate head and the top-level spaces, a sensitive one by name alone, and names only listed tools; a tools/call reads none of it', async () => {
+    const [mandateNote] = await db
+      .insert(entity)
+      .values({ kind: 'note', canonicalName: 'Fund mandate' })
+      .returning({ id: entity.id })
+    await db.insert(note).values({
+      entityId: mandateNote.id,
+      title: 'Fund mandate',
+      bodyMd: 'The memo text stays out of the note.',
+      kind: 'note',
+      authorId: FIXTURE_ACTOR.id,
+      visibility: 'shared',
+    })
+    await db.insert(mandate).values({
+      noteEntityId: mandateNote.id,
+      stages: ['Seed', 'Series A'],
+      geos: ['India'],
+    })
+    const [hidden] = await db
+      .insert(entity)
+      .values({ kind: 'space', canonicalName: 'Quiet Market', sensitive: true })
+      .returning({ id: entity.id })
+    await db.insert(space).values({
+      entityId: hidden.id,
+      parentId: null,
+      slug: 'quiet_market',
+      path: 'quiet_market',
+    })
+    await db
+      .insert(entitySpace)
+      .values({ entityId: fixture.companyId, spaceId: hidden.id })
+    const tops = await db
+      .select({ name: entity.canonicalName })
+      .from(space)
+      .innerJoin(entity, eq(entity.id, space.entityId))
+      .where(and(isNull(space.parentId), isNull(entity.archivedAt)))
+    expect(tops.length).toBeGreaterThan(1)
+
+    const spy = vi.spyOn(mcpInstructions, 'read')
+    const created = await mint(FIXTURE_ACTOR.id, 'note reader')
+    const client = await connect(created.token)
+    expect(spy).toHaveBeenCalledTimes(1)
+    const text = client.getInstructions() ?? ''
+    expect(text.length).toBeGreaterThan(0)
+    expect(text.length).toBeLessThanOrEqual(INSTRUCTIONS_MAX)
+    expect(text).toContain('Stages: Seed, Series A. Geos: India.')
+    expect(text).not.toContain('memo text')
+    const lines = text.split('\n')
+    for (const { name } of tops)
+      expect(
+        lines.some((l) => l === name || l.startsWith(`${name} · `)),
+        name,
+      ).toBe(true)
+    expect(lines).toContain('Quiet Market')
+    expect(lines.some((l) => l.startsWith('Quiet Market ·'))).toBe(false)
+
+    const { tools } = await client.listTools()
+    const listed = tools.map((t) => t.name)
+    for (const name of toolRegistry.tools.map((t) => t.name))
+      if (new RegExp(`\\b${name}\\b`).test(text)) expect(listed).toContain(name)
+
+    const answered = await client.callTool({
+      name: 'get_record',
+      arguments: { id: fixture.companyId },
+    })
+    expect(answered.isError).toBeFalsy()
+    await client.close()
+    // The listing and the call each built a server; neither read the note.
+    expect(spy).toHaveBeenCalledTimes(1)
+    spy.mockRestore()
   })
 })

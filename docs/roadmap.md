@@ -44,7 +44,7 @@ Space context (project 46, D123 to D128): a space's criteria and a term's defini
 
 Memory (project 48, D129, D134): every context says who it is for, the asker alone or a shared result, with no default; a person's own memory enters only their own Ask answers and `get_context` on their token, never Suggest spaces, a column run, Summarize, a deck reading or a meeting brief; a space as the subject reads its path's memory and the fund's; a person's line that reaches anyone else's context, or any shared one, fails as `ContextLeak`, an admin included; every select from `standing_line` goes through the one reader behind the fence test; a citation reads `Memory · the fund`, `Memory · Energy › Storage` or `Memory · yours` (`SPA-583`).
 
-MCP server (project 47, D127, D130, D131, D135): every `tools/call` a token makes writes one `mcp_call` row (the tool, the touched record ids, the outcome, what it wrote, when and how long; never its input or answer), swept after 90 days by `mcp-call.prune`; a token is held to 120 calls a minute and 50 writes a day, counted from those rows and kept on the workspace row; a token minted `Read only` neither lists nor calls a tool whose table entry declares `writes` (migration 0102, core 0.4.18) (`SPA-598`).
+MCP server (project 47, D127, D130, D131, D135): every `tools/call` a token makes writes one `mcp_call` row (the tool, the touched record ids, the outcome, what it wrote, when and how long; never its input or answer), swept after 90 days by `mcp-call.prune`; a token is held to 120 calls a minute and 50 writes a day, counted from those rows and kept on the workspace row; a token minted `Read only` neither lists nor calls a tool whose table entry declares `writes` (migration 0102, core 0.4.18) (`SPA-598`); `initialize` answers with `instructions` written for the token's owner in at most 3,000 characters: what Spaces is, the mandate's head line when the owner may read it, the map of the top two levels of spaces by name and company count, and the rules of work naming only the tools that token lists; its reads run for an `initialize` request alone (core 0.4.20) (`SPA-594`).
 
 ## Open
 
@@ -73,7 +73,6 @@ MCP server (project 47, D127, D130, D131, D135): every `tools/call` a token make
 - `SPA-591` `memory-9` — past decisions on other companies enter a deal's and a company's context (D132). Project 48; `afk`.
 - `SPA-592` `memory-10` — the pass window offers the fund's most used reasons (D133). Project 48; `hitl` (the board, on the Paper page Deals).
 - `SPA-593` `memory-11` — the workspace export writes criteria and memory as markdown files, leaving every person's own memory out (D129). Project 48; `afk`.
-- `SPA-594` `mcp-1` — the server tells a connecting assistant how the fund is organised and how to work (D127). Project 47; `afk`.
 - `SPA-595` `mcp-2` — a name works wherever an id does, and every result links back to its record. Project 47; `afk`.
 - `SPA-596` `mcp-3` — an assistant can list tasks and meetings. Project 47; `afk`.
 - `SPA-597` `mcp-4` — an assistant can ask what changed, what waits in Review, and what became of its proposals. Project 47; `afk`.

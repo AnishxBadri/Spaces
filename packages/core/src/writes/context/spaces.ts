@@ -379,15 +379,9 @@ export type NoteGate = {
   widened?: boolean
 }
 
-/**
- * The active mandate as a standing item, when the reader may read its note.
- * Records its note in `noteRows` for the output invariant.
- */
-export const mandateCandidate = Effect.fn('mandateCandidate')(function* (
-  readerId: string,
-  noteRows: Map<string, NoteGate>,
-) {
-  const m = (yield* query(() =>
+/** The active mandate, when the reader may read its note. */
+const readableMandate = (readerId: string) =>
+  query(() =>
     db
       .select({
         id: mandate.id,
@@ -401,24 +395,58 @@ export const mandateCandidate = Effect.fn('mandateCandidate')(function* (
       .from(mandate)
       .innerJoin(note, eq(note.entityId, mandate.noteEntityId))
       .where(and(eq(mandate.status, 'active'), readableNote(readerId))),
-  )).at(0)
-  if (!m) return null
-  noteRows.set(m.n.entityId, {
-    visibility: m.n.visibility,
-    authorId: m.n.authorId,
-  })
+  ).pipe(Effect.map((rows) => rows.at(0) ?? null))
+
+/** Stages, geographies and check size in one line; empty when none is set. */
+function mandateHead(m: {
+  stages: ReadonlyArray<string>
+  geos: ReadonlyArray<string>
+  checkMin: number | null
+  checkMax: number | null
+  currency: string | null
+}): string {
   const cur = m.currency ?? 'USD'
   const check =
     m.checkMin != null || m.checkMax != null
       ? `Check ${m.checkMin != null ? fmtMoney(m.checkMin, cur) : '?'}–${m.checkMax != null ? fmtMoney(m.checkMax, cur) : '?'}.`
       : ''
-  const head = [
+  return [
     m.stages.length ? `Stages: ${m.stages.join(', ')}.` : '',
     m.geos.length ? `Geos: ${m.geos.join(', ')}.` : '',
     check,
   ]
     .filter(Boolean)
     .join(' ')
+}
+
+/**
+ * The active mandate's head line, when the reader may read its note; null
+ * when there is none, it is unreadable or it sets nothing. Never the memo.
+ */
+export const mandateHeadProgram = Effect.fn('mandateHeadProgram')(function* (
+  readerId: string,
+) {
+  const m = yield* readableMandate(readerId)
+  if (m === null) return null
+  const head = mandateHead(m)
+  return head === '' ? null : head
+})
+
+/**
+ * The active mandate as a standing item, when the reader may read its note.
+ * Records its note in `noteRows` for the output invariant.
+ */
+export const mandateCandidate = Effect.fn('mandateCandidate')(function* (
+  readerId: string,
+  noteRows: Map<string, NoteGate>,
+) {
+  const m = yield* readableMandate(readerId)
+  if (!m) return null
+  noteRows.set(m.n.entityId, {
+    visibility: m.n.visibility,
+    authorId: m.n.authorId,
+  })
+  const head = mandateHead(m)
   const c: Candidate = {
     ref: ref.mandate(m.id),
     kind: 'mandate',

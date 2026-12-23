@@ -6,7 +6,10 @@ import {
   ErrorCode,
   ListToolsRequestSchema,
   McpError,
+  isInitializeRequest,
 } from '@modelcontextprotocol/sdk/types.js'
+import { readRequestBody } from '@modelcontextprotocol/sdk/server/requestBody.js'
+import { mandateHeadProgram } from '@spaces/core/writes/context/spaces'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { authenticateBearerProgram } from '#/lib/tokens/store'
 import type { TokenUser } from '#/lib/tokens/store'
@@ -21,6 +24,12 @@ import {
   writeLimitRefusalProgram,
 } from './call-log'
 import type { McpCallLogFailed } from './call-log'
+import { spaceMapProgram } from './tools-read'
+import {
+  INSTRUCTIONS_MAP_BUDGET,
+  INSTRUCTIONS_MAP_DEPTH,
+  serverInstructions,
+} from './instructions'
 
 /**
  * The MCP server: the tool table in
@@ -39,6 +48,8 @@ import type { McpCallLogFailed } from './call-log'
  * - A read-only token is never listed, and is refused, a tool that writes.
  * - Every `tools/call` is held to the token's limits and logged, refusals
  *   included, without its input or its answer (`call-log`).
+ * - `initialize` answers with a note written for the token's owner
+ *   (`instructions`); its reads run for that request alone.
  */
 
 const SERVER_INFO = { name: 'spaces', version: '0.1.0' }
@@ -146,24 +157,85 @@ const callTool = Effect.fn('callMcpTool')(function* (
   return settled.result
 })
 
-export function buildMcpServer(reader: TokenUser): McpServer {
-  const mcp = new McpServer(SERVER_INFO)
+/** The tools in the table for this token: a read-only one is never shown a write. */
+const toolsFor = (reader: TokenUser) =>
+  toolRegistry.tools.filter(
+    (tool) => !(reader.readOnly && tool.writes !== null),
+  )
+
+/**
+ * The note's reads, as the token's owner. A read that fails drops its part,
+ * never the connection: the assistant can still call `list_spaces`. A method
+ * on an object, so a test can see whether a request ran it.
+ */
+export const mcpInstructions = {
+  read(reader: TokenUser): Effect.Effect<string> {
+    const dropped = (part: string) => (cause: unknown) =>
+      Effect.sync(() => {
+        console.error(`[mcp] instructions: ${part} could not be read`, cause)
+        return null
+      })
+    return Effect.all(
+      [
+        mandateHeadProgram(reader.id).pipe(Effect.catch(dropped('mandate'))),
+        spaceMapProgram({
+          under: undefined,
+          depth: INSTRUCTIONS_MAP_DEPTH,
+          budget: INSTRUCTIONS_MAP_BUDGET,
+          brief: true,
+        }).pipe(Effect.catch(dropped('map'))),
+      ],
+      { concurrency: 'unbounded' },
+    ).pipe(
+      Effect.map(([mandateHead, map]) =>
+        serverInstructions({
+          mandateHead,
+          outline: map === null || map.shown === 0 ? null : map.outline,
+          tools: toolsFor(reader).map((tool) => tool.name),
+        }),
+      ),
+    )
+  },
+}
+
+/** Whether a POST body holds an `initialize`; unreadable is no. */
+async function asksToInitialize(request: Request): Promise<boolean> {
+  try {
+    // A clone, under the transport's own size bound, so the transport still
+    // reads and refuses the original as it always does.
+    const body = await readRequestBody(request.clone())
+    if (body.tooLarge) return false
+    const parsed: unknown = JSON.parse(body.text)
+    return Array.isArray(parsed)
+      ? parsed.some((message) => isInitializeRequest(message))
+      : isInitializeRequest(parsed)
+  } catch {
+    return false
+  }
+}
+
+export function buildMcpServer(
+  reader: TokenUser,
+  instructions?: string,
+): McpServer {
+  const mcp = new McpServer(
+    SERVER_INFO,
+    instructions === undefined ? {} : { instructions },
+  )
   const caller: ToolCaller = {
     userId: reader.id,
     proposer: { kind: 'token', tokenId: reader.tokenId },
   }
   mcp.server.registerCapabilities({ tools: { listChanged: true } })
   mcp.server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: toolRegistry.tools
-      .filter((tool) => !(reader.readOnly && tool.writes !== null))
-      .map((tool) => ({
-        name: tool.name,
-        title: tool.title,
-        description: tool.description,
-        inputSchema: tool.inputSchema,
-        annotations: tool.annotations,
-        execution: { taskSupport: 'forbidden' as const },
-      })),
+    tools: toolsFor(reader).map((tool) => ({
+      name: tool.name,
+      title: tool.title,
+      description: tool.description,
+      inputSchema: tool.inputSchema,
+      annotations: tool.annotations,
+      execution: { taskSupport: 'forbidden' as const },
+    })),
   }))
   // Called through the registry at request time, never captured here, so
   // the external client and Ask share one door.
@@ -208,7 +280,18 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
   // spec's answer for a server that offers neither is 405.
   if (request.method !== 'POST')
     return new Response(null, { status: 405, headers: { allow: 'POST' } })
-  const server = buildMcpServer(auth.value)
+  // Stateless, so the server is built per request; only an `initialize`
+  // carries the note, and only it pays for the note's reads.
+  const instructions = (await asksToInitialize(request))
+    ? await Effect.runPromiseExit(mcpInstructions.read(auth.value)).then(
+        (exit) => {
+          if (Exit.isSuccess(exit)) return exit.value
+          console.error('[mcp] instructions failed', Cause.pretty(exit.cause))
+          return undefined
+        },
+      )
+    : undefined
+  const server = buildMcpServer(auth.value, instructions)
   // No `sessionIdGenerator`: its absence is what makes the transport
   // stateless, one per request.
   const transport = new WebStandardStreamableHTTPServerTransport({
