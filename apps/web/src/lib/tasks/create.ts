@@ -2,6 +2,7 @@ import { Effect, Schema } from 'effect'
 import { FAILURE_LINES } from '#/lib/failures'
 import { db } from '@spaces/db'
 import { task, taskEntity } from '@spaces/db/schema/tasks'
+import { activity } from '@spaces/db/schema/activity'
 import type { Tx } from '@spaces/core/writes/attributes/values'
 
 /**
@@ -18,6 +19,12 @@ export type NewTask = {
   entityIds: ReadonlyArray<string>
   /** The write-up an accepted action item came from. */
   sourceNoteId?: string | null
+  /**
+   * The API token an outside assistant wrote it through. Such a task
+   * leaves a `task.created` History line on each record it is about,
+   * naming the token; one made in the app leaves none.
+   */
+  viaTokenId?: string | null
 }
 
 export class TaskInsertFailed extends Schema.TaggedError<TaskInsertFailed>()(
@@ -52,6 +59,7 @@ export const insertTaskProgram = Effect.fn('insertTaskProgram')(function* (
         assigneeId: input.assigneeId,
         createdBy: input.createdBy,
         sourceNoteId: input.sourceNoteId ?? null,
+        viaTokenId: input.viaTokenId ?? null,
       })
       .returning({ id: task.id }),
   )).at(0)
@@ -65,6 +73,18 @@ export const insertTaskProgram = Effect.fn('insertTaskProgram')(function* (
       tx
         .insert(taskEntity)
         .values(entityIds.map((entityId) => ({ taskId: row.id, entityId }))),
+    )
+  const viaTokenId = input.viaTokenId ?? null
+  if (viaTokenId !== null && entityIds.length > 0)
+    yield* query(() =>
+      tx.insert(activity).values(
+        entityIds.map((entityId) => ({
+          actorId: input.createdBy,
+          verb: 'task.created',
+          subjectEntityId: entityId,
+          meta: { taskId: row.id, viaTokenId },
+        })),
+      ),
     )
   return { id: row.id }
 })

@@ -1,6 +1,6 @@
 import { createServerFn } from '@tanstack/react-start'
 import { Effect, Schema } from 'effect'
-import { desc, eq } from 'drizzle-orm'
+import { desc, eq, sql } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { user } from '@spaces/db/schema/auth'
 import { entity } from '@spaces/db/schema'
@@ -42,6 +42,9 @@ export const getWorkspaceActivity = createServerFn().handler(async () => {
     .from(activity)
     .leftJoin(user, eq(user.id, activity.actorId))
     .leftJoin(entity, eq(entity.id, activity.subjectEntityId))
+    // What an outside assistant wrote through a token stays in the records'
+    // History and off Today.
+    .where(sql`${activity.meta} ->> 'viaTokenId' is null`)
     .orderBy(desc(activity.at))
     .limit(15)
   return rows.map((r) => ({

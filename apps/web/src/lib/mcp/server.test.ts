@@ -321,6 +321,7 @@ describe('an MCP client with a per-user token', () => {
     await client.close()
 
     expect(tools.map((t) => t.name).sort()).toEqual([
+      'create_task',
       'get_context',
       'get_record',
       'holding_detail',
@@ -336,6 +337,7 @@ describe('an MCP client with a per-user token', () => {
       'propose_suggestion',
       'query_records',
       'search_records',
+      'write_note',
     ])
     const ctx = tools.find((t) => t.name === 'get_context')
     expect(Object.keys(ctx?.inputSchema.properties ?? {}).sort()).toEqual([

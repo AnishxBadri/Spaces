@@ -21,6 +21,7 @@ import { integration } from './integrations'
 import { accountConnection } from './vault'
 import { storageBinding } from './storage'
 import { user } from './auth'
+import { apiToken } from './tokens'
 import type { Json } from '../json'
 
 /** A BlockNote document — an array of blocks. Null until the note has one. */
@@ -140,6 +141,12 @@ export const note = pgTable('note', {
     .notNull()
     .references(() => user.id),
   visibility: visibility('visibility').notNull().default('shared'),
+  // The API token an outside assistant wrote it through; null for a note
+  // written in the app. Revoking keeps the token's row, so its name still
+  // reads; only deleting its owner takes the row, and the note stays.
+  viaTokenId: uuid('via_token_id').references(() => apiToken.id, {
+    onDelete: 'set null',
+  }),
   updatedAt: timestamp('updated_at', { withTimezone: true })
     .notNull()
     .defaultNow(),

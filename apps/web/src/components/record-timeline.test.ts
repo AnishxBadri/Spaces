@@ -33,6 +33,8 @@ const PRODUCED = [
   'person.created',
   'deal.created',
   'note.created',
+  // An outside assistant's task.
+  'task.created',
   'note.kind_changed',
   'note.filed',
   'note.unfiled',

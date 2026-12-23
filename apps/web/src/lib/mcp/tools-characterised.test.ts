@@ -561,6 +561,75 @@ const ROWS: ReadonlyArray<Row> = [
     { text: 'a', for: '', because: 'b' },
     REFUSED,
   ],
+
+  ['create_task', 'just the words', { text: 'Chase' }, { text: 'Chase' }],
+  [
+    'create_task',
+    'every field',
+    {
+      text: '  Chase the data room ',
+      due: '2027-01-08',
+      about: ['Acme', ID],
+      assignee: 'priya@fund.example',
+    },
+    {
+      text: '  Chase the data room ',
+      due: '2027-01-08',
+      about: ['Acme', ID],
+      assignee: 'priya@fund.example',
+    },
+  ],
+  ['create_task', 'blank words', { text: '   ' }, REFUSED],
+  ['create_task', 'words too long', { text: 'x'.repeat(501) }, REFUSED],
+  ['create_task', 'no words', { due: '2027-01-08' }, REFUSED],
+  [
+    'create_task',
+    'a due that is no day',
+    { text: 'a', due: 'Friday' },
+    REFUSED,
+  ],
+  ['create_task', 'an empty record', { text: 'a', about: [''] }, REFUSED],
+  [
+    'create_task',
+    'eleven records',
+    { text: 'a', about: Array.from({ length: 11 }, () => 'Acme') },
+    REFUSED,
+  ],
+  ['create_task', 'an empty assignee', { text: 'a', assignee: '' }, REFUSED],
+
+  [
+    'write_note',
+    'a note about a record',
+    { title: 'Call notes', body: '- Next: data room', about: 'Acme' },
+    { title: 'Call notes', body: '- Next: data room', about: 'Acme' },
+  ],
+  [
+    'write_note',
+    'the longest body',
+    { title: 't', body: 'x'.repeat(20_000), about: ID },
+    { title: 't', body: 'x'.repeat(20_000), about: ID },
+  ],
+  [
+    'write_note',
+    'a body too long',
+    { title: 't', body: 'x'.repeat(20_001), about: ID },
+    REFUSED,
+  ],
+  // Decoded, then refused by the tool in its own sentence.
+  [
+    'write_note',
+    'no about',
+    { title: 't', body: 'b' },
+    { title: 't', body: 'b' },
+  ],
+  [
+    'write_note',
+    'a blank title',
+    { title: ' ', body: 'b', about: ID },
+    REFUSED,
+  ],
+  ['write_note', 'an empty body', { title: 't', body: '', about: ID }, REFUSED],
+  ['write_note', 'no title', { body: 'b', about: ID }, REFUSED],
 ]
 
 const CARD_ROWS: ReadonlyArray<Row> = [
@@ -1162,9 +1231,10 @@ describe('Ask’s model', () => {
     expect(await modelVerdict(showCompaniesInput, input)).toEqual(out)
   })
 
-  it('lists the MCP table without the memory offer, and the card', () => {
+  it('lists the MCP table without the memory offer or the direct writes, and the card', () => {
+    const mcpOnly = ['propose_memory', 'create_task', 'write_note']
     expect(ASK_TOOLS.map((t) => t.name)).toEqual([
-      ...MCP_TOOLS.map((t) => t.name).filter((n) => n !== 'propose_memory'),
+      ...MCP_TOOLS.map((t) => t.name).filter((n) => !mcpOnly.includes(n)),
       'propose_card',
     ])
   })
@@ -1952,6 +2022,97 @@ const TOOLS_LIST = {
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: true,
+        openWorldHint: false,
+      },
+      execution: {
+        taskSupport: 'forbidden',
+      },
+    },
+    {
+      name: 'create_task',
+      title: 'Create a task',
+      description:
+        "Create a task in Spaces, written at once with no Review step: it is on the Tasks page as soon as this answers, made by the token's owner and counted as one of this token's writes for the day. text is the task as it will read; due a day (YYYY-MM-DD); about up to 10 records or spaces, each by id or exact name, and each gets a line in its History naming this token; assignee a member's name or email, the token's owner by default. Answers the task's id, its words, its due day, who it is assigned to, the records it is about and its url, the task in Spaces.",
+      inputSchema: {
+        $schema: 'http://json-schema.org/draft-07/schema#',
+        type: 'object',
+        properties: {
+          text: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500,
+            description: 'What to do, as the task will read',
+          },
+          due: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+            description: 'The day it is due, YYYY-MM-DD',
+          },
+          about: {
+            type: 'array',
+            maxItems: 10,
+            description:
+              'The records or spaces the task is about: each an id, or the exact name (case is ignored)',
+            items: {
+              type: 'string',
+              minLength: 1,
+              description: 'Record id, or the exact name (case is ignored)',
+            },
+          },
+          assignee: {
+            type: 'string',
+            minLength: 1,
+            description: 'A member’s name or email; default the token’s owner',
+          },
+        },
+        required: ['text'],
+        additionalProperties: false,
+      },
+      annotations: {
+        title: 'Create a task',
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+      execution: {
+        taskSupport: 'forbidden',
+      },
+    },
+    {
+      name: 'write_note',
+      title: 'Write a note',
+      description:
+        "Write a note in Spaces, written at once with no Review step and counted as one of this token's writes for the day. It is written as the token's owner and is private: only they see it, in the app and in every tool, until they share it from the note's menu. It must be filed under one record or one space (about, by id or exact name); a call without about is refused, and that record or space gets a line in its History naming this token. title is the note's title; body is markdown, at most 20000 characters. Answers the note's id, its title, where it was filed and its url, the note in Spaces.",
+      inputSchema: {
+        $schema: 'http://json-schema.org/draft-07/schema#',
+        type: 'object',
+        properties: {
+          title: {
+            type: 'string',
+            minLength: 1,
+            description: 'The note’s title',
+          },
+          body: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 20000,
+            description: 'The note, in markdown',
+          },
+          about: {
+            type: 'string',
+            description:
+              'Required: the one record or space the note is filed under — its id, or the exact name (case is ignored)',
+          },
+        },
+        required: ['title', 'body'],
+        additionalProperties: false,
+      },
+      annotations: {
+        title: 'Write a note',
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
         openWorldHint: false,
       },
       execution: {

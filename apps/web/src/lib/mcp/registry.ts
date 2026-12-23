@@ -18,6 +18,13 @@ import type { ProposeCaller } from './tools-propose'
 import { proposeCardInput, proposeCardProgram } from './tools-cards'
 import { proposeMemoryToolProgram } from './tools-memory'
 import { MEMORY_MAX } from '@spaces/core/writes/standing/write'
+import {
+  NOTE_BODY_MAX,
+  TASK_ABOUT_MAX,
+  createTaskToolProgram,
+  noteViaTokenProgram,
+  writeNoteToolProgram,
+} from './tools-direct'
 import type { CardDraft } from './tools-cards'
 import {
   QUERY_RECORDS_MAX,
@@ -360,6 +367,9 @@ const getRecord = defineTool({
         me,
         yield* resolveEntityRefProgram(me, id),
       )
+      // A note an assistant wrote names the token it came through.
+      const via =
+        record.kind === 'note' ? yield* noteViaTokenProgram(record.id) : null
       return {
         ...record,
         url: recordUrl({
@@ -367,6 +377,7 @@ const getRecord = defineTool({
           id: record.id,
           objectSlug: record.object?.slug ?? null,
         }),
+        ...(record.kind === 'note' ? { via } : {}),
       }
     }),
   touches: (out) => [out.id],
@@ -374,8 +385,9 @@ const getRecord = defineTool({
   input: ({ id }) => id,
 })
 
-// The one write verb — a proposal into Review through `proposeProgram`. No
-// accept, write, delete or merge tool is registered, ever.
+// The proposal verb — into Review through `proposeProgram`. No accept,
+// delete or merge tool is registered, ever; past a new task and a new note,
+// every change is a proposal.
 const proposeSuggestion = defineTool({
   name: 'propose_suggestion',
   title: 'Propose a suggestion',
@@ -515,6 +527,115 @@ const proposeMemory = defineTool({
     idempotent: true,
   },
   value: (out) => out.answer,
+})
+
+// The two direct writes: a task and a note are cheap, additive and easy to
+// delete, so a token writes them at once. MCP's alone; Ask keeps its cards.
+const createTask = defineTool({
+  name: 'create_task',
+  title: 'Create a task',
+  description: `Create a task in Spaces, written at once with no Review step: it is on the Tasks page as soon as this answers, made by the token's owner and counted as one of this token's writes for the day. text is the task as it will read; due a day (YYYY-MM-DD); about up to ${String(TASK_ABOUT_MAX)} records or spaces, each by id or exact name, and each gets a line in its History naming this token; assignee a member's name or email, the token's owner by default. Answers the task's id, its words, its due day, who it is assigned to, the records it is about and its url, the task in Spaces.`,
+  decoder: Schema.Struct({
+    text: Schema.String.check(
+      Schema.makeFilter(
+        (s: string) => {
+          const length = s.trim().length
+          return length === 0
+            ? 'text is empty; write the task'
+            : length <= 500 ||
+                `text is ${String(length)} characters; keep it to 500 or fewer`
+        },
+        { toJsonSchema: () => ({ minLength: 1, maxLength: 500 }) },
+      ),
+    ).annotate({ description: 'What to do, as the task will read' }),
+    due: Schema.optional(
+      day.annotate({ description: 'The day it is due, YYYY-MM-DD' }),
+    ),
+    about: Schema.optional(
+      Schema.Array(recordRef)
+        .check(Schema.isMaxLength(TASK_ABOUT_MAX))
+        .annotate({
+          description:
+            'The records or spaces the task is about: each an id, or the exact name (case is ignored)',
+        }),
+    ),
+    assignee: Schema.optional(
+      nonEmpty.annotate({
+        description: 'A member’s name or email; default the token’s owner',
+      }),
+    ),
+  }),
+  run: (caller, input) =>
+    caller.proposer.kind === 'token'
+      ? createTaskToolProgram(
+          { userId: caller.userId, tokenId: caller.proposer.tokenId },
+          input,
+        )
+      : Effect.fail(new McpToolRefused({ message: 'No tool create_task' })),
+  touches: (out) => out.about.map((a) => a.id),
+  found: () => 1,
+  input: ({ about }) =>
+    about === undefined || about.length === 0
+      ? 'task'
+      : `task about ${about.join(', ')}`,
+  // Each call writes a new task beside any earlier one.
+  writes: {
+    kind: 'task',
+    id: (out) => out.id,
+    destructive: false,
+    idempotent: false,
+  },
+})
+
+const writeNote = defineTool({
+  name: 'write_note',
+  title: 'Write a note',
+  description: `Write a note in Spaces, written at once with no Review step and counted as one of this token's writes for the day. It is written as the token's owner and is private: only they see it, in the app and in every tool, until they share it from the note's menu. It must be filed under one record or one space (about, by id or exact name); a call without about is refused, and that record or space gets a line in its History naming this token. title is the note's title; body is markdown, at most ${String(NOTE_BODY_MAX)} characters. Answers the note's id, its title, where it was filed and its url, the note in Spaces.`,
+  decoder: Schema.Struct({
+    title: Schema.String.check(
+      Schema.makeFilter(
+        (s: string) =>
+          s.trim().length > 0 || 'title is empty; give the note a title',
+        { toJsonSchema: () => ({ minLength: 1 }) },
+      ),
+    ).annotate({ description: 'The note’s title' }),
+    body: Schema.String.check(
+      Schema.makeFilter(
+        (s: string) => {
+          const length = s.length
+          return length === 0
+            ? 'body is empty; write the note'
+            : length <= NOTE_BODY_MAX ||
+                `body is ${String(length)} characters; keep it to ${String(NOTE_BODY_MAX)} or fewer`
+        },
+        { toJsonSchema: () => ({ minLength: 1, maxLength: NOTE_BODY_MAX }) },
+      ),
+    ).annotate({ description: 'The note, in markdown' }),
+    // Optional to the decode so a call without it is refused in the
+    // sentence the person reads, not as a schema error; the tool requires it.
+    about: Schema.optional(
+      Schema.String.annotate({
+        description:
+          'Required: the one record or space the note is filed under — its id, or the exact name (case is ignored)',
+      }),
+    ),
+  }),
+  run: (caller, input) =>
+    caller.proposer.kind === 'token'
+      ? writeNoteToolProgram(
+          { userId: caller.userId, tokenId: caller.proposer.tokenId },
+          input,
+        )
+      : Effect.fail(new McpToolRefused({ message: 'No tool write_note' })),
+  touches: (out) => [out.id, out.filedUnder.id],
+  found: () => 1,
+  input: ({ about }) => `note about ${about ?? 'nothing'}`,
+  writes: {
+    kind: 'note',
+    id: (out) => out.id,
+    destructive: false,
+    idempotent: false,
+  },
 })
 
 const searchRecords = defineTool({
@@ -858,10 +979,15 @@ const SHARED_TOOLS: ReadonlyArray<RegisteredTool> = [
   listProposals,
 ]
 
-/** The external server's tools: the shared table and the memory offer. */
+/**
+ * The external server's tools: the shared table, the memory offer and the
+ * two direct writes.
+ */
 export const MCP_TOOLS: ReadonlyArray<RegisteredTool> = [
   ...SHARED_TOOLS,
   proposeMemory,
+  createTask,
+  writeNote,
 ]
 
 /**
@@ -874,7 +1000,8 @@ export const modelInputSchema = (tool: RegisteredTool) =>
 
 /**
  * Ask's tools: the shared table and the action card, which is Ask's alone.
- * No memory offer: Ask remembers through its own tool.
+ * No memory offer: Ask remembers through its own tool. No direct write:
+ * Ask's task and note stay cards the reader applies.
  */
 export const ASK_TOOLS: ReadonlyArray<RegisteredTool> = [
   ...SHARED_TOOLS,

@@ -6,6 +6,7 @@ import { entity, entitySpace, link, note } from '@spaces/db/schema'
 import { raiseSensitivity } from '@spaces/core/writes/ai/stamp-sensitivity'
 import { activity } from '@spaces/db/schema/activity'
 import type { NoteBody } from '@spaces/db/schema/kinds'
+import { noteBodyFromMarkdown } from '@spaces/core/notes/markdown-blocks'
 
 /**
  * Note creation. Filed and referenced are two mechanisms, never conflated:
@@ -46,6 +47,15 @@ export type CreateNoteInput = {
    * mention would put the note in both lanes of every attendee's Notes.
    */
   starter?: boolean
+  /** The note's body as markdown, written at birth in place of the starter. */
+  markdown?: string
+  /** Who reads it at birth; default shared. The author alone shares it later. */
+  visibility?: 'shared' | 'private'
+  /**
+   * The API token an outside assistant wrote it through: stored on the note
+   * and on its `note.created` History line, so both can name the token.
+   */
+  viaTokenId?: string
 }
 
 /** The sentence the client is shown. */
@@ -65,8 +75,10 @@ export const createNoteProgram = Effect.fn('createNoteProgram')(function* (
   // to a record — so it gets no starter block and therefore no starter
   // mention. Everything else opens on the thing it is about, unless the
   // caller said otherwise.
+  const written =
+    input.markdown === undefined ? null : noteBodyFromMarkdown(input.markdown)
   const starter: NoteBody | null =
-    about && noteKind !== 'memo' && input.starter !== false
+    written === null && about && noteKind !== 'memo' && input.starter !== false
       ? [
           {
             type: 'paragraph',
@@ -109,11 +121,15 @@ export const createNoteProgram = Effect.fn('createNoteProgram')(function* (
           authorId: userId,
           title,
           kind: noteKind,
-          bodyJson: starter,
+          visibility: input.visibility ?? 'shared',
+          viaTokenId: input.viaTokenId ?? null,
+          bodyJson: written === null ? starter : written.bodyJson,
           bodyMd:
-            starter && about
-              ? `Mentions: [[${about.label}|entity:${about.entityId}]]\n`
-              : '',
+            written !== null
+              ? written.bodyMd
+              : starter && about
+                ? `Mentions: [[${about.label}|entity:${about.entityId}]]\n`
+                : '',
         })
 
         if (about) {
@@ -168,6 +184,9 @@ export const createNoteProgram = Effect.fn('createNoteProgram')(function* (
           verb: 'note.created',
           subjectEntityId: about ? about.entityId : ent.id,
           objectEntityId: about ? ent.id : undefined,
+          ...(input.viaTokenId === undefined
+            ? {}
+            : { meta: { viaTokenId: input.viaTokenId } }),
         })
 
         return { id: ent.id }

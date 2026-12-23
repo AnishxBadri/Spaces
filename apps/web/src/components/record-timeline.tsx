@@ -8,6 +8,7 @@ import {
   icon,
   Layers,
   Money,
+  Square,
 } from '#/components/icons'
 import type { IconComponent } from '#/components/icons'
 import { useCallback, useEffect, useState } from 'react'
@@ -102,6 +103,8 @@ export const VERB_LABELS: Record<string, string> = {
   'person.created': 'created this person',
   'deal.created': 'created a deal',
   'note.created': 'wrote a note',
+  // Written only by an outside assistant; the app's own tasks leave none.
+  'task.created': 'created a task',
   'note.kind_changed': 'changed a note’s kind',
   'note.filed': 'filed a note against this record',
   'note.unfiled': 'unfiled a note from this record',
@@ -150,6 +153,7 @@ export const VERB_TYPES: Record<string, string> = {
   'person.created': 'born',
   'deal.created': 'deal',
   'note.created': 'note',
+  'task.created': 'task',
   'note.kind_changed': 'note',
   'note.filed': 'note',
   'note.unfiled': 'note',
@@ -212,6 +216,7 @@ export const HISTORY_GLYPHS: Record<string, IconComponent | 'note'> = {
   stage: Column,
   space: Layers,
   edit: icon.edit,
+  task: Square,
 }
 
 /** How many History rows show before the fold. */
@@ -777,6 +782,7 @@ function HistoryEntry({
         figure={macroFigure(item)}
       >
         {item.actorName ?? 'System'} {VERB_LABELS[item.verb] ?? item.verb}
+        {item.via === null ? null : ` via ${item.via}`}
       </Row>
     )
   if (item.type === 'ledger') return <LedgerEntry item={item} />

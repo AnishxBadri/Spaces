@@ -10,6 +10,7 @@ import {
 import { sql } from 'drizzle-orm'
 import { user } from './auth'
 import { entity } from './entities'
+import { apiToken } from './tokens'
 import { tsvector } from './helpers'
 
 /**
@@ -38,6 +39,12 @@ export const task = pgTable(
     // The write-up an action item came from, while the note lives. A note's
     // hard delete nulls it: the task outlives the prose it was read from.
     sourceNoteId: uuid('source_note_id').references(() => entity.id, {
+      onDelete: 'set null',
+    }),
+    // The API token an outside assistant wrote it through; null for a task
+    // made in the app. Revoking keeps the token's row, so its name still
+    // reads; only deleting its owner takes the row, and the task stays.
+    viaTokenId: uuid('via_token_id').references(() => apiToken.id, {
       onDelete: 'set null',
     }),
     createdAt: timestamp('created_at', { withTimezone: true })

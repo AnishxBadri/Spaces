@@ -19,6 +19,7 @@ import { user } from '@spaces/db/schema/auth'
 import { normalizeEmail } from '@spaces/sdk/identity'
 import {
   accountConnection,
+  apiToken,
   attributeEvent,
   document,
   entity,
@@ -131,6 +132,28 @@ export const recordTimelineProgram = Effect.fn('recordTimelineProgram')(
         .limit(200),
     )
     const bursts = condenseBursts(events)
+
+    // The token an outside assistant wrote through, by name: a revoked
+    // token keeps its row, so its name still reads.
+    const viaIds = [
+      ...new Set(
+        macros.flatMap((m) => {
+          const id = jsonString(jsonRecord(m.meta).viaTokenId)
+          return id === null ? [] : [id]
+        }),
+      ),
+    ]
+    const tokenNames = new Map(
+      (viaIds.length === 0
+        ? []
+        : yield* query(() =>
+            db
+              .select({ id: apiToken.id, name: apiToken.name })
+              .from(apiToken)
+              .where(inArray(apiToken.id, viaIds)),
+          )
+      ).map((t) => [t.id, t.name]),
+    )
 
     // Every change's receipts, resolved in one pass (one query per ref kind) so the timeline ships labels and the component renders
     // strings. A ref whose target was deleted comes back `missing`.
@@ -418,6 +441,10 @@ export const recordTimelineProgram = Effect.fn('recordTimelineProgram')(
             : (integrationNames.get(
                 jsonString(jsonRecord(m.meta).integrationId) ?? '',
               ) ?? null),
+          /** The token an outside assistant wrote it through, by name. */
+          via:
+            tokenNames.get(jsonString(jsonRecord(m.meta).viaTokenId) ?? '') ??
+            null,
           /** What the History row's figure lane reads. */
           facts: facts.get(m.id) ?? NO_FACTS,
           at: m.at.toISOString(),

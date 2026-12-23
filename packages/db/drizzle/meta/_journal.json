@@ -722,6 +722,13 @@
       "when": 1798020547782,
       "tag": "0102_mcp_call",
       "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1798062341879,
+      "tag": "0103_direct_write_token",
+      "breakpoints": true
     }
   ]
 }

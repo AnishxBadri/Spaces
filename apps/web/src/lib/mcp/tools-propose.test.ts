@@ -296,18 +296,23 @@ describe('propose_suggestion — the same one door, from outside', () => {
 })
 
 describe('an agent is a client of the four contracts — no fifth contract, no privileged write path (spec §6)', () => {
-  it('offers no accept, write, delete or merge tool; the proposals are the only non-read tools', async () => {
+  it('offers no accept, delete or merge tool; past the proposals, only a new task and a new note are written', async () => {
     const client = await connect((await mint(FIXTURE_ACTOR.id, 'rule')).token)
     const { tools } = await client.listTools()
     await client.close()
-    for (const t of tools)
+    // The two additive writes a token makes directly; every other change
+    // is a proposal.
+    const direct = ['create_task', 'write_note']
+    for (const t of tools.filter((tool) => !direct.includes(tool.name)))
       expect(t.name).not.toMatch(
         /accept|approve|decide|reject|write|set|update|edit|patch|create|insert|delete|remove|archive|merge|tag|link|send/i,
       )
     const writers = tools.filter((t) => t.annotations?.readOnlyHint !== true)
     expect(writers.map((t) => t.name).sort()).toEqual([
+      'create_task',
       'propose_memory',
       'propose_suggestion',
+      'write_note',
     ])
     for (const w of writers) expect(w.annotations?.destructiveHint).toBe(false)
   })
