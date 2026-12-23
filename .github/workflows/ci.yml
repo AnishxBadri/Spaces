@@ -501,11 +501,18 @@ jobs:
           # Distinct verdicts only: `docker logs` spans both boots, a boot
           # reconciles twice (at start, then as the plugin_changed listener
           # connects) and prints `wired` and `listening` lines beside them.
-          verdicts() { docker logs plugboot 2>&1 | grep -E '^\[plugins\] [^ ]+( [^ ]+)?: (enabled|degraded)' | sort -u; }
+          # The image's bundled plugins print verdicts of their own (with no
+          # connection each is degraded), so the assertions read the four
+          # fixtures' lines only; the full list is printed for the reader.
+          all_verdicts() { docker logs plugboot 2>&1 | grep -E '^\[plugins\] [^ ]+( [^ ]+)?: (enabled|degraded)' | sort -u; }
+          verdicts() { all_verdicts | grep -E '^\[plugins\] (echo|needs-key|old-sdk|tampered)( [^ ]+)?: ' || true; }
           for _ in $(seq 1 90); do
             [ "$(verdicts | wc -l)" -ge 4 ] && break
             sleep 2
           done
+          echo '--- every verdict'
+          all_verdicts || true
+          echo '--- the fixtures'
           verdicts | tee verdicts.txt
           wait_worker
           SDK="$(sed -n "s/^export const SDK_VERSION = '\([^']*\)'.*/\1/p" packages/sdk/src/version.ts)"
@@ -517,7 +524,13 @@ jobs:
           [ "$(wc -l < verdicts.txt)" -eq 4 ]
           H="$(health)"
           echo "$H"
-          jq -e '.status == "ok" and ([.degradedPlugins[].id] == ["needs-key", "old-sdk", "tampered"])' <<<"$H"
+          # The three degraded fixtures are listed once each and echo is not;
+          # any other degraded plugin is a bundled one, short only a connection.
+          FIXTURES='["needs-key", "old-sdk", "tampered"]'
+          jq -e --argjson f "$FIXTURES" '.status == "ok"
+            and ([.degradedPlugins[].id | select(IN($f[]))] | sort) == $f
+            and all(.degradedPlugins[]; .id != "echo")
+            and all(.degradedPlugins[] | select(.id | IN($f[]) | not); .reason == "missing connection")' <<<"$H"
           q "select capability_id, status, manifest->>'id' from integration order by 1"
           [ "$(q "select status || ' ' || (manifest->>'id') from integration where capability_id = 'echo'")" = 'enabled echo' ]
           [ "$(q "$MAILBOX")" = "$BEFORE" ]
