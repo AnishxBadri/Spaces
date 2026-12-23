@@ -100,7 +100,7 @@ One-line commit messages, no co-author trailer. Never push unless asked.
 
 A cloud session sees this repo and nothing from `~/.claude`. `.claude/settings.json` runs `scripts/cloud-session-start.sh` (Postgres with pgvector ≥ 0.8, then `pnpm install`; a no-op outside the cloud). The env sets only `DATABASE_URL`, as CI does.
 
-- One session implements one SPA issue from its body: all five gates, a branch named for the issue, push, open a PR. Never commit to `main`; the owner merges.
+- A session implements one SPA issue at a time from its body: all five gates, one commit, pushed to `main` after a rebase on `origin/main`. Never force-push. It opens a PR on a branch named for the issue only when its prompt asks for one.
 - `migration` issues run one at a time across all sessions.
 - A session that needs a `hitl` decision stops and says so; it does not guess.
 
