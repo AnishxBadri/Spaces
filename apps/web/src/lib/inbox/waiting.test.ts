@@ -119,7 +119,7 @@ describe('listOpenSuggestionTitlesProgram — the rail’s Waiting rows', () => 
     const f = await setup()
 
     const acme = await Effect.runPromise(
-      listOpenSuggestionTitlesProgram(f.acme),
+      listOpenSuggestionTitlesProgram(f.acme, null),
     )
     expect(acme.count).toBe(3)
     expect(acme.items.map((i) => [i.id, i.title])).toEqual([
@@ -128,7 +128,7 @@ describe('listOpenSuggestionTitlesProgram — the rail’s Waiting rows', () => 
       [f.acmeFounded, 'Founded'],
     ])
     expect(
-      await Effect.runPromise(listOpenSuggestionTitlesProgram(f.idle)),
+      await Effect.runPromise(listOpenSuggestionTitlesProgram(f.idle, null)),
     ).toEqual({ count: 0, items: [] })
   })
 })
@@ -137,8 +137,9 @@ describe('listOpenSuggestionTitlesProgram — what the count leaves out', () => 
   const countOf = async (entityId: string) => {
     const { Effect } = await import('effect')
     const { listOpenSuggestionTitlesProgram } = await import('./queue')
-    return (await Effect.runPromise(listOpenSuggestionTitlesProgram(entityId)))
-      .count
+    return (
+      await Effect.runPromise(listOpenSuggestionTitlesProgram(entityId, null))
+    ).count
   }
 
   it('never counts another record’s suggestions', async () => {

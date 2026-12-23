@@ -34,6 +34,7 @@ import { effectFn } from '#/lib/server/effect'
 import { requireUser } from '#/lib/server/shared'
 import type { AiLane } from './lanes'
 import { suggestionOfOutputRef } from './run'
+import { visibleToViewer } from '#/lib/inbox/offer-visible'
 
 /**
  * Settings → Usage: the run log read back, by run, each step with its model,
@@ -210,6 +211,7 @@ type RunRow = typeof aiRun.$inferSelect
 
 const listItems = Effect.fn('usage.listItems')(function* (
   rows: ReadonlyArray<RunRow>,
+  viewer: string | null,
 ): Effect.fn.Return<Array<RunListItem>, UsageQueryFailed> {
   if (rows.length === 0) return []
   const ids = rows.map((r) => r.id)
@@ -221,7 +223,7 @@ const listItems = Effect.fn('usage.listItems')(function* (
         n: sql<number>`count(*)::int`,
       })
       .from(suggestion)
-      .where(inArray(suggestion.runId, ids))
+      .where(and(inArray(suggestion.runId, ids), visibleToViewer(viewer)))
       .groupBy(suggestion.runId, suggestion.status),
   )
   const records = yield* recordsOf([
@@ -250,71 +252,80 @@ const listItems = Effect.fn('usage.listItems')(function* (
   })
 })
 
-export const usageViewProgram = Effect.fn('usageView')(
-  function* (): Effect.fn.Return<UsageView, UsageQueryFailed> {
-    const rows = yield* query(() =>
-      db
-        .select()
+/**
+ * Settings → Usage for `viewer`: another person's offered memory is in no
+ * run's tally and not waiting for them.
+ */
+export const usageViewProgram = Effect.fn('usageView')(function* (
+  viewer: string | null = null,
+): Effect.fn.Return<UsageView, UsageQueryFailed> {
+  const rows = yield* query(() =>
+    db
+      .select()
+      .from(aiRun)
+      .orderBy(desc(aiRun.startedAt), desc(aiRun.id))
+      .limit(RUNS_LISTED),
+  )
+  const runs = yield* listItems(rows, viewer)
+  const lone = yield* query(() =>
+    db
+      .select()
+      .from(aiUsage)
+      .where(isNull(aiUsage.runId))
+      .orderBy(desc(aiUsage.at), desc(aiUsage.id))
+      .limit(LONE_CALLS_LISTED),
+  )
+  const who = yield* whoNames(
+    lone.map((u) => ({ type: u.callerType, id: u.callerId })),
+  )
+  const dayStart = utcDayStart(new Date(yield* Clock.currentTimeMillis))
+  const runsToday = yield* query(async () =>
+    (
+      await db
+        .select({ n: sql<number>`count(*)::int` })
         .from(aiRun)
-        .orderBy(desc(aiRun.startedAt), desc(aiRun.id))
-        .limit(RUNS_LISTED),
-    )
-    const runs = yield* listItems(rows)
-    const lone = yield* query(() =>
-      db
-        .select()
-        .from(aiUsage)
-        .where(isNull(aiUsage.runId))
-        .orderBy(desc(aiUsage.at), desc(aiUsage.id))
-        .limit(LONE_CALLS_LISTED),
-    )
-    const who = yield* whoNames(
-      lone.map((u) => ({ type: u.callerType, id: u.callerId })),
-    )
-    const dayStart = utcDayStart(new Date(yield* Clock.currentTimeMillis))
-    const runsToday = yield* query(async () =>
-      (
-        await db
-          .select({ n: sql<number>`count(*)::int` })
-          .from(aiRun)
-          .where(gte(aiRun.startedAt, dayStart))
-      ).at(0),
-    )
-    const waiting = yield* query(async () =>
-      (
-        await db
-          .select({ n: sql<number>`count(*)::int` })
-          .from(suggestion)
-          .where(
-            and(eq(suggestion.status, 'open'), isNotNull(suggestion.runId)),
-          )
-      ).at(0),
-    )
-    return {
-      today: { runs: runsToday?.n ?? 0, waiting: waiting?.n ?? 0 },
-      runs,
-      loneCalls: lone.map((u) => ({
-        id: u.id,
-        lane: u.lane,
-        provider: u.provider,
-        model: u.model,
-        tokensIn: u.tokensIn,
-        tokensOut: u.tokensOut,
-        who: who(u.callerType, u.callerId),
-        at: u.at.toISOString(),
-      })),
-    }
-  },
-)
+        .where(gte(aiRun.startedAt, dayStart))
+    ).at(0),
+  )
+  const waiting = yield* query(async () =>
+    (
+      await db
+        .select({ n: sql<number>`count(*)::int` })
+        .from(suggestion)
+        .where(
+          and(
+            eq(suggestion.status, 'open'),
+            isNotNull(suggestion.runId),
+            visibleToViewer(viewer),
+          ),
+        )
+    ).at(0),
+  )
+  return {
+    today: { runs: runsToday?.n ?? 0, waiting: waiting?.n ?? 0 },
+    runs,
+    loneCalls: lone.map((u) => ({
+      id: u.id,
+      lane: u.lane,
+      provider: u.provider,
+      model: u.model,
+      tokensIn: u.tokensIn,
+      tokensOut: u.tokensOut,
+      who: who(u.callerType, u.callerId),
+      at: u.at.toISOString(),
+    })),
+  }
+})
 
 export const runDetailProgram = Effect.fn('runDetail')(function* (
   runId: string,
+  viewer: string | null = null,
 ): Effect.fn.Return<RunDetail | null, UsageQueryFailed> {
   const row = (yield* query(() =>
     db.select().from(aiRun).where(eq(aiRun.id, runId)),
   )).at(0)
   if (!row) return null
-  const run = (yield* listItems([row])).at(0)
+  const run = (yield* listItems([row], viewer)).at(0)
   if (!run) return null
 
   const produced = yield* query(() =>
@@ -326,7 +337,7 @@ export const runDetailProgram = Effect.fn('runDetail')(function* (
         entityId: suggestion.entityId,
       })
       .from(suggestion)
-      .where(eq(suggestion.runId, runId))
+      .where(and(eq(suggestion.runId, runId), visibleToViewer(viewer)))
       .orderBy(asc(suggestion.createdAt), asc(suggestion.id)),
   )
   // A step's output may name a suggestion of another run only by corruption;
@@ -349,7 +360,7 @@ export const runDetailProgram = Effect.fn('runDetail')(function* (
               entityId: suggestion.entityId,
             })
             .from(suggestion)
-            .where(inArray(suggestion.id, extra)),
+            .where(and(inArray(suggestion.id, extra), visibleToViewer(viewer))),
         )
   const bySuggestion = new Map([...produced, ...others].map((s) => [s.id, s]))
   const records = yield* recordsOf([
@@ -423,13 +434,13 @@ export const runDetailProgram = Effect.fn('runDetail')(function* (
 })
 
 export async function getAiUsageHandler(): Promise<UsageView> {
-  await requireUser()
-  return effectFn(usageViewProgram)()
+  const reader = await requireUser()
+  return effectFn(usageViewProgram)(reader.id)
 }
 
 export async function getAiRunHandler(
   runId: string,
 ): Promise<RunDetail | null> {
-  await requireUser()
-  return effectFn(runDetailProgram)(runId)
+  const reader = await requireUser()
+  return effectFn(runDetailProgram)(runId, reader.id)
 }

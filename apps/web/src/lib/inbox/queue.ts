@@ -53,6 +53,8 @@ import { waitingTitle } from './waiting-title'
 import type { RecordDuplicate } from '../records/notices'
 import { JUDGMENT, JUDGMENT_REF } from './review-groups'
 import type { InboxSide } from './context'
+import { visibleToViewer } from './offer-visible'
+import { MEMORY_CARD } from './memory-offer'
 
 /**
  * The review inbox's queue: one list over typed rows. The inbox server fns
@@ -527,6 +529,7 @@ const listSuggestionLane = Effect.fn('listSuggestionLane')(function* (
           source === null ? undefined : sourceIs(source),
           spaceId === null ? undefined : spaceIs(spaceId),
           scope.actionItems === false ? ne(suggestion.kind, 'task') : undefined,
+          visibleToViewer(scope.viewer ?? null),
         ),
       )
       .orderBy(desc(suggestion.createdAt), desc(suggestion.id)),
@@ -560,7 +563,20 @@ const listSuggestionLane = Effect.fn('listSuggestionLane')(function* (
       .leftJoin(objectDef, eq(objectDef.id, entity.objectId))
       .where(inArray(entity.id, entityIds)),
   )
-  const headOf = new Map(heads.map((h) => [h.id, h]))
+  // A head's kind is a record's, or the memory card's own.
+  type Head = Omit<(typeof heads)[number], 'kind'> & { kind: string }
+  const headOf = new Map<string, Head>(heads.map((h) => [h.id, h]))
+  // The fund's and a person's offered memory sit on no record: one card
+  // headed `Memory` holds them, with no page to link and no Accept all.
+  const memoryHead: Head = {
+    id: MEMORY_CARD,
+    name: 'Memory',
+    kind: MEMORY_CARD,
+    objectId: null,
+    objectSlug: null,
+    objectSingular: null,
+    values: {},
+  }
   // A document is the anchor of a captured page's read; its
   // address is what the card's heading links.
   const docIds = heads.filter((h) => h.kind === 'document').map((h) => h.id)
@@ -581,10 +597,7 @@ const listSuggestionLane = Effect.fn('listSuggestionLane')(function* (
     string,
     Awaited<ReturnType<typeof getRegistryByObjectId>>
   >()
-  const registryOf = (
-    head: (typeof heads)[number],
-    pageObjectId: string | null,
-  ) =>
+  const registryOf = (head: Head, pageObjectId: string | null) =>
     query(async () => {
       const core = toObjectKind(head.kind)
       // A captured page's patch reads through the object it was read as.
@@ -807,7 +820,12 @@ const listSuggestionLane = Effect.fn('listSuggestionLane')(function* (
   const answers = new Map<string, SpaceAnswersRow>()
   for (const s of open) {
     const anchor = anchorOf(s)
-    const head = anchor === null ? undefined : headOf.get(anchor)
+    const head =
+      anchor === null
+        ? s.kind === 'guidance_line'
+          ? memoryHead
+          : undefined
+        : headOf.get(anchor)
     if (!head) continue
     if (isDiscoveryKind(s.kind)) {
       const item: SuggestionItem = {
@@ -1129,6 +1147,8 @@ export const listOpenSuggestionTitlesProgram = Effect.fn(
   'listOpenSuggestionTitlesProgram',
 )(function* (
   entityId: string,
+  /** The reader: another person's offered memory is not counted for them. */
+  viewer: string | null,
 ): Effect.fn.Return<
   { count: number; items: Array<WaitingSuggestion> },
   InboxReadFailed
@@ -1136,6 +1156,7 @@ export const listOpenSuggestionTitlesProgram = Effect.fn(
   const open = and(
     eq(suggestion.entityId, entityId),
     eq(suggestion.status, 'open'),
+    visibleToViewer(viewer),
   )
   const total =
     (yield* query(() =>

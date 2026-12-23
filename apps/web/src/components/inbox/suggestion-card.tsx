@@ -48,6 +48,7 @@ import type {
   SuggestionRow,
 } from '#/lib/server-fns'
 import { decisionWords } from '#/lib/inbox/decision-words'
+import { MEMORY_CARD, memoryOfferLines } from '#/lib/inbox/memory-offer'
 import { recordPath } from '#/lib/record-path'
 import { heldDecisions } from '#/lib/held-decisions'
 import { cn } from '#/lib/utils'
@@ -81,7 +82,7 @@ export const SUGGESTION_KIND_WORD: Record<SuggestionKind, string> = {
   supersedes: 'Newer version',
   refile_document: 'Re-file',
   space_untag: 'Remove from space',
-  guidance_line: 'Guidance',
+  guidance_line: 'Memory',
 }
 
 /**
@@ -198,6 +199,14 @@ const SUGGESTION_BODIES: Partial<Record<SuggestionKind, SuggestionBody>> = {
     const move = readRefileDocumentPayload(item.payload)
     return move ? (
       <RefileBody move={move} />
+    ) : (
+      <PayloadBody item={item} actions={actions} />
+    )
+  },
+  guidance_line: ({ item, actions }) => {
+    const lines = memoryOfferLines(item.payload)
+    return lines ? (
+      <MemoryOfferBody lines={lines} />
     ) : (
       <PayloadBody item={item} actions={actions} />
     )
@@ -337,6 +346,19 @@ function TaskBody({ title, due }: { title: string; due: string | null }) {
         </div>
       )}
     </dl>
+  )
+}
+
+/** An offered memory: who it is for and the sentence, and what it replaces. */
+function MemoryOfferBody({ lines }: { lines: ReadonlyArray<string> }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      {lines.map((line) => (
+        <p key={line} className="min-w-0 text-ui">
+          {line}
+        </p>
+      ))}
+    </div>
   )
 }
 
@@ -999,8 +1021,10 @@ export function SuggestionCard({ card }: { card: SuggestionRow }) {
         {n > 1 ? (
           <span className="tabular mono text-micro text-graphite">{n}</span>
         ) : null}
-        {/* Discovery cards and newer versions are decided one by one. */}
-        {card.suggestions.every(
+        {/* Discovery cards, newer versions and the memory card are decided
+            one by one. */}
+        {card.record.kind === MEMORY_CARD ||
+        card.suggestions.every(
           (s) => isDiscovery(s.kind) || s.kind === 'supersedes',
         ) ? null : (
           <AcceptAllButton

@@ -44,6 +44,7 @@ import {
   asFailure,
   documentKindOf,
   fileRecordOf,
+  guidanceLineOf,
   identityOf,
   invalid,
   ledgerEventOf,
@@ -62,6 +63,13 @@ import type {
   SuggestionKind,
 } from '@spaces/core/writes/suggestions/propose'
 import type { CaptureObject } from '@spaces/core/writes/ai/capture-read'
+import {
+  MemoryInvalid,
+  MemoryNotFound,
+  MemoryRefused,
+  changeMemoryInTx,
+  rememberInTx,
+} from '@spaces/core/writes/standing/write'
 import type { DomainEvent } from '@spaces/sdk'
 import { alreadyDecidedMessage } from '#/lib/inbox/held'
 import {
@@ -141,7 +149,7 @@ const KIND_LABEL: Record<SuggestionKind, string> = {
   supersedes: 'newer version',
   refile_document: 're-file',
   space_untag: 'removal from a space',
-  guidance_line: 'guidance line',
+  guidance_line: 'memory',
 }
 
 const isKind = (k: string): k is SuggestionKind => k in KIND_LABEL
@@ -335,6 +343,13 @@ export type Accepted =
       /** The table the accept appended to, and the row. */
       event: 'round' | 'mark'
       eventId: string
+    }
+  | {
+      kind: 'guidance_line'
+      suggestion: Suggestion
+      /** The live line the offer left: written now, or already said there. */
+      lineId: string
+      written: boolean
     }
 
 /**
@@ -838,6 +853,65 @@ async function acceptSpaceTagInTx(
   return { spaceId, tagged, emit }
 }
 
+// ---------- offered memory ----------
+
+/**
+ * Whether this person may see and decide an offered memory: anyone for the
+ * fund or a space, only its person when it is personal. A payload that
+ * does not read is left to the accept's own refusal.
+ */
+function decidesOffer(row: Suggestion, actor: Decider): boolean {
+  if (row.kind !== 'guidance_line') return true
+  const whom = jsonRecord(jsonRecord(row.payload).for)
+  return whom.kind !== 'person' || whom.userId === actor.id
+}
+
+/**
+ * Accept an offered memory through the memory writer, by the accepter and
+ * with this row on the line: remembered at its place, or, naming a line to
+ * replace, that line changed. Validated again here, since the space may
+ * have been archived or the line ended since the offer. A writer refusal
+ * reads as its own sentence.
+ */
+async function acceptGuidanceLineInTx(
+  tx: Tx,
+  row: Suggestion,
+  actor: Decider,
+): Promise<{ lineId: string; written: boolean }> {
+  const offer = guidanceLineOf(row.payload)
+  try {
+    const { line, written } =
+      offer.replaces === undefined
+        ? await rememberInTx(
+            tx,
+            actor.id,
+            offer.for.kind === 'fund'
+              ? { kind: 'fund' }
+              : offer.for.kind === 'space'
+                ? { kind: 'space', spaceId: offer.for.spaceId }
+                : { kind: 'mine' },
+            offer.text,
+            row.id,
+          )
+        : await changeMemoryInTx(
+            tx,
+            actor.id,
+            offer.replaces.lineId,
+            offer.text,
+            row.id,
+          )
+    return { lineId: line.id, written }
+  } catch (cause) {
+    if (
+      cause instanceof MemoryInvalid ||
+      cause instanceof MemoryNotFound ||
+      cause instanceof MemoryRefused
+    )
+      throw invalid([{ slug: 'memory', message: cause.message }])
+    throw cause
+  }
+}
+
 // ---------- task ----------
 
 /**
@@ -1228,10 +1302,29 @@ export const acceptProgram = Effect.fn('acceptProgram')(function* (
             tagged,
           } satisfies Accepted
         }
-        // Named in the queue's vocabulary before their accept paths exist:
-        // refused by name, ahead of the record check a fund's line would fail.
-        if (locked.kind === 'guidance_line')
-          throw new UnsupportedSuggestionKind({ id, kind: locked.kind })
+        // A personal offer does not exist for anyone but its person.
+        if (!decidesOffer(locked, actor)) throw new SuggestionNotFound({ id })
+        if (locked.kind === 'guidance_line') {
+          if (fields !== undefined)
+            throw invalid([
+              {
+                slug: 'fields',
+                message: 'fields: a memory is accepted whole',
+              },
+            ])
+          const { lineId, written } = await acceptGuidanceLineInTx(
+            tx,
+            locked,
+            actor,
+          )
+          const decided = await close(tx, id, 'accepted', actor)
+          return {
+            kind: 'guidance_line',
+            suggestion: decided,
+            lineId,
+            written,
+          } satisfies Accepted
+        }
         const row = anchored(locked)
         if (row.kind === 'identity') {
           if (fields !== undefined)
@@ -1641,6 +1734,9 @@ export const rejectProgram = Effect.fn('rejectProgram')(function* (
     try: () =>
       db.transaction(async (tx) => {
         const row = await close(tx, id, 'rejected', actor)
+        // A personal offer does not exist for anyone but its person; the
+        // throw rolls the close back.
+        if (!decidesOffer(row, actor)) throw new SuggestionNotFound({ id })
         const dismissal = dismissalOf(row)
         if (dismissal !== null)
           await tx

@@ -26,10 +26,10 @@ export type { WaitingSuggestion } from '../inbox/queue'
 export const listOpenSuggestionTitles = createServerFn()
   .validator(input(Schema.Struct({ entityId: uuid })))
   .handler(async ({ data }) => {
-    await requireUser()
+    const u = await requireUser()
     const { listOpenSuggestionTitlesProgram } = await import('../inbox/queue')
     const { effectFn } = await import('./effect')
-    return effectFn(listOpenSuggestionTitlesProgram)(data.entityId)
+    return effectFn(listOpenSuggestionTitlesProgram)(data.entityId, u.id)
   })
 
 export const acceptSuggestion = createServerFn({ method: 'POST' })

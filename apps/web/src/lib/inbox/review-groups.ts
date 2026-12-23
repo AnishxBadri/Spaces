@@ -14,6 +14,7 @@ import { discoverySpaceOf } from '@spaces/core/ai/discovery'
 import { spaceAnswerOf } from './space-answer'
 import { jsonRecord, jsonString } from '@spaces/core/json'
 import { isDiscoveryKind } from '@spaces/core/writes/suggestions/propose'
+import { visibleToViewer } from './offer-visible'
 
 /** Today's Review rows: the open queue counted by source and space. */
 
@@ -104,127 +105,128 @@ const spaceLabels = Effect.fn('spaceLabels')(function* () {
  * - Discovery cards never share a group with other cards: a space's
  *   discovery row counts `add_record` and `file_record` only.
  * - Groups come back largest first.
+ * - Another person's offered memory is not counted for `viewer`.
  */
-export const reviewGroupsProgram = Effect.fn('reviewGroupsProgram')(
-  function* (): Effect.fn.Return<ReviewGroup[], ReviewGroupsFailed> {
-    const open = yield* query(() =>
-      db
-        .select({
-          kind: suggestion.kind,
-          entityId: suggestion.entityId,
-          payload: suggestion.payload,
-          proposedByType: suggestion.proposedByType,
-          proposedById: suggestion.proposedById,
-          createdAt: suggestion.createdAt,
-        })
-        .from(suggestion)
-        .where(eq(suggestion.status, 'open')),
-    )
-    if (open.length === 0) return []
+export const reviewGroupsProgram = Effect.fn('reviewGroupsProgram')(function* (
+  viewer: string | null = null,
+): Effect.fn.Return<ReviewGroup[], ReviewGroupsFailed> {
+  const open = yield* query(() =>
+    db
+      .select({
+        kind: suggestion.kind,
+        entityId: suggestion.entityId,
+        payload: suggestion.payload,
+        proposedByType: suggestion.proposedByType,
+        proposedById: suggestion.proposedById,
+        createdAt: suggestion.createdAt,
+      })
+      .from(suggestion)
+      .where(and(eq(suggestion.status, 'open'), visibleToViewer(viewer))),
+  )
+  if (open.length === 0) return []
 
-    const labels = yield* spaceLabels()
-    const answerSpaceOf = (s: (typeof open)[number]): string | null =>
-      spaceAnswerOf(s)?.spaceId ?? null
-    const recordIds = [
-      ...new Set(
-        open.flatMap((s) =>
-          isDiscoveryKind(s.kind) || s.entityId === null ? [] : [s.entityId],
-        ),
+  const labels = yield* spaceLabels()
+  const answerSpaceOf = (s: (typeof open)[number]): string | null =>
+    spaceAnswerOf(s)?.spaceId ?? null
+  const recordIds = [
+    ...new Set(
+      open.flatMap((s) =>
+        isDiscoveryKind(s.kind) || s.entityId === null ? [] : [s.entityId],
       ),
-    ]
-    const filings =
-      recordIds.length === 0
-        ? []
-        : yield* query(() =>
+    ),
+  ]
+  const filings =
+    recordIds.length === 0
+      ? []
+      : yield* query(() =>
+          db
+            .select({
+              entityId: entitySpace.entityId,
+              spaceId: entitySpace.spaceId,
+            })
+            .from(entitySpace)
+            .where(inArray(entitySpace.entityId, recordIds))
+            .orderBy(asc(entitySpace.createdAt), asc(entitySpace.spaceId)),
+        )
+  const filedIn = new Map<string, string>()
+  for (const f of filings)
+    if (!filedIn.has(f.entityId) && labels.has(f.spaceId))
+      filedIn.set(f.entityId, f.spaceId)
+
+  const proposerIds = [
+    ...new Set(
+      open.flatMap((s) =>
+        s.proposedByType === 'integration' && s.proposedById !== null
+          ? [s.proposedById]
+          : [],
+      ),
+    ),
+  ].filter((id) => UUID.test(id))
+  const [integrations, tokens] =
+    proposerIds.length === 0
+      ? [[], []]
+      : yield* query(() =>
+          Promise.all([
             db
               .select({
-                entityId: entitySpace.entityId,
-                spaceId: entitySpace.spaceId,
+                id: integration.id,
+                capabilityId: integration.capabilityId,
+                manifest: integration.manifest,
               })
-              .from(entitySpace)
-              .where(inArray(entitySpace.entityId, recordIds))
-              .orderBy(asc(entitySpace.createdAt), asc(entitySpace.spaceId)),
-          )
-    const filedIn = new Map<string, string>()
-    for (const f of filings)
-      if (!filedIn.has(f.entityId) && labels.has(f.spaceId))
-        filedIn.set(f.entityId, f.spaceId)
+              .from(integration)
+              .where(inArray(integration.id, proposerIds)),
+            db
+              .select({ id: apiToken.id, name: apiToken.name })
+              .from(apiToken)
+              .where(inArray(apiToken.id, proposerIds)),
+          ]),
+        )
+  const sourceName = new Map<string, string>([
+    ...integrations.map(
+      (i) =>
+        [
+          i.id,
+          jsonString(jsonRecord(i.manifest).name) ?? i.capabilityId,
+        ] as const,
+    ),
+    ...tokens.map((t) => [t.id, t.name] as const),
+  ])
 
-    const proposerIds = [
-      ...new Set(
-        open.flatMap((s) =>
-          s.proposedByType === 'integration' && s.proposedById !== null
-            ? [s.proposedById]
-            : [],
-        ),
-      ),
-    ].filter((id) => UUID.test(id))
-    const [integrations, tokens] =
-      proposerIds.length === 0
-        ? [[], []]
-        : yield* query(() =>
-            Promise.all([
-              db
-                .select({
-                  id: integration.id,
-                  capabilityId: integration.capabilityId,
-                  manifest: integration.manifest,
-                })
-                .from(integration)
-                .where(inArray(integration.id, proposerIds)),
-              db
-                .select({ id: apiToken.id, name: apiToken.name })
-                .from(apiToken)
-                .where(inArray(apiToken.id, proposerIds)),
-            ]),
-          )
-    const sourceName = new Map<string, string>([
-      ...integrations.map(
-        (i) =>
-          [
-            i.id,
-            jsonString(jsonRecord(i.manifest).name) ?? i.capabilityId,
-          ] as const,
-      ),
-      ...tokens.map((t) => [t.id, t.name] as const),
-    ])
-
-    const groups = new Map<string, ReviewGroup>()
-    for (const s of open) {
-      const spaceId = isDiscoveryKind(s.kind)
-        ? discoverySpaceOf(s.payload)
-        : (answerSpaceOf(s) ??
-          (s.entityId === null ? null : (filedIn.get(s.entityId) ?? null)))
-      const source =
-        s.proposedByType === 'integration' && s.proposedById !== null
-          ? (sourceName.get(s.proposedById) ?? 'Integration')
-          : JUDGMENT
-      const sourceRef = sourceRefOf(s)
-      // A space's discovery cards are their own row, so it counts only add
-      // and file cards.
-      const key = `${sourceRef ?? source}|${spaceId ?? ''}${isDiscoveryKind(s.kind) ? '|discovery' : ''}`
-      const at = s.createdAt.toISOString()
-      const g = groups.get(key) ?? {
-        key,
-        spaceId,
-        spaceLabel: spaceId === null ? null : (labels.get(spaceId) ?? null),
-        source,
-        sourceRef,
-        toAdd: 0,
-        toFile: 0,
-        toReview: 0,
-        total: 0,
-        oldestAt: at,
-      }
-      if (s.kind === 'add_record') g.toAdd += 1
-      else if (s.kind === 'file_record') g.toFile += 1
-      else g.toReview += 1
-      g.total += 1
-      if (at < g.oldestAt) g.oldestAt = at
-      groups.set(key, g)
+  const groups = new Map<string, ReviewGroup>()
+  for (const s of open) {
+    const spaceId = isDiscoveryKind(s.kind)
+      ? discoverySpaceOf(s.payload)
+      : (answerSpaceOf(s) ??
+        (s.entityId === null ? null : (filedIn.get(s.entityId) ?? null)))
+    const source =
+      s.proposedByType === 'integration' && s.proposedById !== null
+        ? (sourceName.get(s.proposedById) ?? 'Integration')
+        : JUDGMENT
+    const sourceRef = sourceRefOf(s)
+    // A space's discovery cards are their own row, so it counts only add
+    // and file cards.
+    const key = `${sourceRef ?? source}|${spaceId ?? ''}${isDiscoveryKind(s.kind) ? '|discovery' : ''}`
+    const at = s.createdAt.toISOString()
+    const g = groups.get(key) ?? {
+      key,
+      spaceId,
+      spaceLabel: spaceId === null ? null : (labels.get(spaceId) ?? null),
+      source,
+      sourceRef,
+      toAdd: 0,
+      toFile: 0,
+      toReview: 0,
+      total: 0,
+      oldestAt: at,
     }
-    return [...groups.values()].sort(
-      (a, b) => b.total - a.total || a.key.localeCompare(b.key),
-    )
-  },
-)
+    if (s.kind === 'add_record') g.toAdd += 1
+    else if (s.kind === 'file_record') g.toFile += 1
+    else g.toReview += 1
+    g.total += 1
+    if (at < g.oldestAt) g.oldestAt = at
+    groups.set(key, g)
+  }
+  return [...groups.values()].sort(
+    (a, b) => b.total - a.total || a.key.localeCompare(b.key),
+  )
+})

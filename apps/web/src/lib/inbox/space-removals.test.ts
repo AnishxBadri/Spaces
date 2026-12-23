@@ -172,7 +172,7 @@ describe('a removal in Review', () => {
     })
     // A record's Waiting count includes it.
     const waiting = await Effect.runPromise(
-      listOpenSuggestionTitlesProgram(byHand),
+      listOpenSuggestionTitlesProgram(byHand, ME),
     )
     expect(waiting.count).toBe(1)
     expect(waiting.items.at(0)?.title).toBe(`Remove from ${LABEL}`)

@@ -148,6 +148,59 @@ export const criteriaHistoryOn = (db: Db, spaceIds: ReadonlyArray<string>) =>
     )
     .orderBy(asc(standingLine.spaceId), asc(standingLine.createdAt))
 
+/** What the memory writer reads of a guidance line. */
+const memoryColumns = {
+  id: standingLine.id,
+  text: standingLine.text,
+  spaceId: standingLine.spaceId,
+  userId: standingLine.userId,
+  createdBy: standingLine.createdBy,
+  createdAt: standingLine.createdAt,
+  suggestionId: standingLine.suggestionId,
+  supersedesId: standingLine.supersedesId,
+  endedAt: standingLine.endedAt,
+}
+
+/**
+ * One guidance line by id, ended or live. The writer appends
+ * `.for('update')` inside its transaction; the caller decides whose
+ * personal line it may touch.
+ */
+export const memoryLineById = (db: Db, id: string) =>
+  db
+    .select(memoryColumns)
+    .from(standingLine)
+    .where(and(eq(standingLine.id, id), eq(standingLine.kind, 'guidance')))
+
+/**
+ * The live guidance line at one place that says this sentence, ignoring case
+ * and surrounding space: what makes remembering it twice write one line.
+ * A place is the fund (both null), a space, or a person.
+ */
+export const liveMemoryMatching = (
+  db: Db,
+  place: { spaceId: string | null; userId: string | null },
+  sentence: string,
+) =>
+  db
+    .select(memoryColumns)
+    .from(standingLine)
+    .where(
+      and(
+        eq(standingLine.kind, 'guidance'),
+        isNull(standingLine.endedAt),
+        place.spaceId === null
+          ? isNull(standingLine.spaceId)
+          : eq(standingLine.spaceId, place.spaceId),
+        place.userId === null
+          ? isNull(standingLine.userId)
+          : eq(standingLine.userId, place.userId),
+        sql`lower(btrim(${standingLine.text})) = lower(btrim(${sentence}))`,
+      ),
+    )
+    .orderBy(asc(standingLine.createdAt), asc(standingLine.id))
+    .limit(1)
+
 /**
  * The live line at one address, locked for the writer's supersede: run it
  * inside the write transaction.

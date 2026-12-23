@@ -1,5 +1,5 @@
 import { Effect, Result, Schema } from 'effect'
-import { and, eq, ne, sql } from 'drizzle-orm'
+import { and, eq, isNull, ne, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import {
@@ -26,6 +26,15 @@ import type { TaskPayload } from '../../ai/task'
 import { decodeRefileDocumentPayload } from '../../documents/refile'
 import { ledgerEventPayloadSchema } from '../../ai/ledger-event'
 import type { LedgerEventPayload } from '../../ai/ledger-event'
+import {
+  guidanceLinePayloadOf,
+  guidanceLinePayloadSchema,
+} from '../../ai/guidance-line'
+import type {
+  GuidanceLineFor,
+  GuidanceLinePayload,
+} from '../../ai/guidance-line'
+import { memoryLineById } from '../standing/read'
 import type { RefileDocumentPayload } from '../../documents/refile'
 import {
   MAX_EVIDENCE,
@@ -337,6 +346,18 @@ export function ledgerEventOf(payload: Json): LedgerEventPayload {
   )
 }
 
+/** An offered memory's payload, decoded — or the validator's refusal, by field. */
+export function guidanceLineOf(payload: Json): GuidanceLinePayload {
+  const parsed = readPayload(guidanceLinePayloadSchema, payload)
+  if (parsed.success) return guidanceLinePayloadOf(parsed.data)
+  throw invalid(
+    parsed.issues.map((i) => {
+      const slug = i.path || 'guidance_line'
+      return { slug, message: `${slug}: ${i.message}` }
+    }),
+  )
+}
+
 export type ProposeInput = {
   entityId: string
   kind: RecordKind
@@ -420,6 +441,8 @@ export async function proposeWith(
   if (input.kind === 'space_tag') spaceTagOf(input.payload)
   // A task likewise: a title, a due date or none, and the record it is about.
   if (input.kind === 'task') taskOf(input.payload)
+  // An offered memory likewise; `proposeMemoryWith` is its usual door.
+  if (input.kind === 'guidance_line') guidanceLineOf(input.payload)
   // One open removal per (record, space): a second proposal while one waits
   // hands back the waiting row, whichever run asked.
   if (input.kind === 'space_untag') {
@@ -618,6 +641,128 @@ export const proposeProgram = Effect.fn('proposeProgram')(function* (
     catch: asFailure,
   })
 })
+
+// ---------- offered memory ----------
+
+/** A memory an assistant or Ask offers, by ids; the words are read here. */
+export type ProposeMemoryInput = {
+  text: string
+  for:
+    | { kind: 'fund' }
+    | { kind: 'space'; spaceId: string }
+    | { kind: 'person'; userId: string }
+  /** The live line at the same place it would replace. */
+  replacesId?: string
+  rationale?: string
+  refs?: Array<string>
+  runId?: string
+  proposedBy: Actor
+}
+
+/**
+ * Offer a memory: a `guidance_line` row and nothing else. A space's offer
+ * sits on the space's record; the fund's and a person's on none. The
+ * space must be live and the replaced line live at the same place; the
+ * space's path and the replaced wording are stored for the card to read.
+ */
+export async function proposeMemoryWith(
+  reader: Reader,
+  input: ProposeMemoryInput,
+): Promise<Suggestion> {
+  const whom: GuidanceLineFor =
+    input.for.kind === 'space'
+      ? {
+          kind: 'space',
+          spaceId: input.for.spaceId,
+          label: await liveSpaceLabel(reader, input.for.spaceId),
+        }
+      : input.for
+  const spaceId = whom.kind === 'space' ? whom.spaceId : null
+  const userId = whom.kind === 'person' ? whom.userId : null
+  const replaced =
+    input.replacesId === undefined
+      ? undefined
+      : (await memoryLineById(reader, input.replacesId)).at(0)
+  if (
+    input.replacesId !== undefined &&
+    (replaced === undefined ||
+      replaced.endedAt !== null ||
+      replaced.spaceId !== spaceId ||
+      replaced.userId !== userId)
+  )
+    throw invalid([
+      {
+        slug: 'replaces',
+        message: 'replaces: no live memory there by that id',
+      },
+    ])
+  const payload = guidanceLineOf({
+    text: input.text,
+    for: whom,
+    ...(replaced === undefined
+      ? {}
+      : { replaces: { lineId: replaced.id, text: replaced.text } }),
+  })
+  const row = (
+    await reader
+      .insert(suggestion)
+      .values({
+        entityId: spaceId,
+        kind: 'guidance_line',
+        payload,
+        rationale: input.rationale ?? null,
+        refs: input.refs ?? [],
+        runId: input.runId ?? null,
+        proposedByType: input.proposedBy.type,
+        proposedById:
+          input.proposedBy.type === 'system' ? null : input.proposedBy.id,
+      })
+      .returning()
+  ).at(0)
+  if (!row) throw new Error('suggestion insert returned no row')
+  return row
+}
+
+/** A live space's path of names, `Energy › Storage`; refused otherwise. */
+async function liveSpaceLabel(
+  reader: Reader,
+  spaceId: string,
+): Promise<string> {
+  const row = (
+    await reader
+      .select({
+        archived: sql<boolean>`exists (
+          select 1 from space arch
+          where arch.path @> ${space.path} and arch.archived_at is not null
+        )`,
+        label: sql<string>`(
+          select string_agg(e.canonical_name, ' › ' order by nlevel(a.path))
+          from space a join entity e on e.id = a.entity_id
+          where a.path @> ${space.path}
+        )`,
+      })
+      .from(space)
+      .innerJoin(entity, eq(entity.id, space.entityId))
+      .where(and(eq(space.entityId, spaceId), isNull(entity.mergedIntoId)))
+  ).at(0)
+  if (!row || row.archived)
+    throw new EntityNotFound({
+      entityId: spaceId,
+      message: 'That space no longer exists',
+    })
+  return row.label
+}
+
+export const proposeMemoryProgram = Effect.fn('proposeMemoryProgram')(
+  function* (
+    input: ProposeMemoryInput,
+  ): Effect.fn.Return<Suggestion, SuggestionFailure> {
+    return yield* Effect.tryPromise({
+      try: () => proposeMemoryWith(db, input),
+      catch: asFailure,
+    })
+  },
+)
 
 // ---------- discovery cards ----------
 

@@ -67,10 +67,10 @@ export function decisionWords(
       const claim = page === null ? null : readIdentityPayload(item.payload)
       return words(claim === null ? 'Accept' : `File under ${claim.name}`)
     }
-    // `guidance_line` has no accept path yet; accept refuses it by name.
+    case 'guidance_line':
+      return words('Remember')
     case 'attribute_patch':
     case 'document_kind':
-    case 'guidance_line':
       return words('Accept')
   }
 }

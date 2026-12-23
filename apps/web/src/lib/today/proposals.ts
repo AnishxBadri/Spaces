@@ -19,6 +19,7 @@ import { formatDay, formatNumber } from '@spaces/core/format'
 import type { Json } from '@spaces/core/json'
 import { fmtMoney } from '@spaces/core/portfolio/format'
 import { decisionWords } from '#/lib/inbox/decision-words'
+import { MEMORY_CARD, memoryOfferLines } from '#/lib/inbox/memory-offer'
 import { ITEM_SKIPPED, taskAddedLabel } from '#/lib/tasks/write-up'
 import type {
   CapturedPage,
@@ -285,9 +286,8 @@ export function proposalLine(item: SuggestionItem, at: LineContext): string {
         ? 'Remove from space'
         : `May no longer belong in ${removal.label}`
     }
-    // No accept path or payload reader yet: the kind's word.
     case 'guidance_line':
-      return 'Guidance'
+      return memoryOfferLines(item.payload)?.join(' · ') ?? 'Memory'
   }
 }
 
@@ -378,7 +378,8 @@ function recordLeaf(
     primary: option === null ? words.accept : 'Add option',
     dismiss: words.reject,
     dismissTitle: words.rejectTitle,
-    review: { record: record.id },
+    // Offered memory with no record opens Review whole.
+    review: record.kind === MEMORY_CARD ? {} : { record: record.id },
     target: {
       kind: 'suggestion',
       item,

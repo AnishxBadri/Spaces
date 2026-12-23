@@ -22,7 +22,7 @@ const KIND_TITLES: Record<SuggestionKind, string> = {
   supersedes: 'Newer version',
   refile_document: 'Re-file',
   space_untag: 'Remove from space',
-  guidance_line: 'Guidance',
+  guidance_line: 'Memory',
 }
 
 export function waitingTitle(
