@@ -33,8 +33,19 @@ import {
   spaceMapProgram,
 } from './tools-read'
 import { recordUrl } from './record-url'
+import {
+  AGENDA_MAX,
+  listMeetingsToolProgram,
+  listTasksToolProgram,
+} from './tools-agenda'
+import { isCalendarDate } from '#/lib/ask/cards'
 import { MAP_BUDGET_DEFAULT, MAP_DEPTH_DEFAULT } from './space-map'
-import { decoderFor, modelSchema, toolInputSchema } from './input-schema'
+import {
+  ISO_DAY,
+  decoderFor,
+  modelSchema,
+  toolInputSchema,
+} from './input-schema'
 import type { ToolInputSchema } from './input-schema'
 import { advertise } from '#/lib/schema-keywords'
 import { between, int } from '@spaces/core/attributes/registry'
@@ -187,6 +198,20 @@ const nonEmpty = Schema.String.check(Schema.isMinLength(1))
 /** A record by id or exact name; resolved by `resolveEntityRefProgram`. */
 const recordRef = nonEmpty.annotate({
   description: 'Record id, or the exact name (case is ignored)',
+})
+
+/** A calendar day; one that is not a day is refused in a sentence. */
+const day = Schema.String.check(
+  Schema.makeFilter(
+    (s: string) =>
+      isCalendarDate(s) || `"${s}" is not a day; give one as YYYY-MM-DD`,
+    { toJsonSchema: () => ({ pattern: ISO_DAY.source }) },
+  ),
+)
+
+const whose = Schema.Literals(['mine', 'everyone']).annotate({
+  description:
+    'mine (the default): the owner’s own, as the page’s Mine reads; everyone: the whole team’s',
 })
 
 /** The entity a context ref belongs to, when it names one. */
@@ -531,6 +556,95 @@ const listSpaces = defineTool({
   }),
 })
 
+// What is on a person's plate: the Tasks and Meetings pages' own reads.
+const listTasks = defineTool({
+  name: 'list_tasks',
+  title: 'Tasks',
+  description: `Tasks as the Tasks page reads them, as the token’s owner: open ones soonest due first (no due day last), done ones most recently done first, at most ${String(AGENDA_MAX)}, with total counting every match. Each carries its id, its text, its due day, the assignee’s name, whether it is done and when, and the records it is about, each with its id, name and url (its page in Spaces). due narrows open tasks only: overdue is before today, this_week is today through Sunday, or {from, to} days, both included. Days are UTC; today is in the answer. An unknown record is refused by name.`,
+  decoder: Schema.Struct({
+    whose: Schema.optional(whose),
+    status: Schema.optional(
+      Schema.Literals(['open', 'done']).annotate({
+        description: 'open (the default) or done',
+      }),
+    ),
+    due: Schema.optional(
+      Schema.Union([
+        Schema.Literals(['overdue', 'today', 'this_week']),
+        Schema.Struct({ from: day, to: day }),
+      ]).annotate({
+        description:
+          'overdue, today, this_week, or {from, to} as YYYY-MM-DD days; open tasks only',
+      }),
+    ),
+    about: Schema.optional(
+      recordRef.annotate({
+        description:
+          'Only the tasks about this record: its id, or the exact name (case is ignored)',
+      }),
+    ),
+  }),
+  annotations: readOnly,
+  writes: null,
+  run: (caller, input) => listTasksToolProgram({ id: caller.userId }, input),
+  touches: (out) => out.tasks.flatMap((t) => t.about.map((r) => r.id)),
+  found: (out) => out.total,
+  input: ({ whose: w, status, due, about }) =>
+    [
+      w ?? 'mine',
+      status ?? 'open',
+      due === undefined
+        ? undefined
+        : typeof due === 'string'
+          ? due
+          : `${due.from}…${due.to}`,
+      about === undefined ? undefined : `about ${about}`,
+    ]
+      .filter((part) => part !== undefined)
+      .join(' '),
+})
+
+const listMeetings = defineTool({
+  name: 'list_meetings',
+  title: 'Meetings',
+  description: `Meetings as the Meetings page reads them, as the token’s owner: those starting on a day from \`from\` through \`to\` (default today and the six days after it), in time order, at most ${String(AGENDA_MAX)}, with total counting every match; cancelled ones are listed and marked. Each carries its id, title, start and end, the people in it by name, the records it is linked to (each with its id, name and url), its write-up (id, title and url) or null when there is none the owner may read, whether it is cancelled, and its url, the meeting in Spaces. Days are UTC. An unknown record is refused by name.`,
+  decoder: Schema.Struct({
+    from: Schema.optional(
+      day.annotate({ description: 'First day, YYYY-MM-DD; default today' }),
+    ),
+    to: Schema.optional(
+      day.annotate({
+        description:
+          'Last day, YYYY-MM-DD, included; default six days after from',
+      }),
+    ),
+    whose: Schema.optional(whose),
+    with: Schema.optional(
+      recordRef.annotate({
+        description:
+          'Only the meetings linked to this record: its id, or the exact name (case is ignored)',
+      }),
+    ),
+  }),
+  annotations: readOnly,
+  writes: null,
+  run: (caller, input) => listMeetingsToolProgram({ id: caller.userId }, input),
+  touches: (out) =>
+    out.meetings.flatMap((m) => [
+      ...m.records.map((r) => r.id),
+      ...(m.writeUp === null ? [] : [m.writeUp.id]),
+    ]),
+  found: (out) => out.total,
+  input: ({ from, to, whose: w, with: other }) =>
+    [
+      w ?? 'mine',
+      `${from ?? 'today'}…${to ?? '+6d'}`,
+      other === undefined ? undefined : `with ${other}`,
+    ]
+      .filter((part) => part !== undefined)
+      .join(' '),
+})
+
 export const MCP_TOOLS: ReadonlyArray<RegisteredTool> = [
   getContext,
   getRecord,
@@ -541,6 +655,8 @@ export const MCP_TOOLS: ReadonlyArray<RegisteredTool> = [
   holdingDetail,
   listRegistry,
   listSpaces,
+  listTasks,
+  listMeetings,
 ]
 
 /**

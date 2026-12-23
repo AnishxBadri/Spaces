@@ -22,7 +22,12 @@ import { DONE_WINDOW } from './bands'
 import type { TasksTab } from './bands'
 import type { DueDay } from './due'
 import type { TaskDue, TaskSort, TasksFilters } from './filter'
-import { tabSql, taskFilterConditions, taskSearchSql } from './filter-sql'
+import {
+  dueBetweenSql,
+  tabSql,
+  taskFilterConditions,
+  taskSearchSql,
+} from './filter-sql'
 import { TASK_RECORD_KINDS } from './kinds'
 import type { TaskWriteUp } from './write-up'
 
@@ -93,6 +98,8 @@ export type TasksQuery = {
   assignedTo?: string | undefined
   /** `Due`, on Open only: any of these, against `today`. */
   due?: ReadonlyArray<TaskDue> | undefined
+  /** On Open only: the tasks due from one day through another, ANDed with `due`. */
+  dueBetween?: { from: string; to: string } | undefined
   /** The reader: a task names its write-up only to someone who may read it. */
   reader?: string | undefined
   /** `Made by`: the member who made the task. */
@@ -308,8 +315,13 @@ export const listTasksProgram = Effect.fn('listTasksProgram')(function* (
   const mine =
     assignee === undefined ? undefined : eq(task.assigneeId, assignee)
 
-  const narrowedTo = (on: TasksTab) =>
-    taskFilterConditions(filters, { tab: on, today })
+  const between = params.dueBetween
+  const narrowedTo = (on: TasksTab) => [
+    ...taskFilterConditions(filters, { tab: on, today }),
+    on === 'open' && between !== undefined
+      ? dueBetweenSql(between.from, between.to)
+      : undefined,
+  ]
   const tabWhere = and(tabSql(tab), mine)
   const listWhere = and(tabWhere, ...narrowedTo(tab), searched ?? undefined)
   // `Open n` follows the filters but not the search, as Files' tabs do: the

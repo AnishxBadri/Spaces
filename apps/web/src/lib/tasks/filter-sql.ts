@@ -41,6 +41,10 @@ export function dueSql(value: TaskDue, today: string): SQL {
   }
 }
 
+/** The tasks due on a day from `from` through `to`, both included. */
+export const dueBetweenSql = (from: string, to: string): SQL =>
+  sql`(${task.dueDate} between ${from}::date and ${to}::date)`
+
 /**
  * The search as a prefix query over `tsv`: each word the reader typed must
  * begin a word of the task, so `ohm` finds `Ohm Grid` while it is typed.

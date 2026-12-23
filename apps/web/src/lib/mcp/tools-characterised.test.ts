@@ -437,6 +437,49 @@ const ROWS: ReadonlyArray<Row> = [
   ['list_spaces', 'a fractional depth', { depth: 1.5 }, REFUSED],
   ['list_spaces', 'a budget too small', { budget: 499 }, REFUSED],
   ['list_spaces', 'a budget too large', { budget: 20_001 }, REFUSED],
+
+  ['list_tasks', 'nothing asked', {}, {}],
+  [
+    'list_tasks',
+    'everyone’s done tasks about a record',
+    { whose: 'everyone', status: 'done', about: 'Acme' },
+    { whose: 'everyone', status: 'done', about: 'Acme' },
+  ],
+  ['list_tasks', 'overdue', { due: 'overdue' }, { due: 'overdue' }],
+  ['list_tasks', 'this week', { due: 'this_week' }, { due: 'this_week' }],
+  [
+    'list_tasks',
+    'a range of days',
+    { due: { from: '2026-01-01', to: '2026-01-31' } },
+    { due: { from: '2026-01-01', to: '2026-01-31' } },
+  ],
+  [
+    'list_tasks',
+    'a range with a day that is not a day',
+    { due: { from: '2026-02-30', to: '2026-03-01' } },
+    REFUSED,
+  ],
+  [
+    'list_tasks',
+    'a range with no end',
+    { due: { from: '2026-01-01' } },
+    REFUSED,
+  ],
+  ['list_tasks', 'a window not offered', { due: 'tomorrow' }, REFUSED],
+  ['list_tasks', 'whose not offered', { whose: 'theirs' }, REFUSED],
+  ['list_tasks', 'a status not offered', { status: 'all' }, REFUSED],
+  ['list_tasks', 'an empty about', { about: '' }, REFUSED],
+
+  ['list_meetings', 'nothing asked', {}, {}],
+  [
+    'list_meetings',
+    'everyone’s, with a record, over days',
+    { from: '2026-01-01', to: '2026-01-07', whose: 'everyone', with: 'Acme' },
+    { from: '2026-01-01', to: '2026-01-07', whose: 'everyone', with: 'Acme' },
+  ],
+  ['list_meetings', 'a day that is not a day', { from: '2026-13-01' }, REFUSED],
+  ['list_meetings', 'a timestamp', { to: '2026-01-07T00:00:00Z' }, REFUSED],
+  ['list_meetings', 'an empty with', { with: '' }, REFUSED],
 ]
 
 const CARD_ROWS: ReadonlyArray<Row> = [
@@ -1525,6 +1568,111 @@ const TOOLS_LIST = {
           },
         },
         $schema: 'http://json-schema.org/draft-07/schema#',
+        additionalProperties: false,
+      },
+      annotations: {
+        readOnlyHint: true,
+        openWorldHint: false,
+      },
+      execution: {
+        taskSupport: 'forbidden',
+      },
+    },
+    {
+      name: 'list_tasks',
+      title: 'Tasks',
+      description:
+        'Tasks as the Tasks page reads them, as the token’s owner: open ones soonest due first (no due day last), done ones most recently done first, at most 50, with total counting every match. Each carries its id, its text, its due day, the assignee’s name, whether it is done and when, and the records it is about, each with its id, name and url (its page in Spaces). due narrows open tasks only: overdue is before today, this_week is today through Sunday, or {from, to} days, both included. Days are UTC; today is in the answer. An unknown record is refused by name.',
+      inputSchema: {
+        $schema: 'http://json-schema.org/draft-07/schema#',
+        type: 'object',
+        properties: {
+          whose: {
+            type: 'string',
+            enum: ['mine', 'everyone'],
+            description:
+              'mine (the default): the owner’s own, as the page’s Mine reads; everyone: the whole team’s',
+          },
+          status: {
+            type: 'string',
+            enum: ['open', 'done'],
+            description: 'open (the default) or done',
+          },
+          due: {
+            anyOf: [
+              {
+                type: 'string',
+                enum: ['overdue', 'today', 'this_week'],
+              },
+              {
+                type: 'object',
+                properties: {
+                  from: {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+                  },
+                  to: {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+                  },
+                },
+                required: ['from', 'to'],
+                additionalProperties: false,
+              },
+            ],
+            description:
+              'overdue, today, this_week, or {from, to} as YYYY-MM-DD days; open tasks only',
+          },
+          about: {
+            type: 'string',
+            minLength: 1,
+            description:
+              'Only the tasks about this record: its id, or the exact name (case is ignored)',
+          },
+        },
+        additionalProperties: false,
+      },
+      annotations: {
+        readOnlyHint: true,
+        openWorldHint: false,
+      },
+      execution: {
+        taskSupport: 'forbidden',
+      },
+    },
+    {
+      name: 'list_meetings',
+      title: 'Meetings',
+      description:
+        'Meetings as the Meetings page reads them, as the token’s owner: those starting on a day from `from` through `to` (default today and the six days after it), in time order, at most 50, with total counting every match; cancelled ones are listed and marked. Each carries its id, title, start and end, the people in it by name, the records it is linked to (each with its id, name and url), its write-up (id, title and url) or null when there is none the owner may read, whether it is cancelled, and its url, the meeting in Spaces. Days are UTC. An unknown record is refused by name.',
+      inputSchema: {
+        $schema: 'http://json-schema.org/draft-07/schema#',
+        type: 'object',
+        properties: {
+          from: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+            description: 'First day, YYYY-MM-DD; default today',
+          },
+          to: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+            description:
+              'Last day, YYYY-MM-DD, included; default six days after from',
+          },
+          whose: {
+            type: 'string',
+            enum: ['mine', 'everyone'],
+            description:
+              'mine (the default): the owner’s own, as the page’s Mine reads; everyone: the whole team’s',
+          },
+          with: {
+            type: 'string',
+            minLength: 1,
+            description:
+              'Only the meetings linked to this record: its id, or the exact name (case is ignored)',
+          },
+        },
         additionalProperties: false,
       },
       annotations: {

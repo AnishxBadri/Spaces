@@ -232,6 +232,20 @@ const stripEmails = (r: LinkedRecord): MeetingRecord => ({
   objectSlug: r.objectSlug,
 })
 
+/**
+ * Every live record edged to each meeting, by name: what a list row's one
+ * `record` leaves out.
+ */
+export const meetingRecordsProgram = (ids: ReadonlyArray<string>) =>
+  recordsOf(ids).pipe(
+    Effect.map(
+      (linked) =>
+        new Map(
+          [...linked].map(([id, records]) => [id, records.map(stripEmails)]),
+        ),
+    ),
+  )
+
 /** The artifact roles on each interaction. */
 const artifactRolesOf = (ids: ReadonlyArray<string>) =>
   ids.length === 0
