@@ -20,6 +20,7 @@ import {
   filingsMessage,
   removeImportFilingsProgram,
 } from '#/lib/import/filings'
+import { logFailure } from '#/lib/failures'
 import { readHeldBeacon } from './held'
 import type { HeldDecision } from './held'
 
@@ -75,6 +76,16 @@ export type HeldOutcome =
 const done = (already: boolean): HeldOutcome => ({ ok: true, already })
 const refused = (message: string): HeldOutcome => ({ ok: false, message })
 
+/**
+ * A failure as the person sees it, its cause logged first: past the hold no
+ * server fn is left to log it. A refusal carries no cause and logs nothing.
+ */
+const failed = (failure: unknown, message: string) =>
+  Effect.sync(() => {
+    logFailure(failure)
+    return refused(message)
+  })
+
 /** Who a held decision runs as; an option is a registry change, admins only. */
 export type HeldActor = { id: string; admin: boolean }
 
@@ -98,7 +109,7 @@ export const runHeldDecisionProgram = Effect.fn('runHeldDecisionProgram')(
         if (r._tag === 'Success') return done(false)
         return r.failure instanceof SuggestionNotOpen
           ? done(true)
-          : refused(suggestionMessage(r.failure))
+          : yield* failed(r.failure, suggestionMessage(r.failure))
       }
       case 'accept-column': {
         const r = yield* Effect.result(
@@ -110,7 +121,7 @@ export const runHeldDecisionProgram = Effect.fn('runHeldDecisionProgram')(
         )
         return r._tag === 'Success'
           ? done(false)
-          : refused(suggestionMessage(r.failure))
+          : yield* failed(r.failure, suggestionMessage(r.failure))
       }
       case 'dismiss-duplicate': {
         const r = yield* Effect.result(
@@ -118,7 +129,7 @@ export const runHeldDecisionProgram = Effect.fn('runHeldDecisionProgram')(
         )
         return r._tag === 'Success'
           ? done(!r.success)
-          : refused(r.failure.message)
+          : yield* failed(r.failure, r.failure.message)
       }
       case 'apply-card':
       case 'skip-card': {
@@ -127,7 +138,7 @@ export const runHeldDecisionProgram = Effect.fn('runHeldDecisionProgram')(
         const r = yield* Effect.result(program(actorId, decision.suggestionId))
         return r._tag === 'Success'
           ? done(false)
-          : refused(askMessage(r.failure))
+          : yield* failed(r.failure, askMessage(r.failure))
       }
       case 'add-option': {
         if (!by.admin) return refused('Admins only')
@@ -140,7 +151,7 @@ export const runHeldDecisionProgram = Effect.fn('runHeldDecisionProgram')(
         )
         return r._tag === 'Success'
           ? done(false)
-          : refused(attributeRunMessage(r.failure))
+          : yield* failed(r.failure, attributeRunMessage(r.failure))
       }
       case 'remove-import-filings': {
         const r = yield* Effect.result(
@@ -152,7 +163,7 @@ export const runHeldDecisionProgram = Effect.fn('runHeldDecisionProgram')(
         )
         return r._tag === 'Success'
           ? done(r.success.removed === 0)
-          : refused(filingsMessage(r.failure))
+          : yield* failed(r.failure, filingsMessage(r.failure))
       }
     }
   },

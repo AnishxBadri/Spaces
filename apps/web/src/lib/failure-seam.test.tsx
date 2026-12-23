@@ -198,3 +198,38 @@ describe('a dismiss the driver refuses', () => {
     expect(wire(sent)).not.toContain('duplicate_candidate')
   })
 })
+
+describe('a held dismiss the driver refuses', () => {
+  it('says the plain line and leaves the driver’s error in the log', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { db } = await import('@spaces/db')
+    const driver = Object.assign(
+      new Error('update "duplicate_candidate" violates check constraint'),
+      { code: '23514', severity: 'ERROR' },
+    )
+    vi.spyOn(db, 'update').mockImplementation(() => {
+      throw driver
+    })
+    const { runHeldDecisionProgram } = await import('#/lib/inbox/held-commit')
+
+    const outcome = await Effect.runPromise(
+      runHeldDecisionProgram(
+        {
+          verb: 'dismiss-duplicate',
+          candidateId: '0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11',
+        },
+        { id: 'held-dismisser', admin: false },
+      ),
+    )
+
+    expect(outcome).toEqual({
+      ok: false,
+      message: 'Could not dismiss the pair',
+    })
+    expect(log).toHaveBeenCalledTimes(1)
+    expect(log).toHaveBeenCalledWith(
+      '[DuplicateDismissFailed] Could not dismiss the pair',
+      driver,
+    )
+  })
+})
