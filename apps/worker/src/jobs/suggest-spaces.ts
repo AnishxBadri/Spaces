@@ -10,8 +10,9 @@ import { JobPermanent } from '../run-job'
 import type { JobDef } from '../run-job'
 
 /**
- * entity.suggest-spaces: space-tag suggestions, enqueued only by the Spaces
- * rail's "Suggest spaces".
+ * entity.suggest-spaces: space-tag suggestions, enqueued by the Spaces
+ * rail's "Suggest spaces" and, one job per company, by an import's batch
+ * report (`batchId`, which its proposals carry as their origin).
  * - Every failure is permanent: an unreachable provider, an unrouted lane or a
  *   sensitive record on a cloud route is not fixed by a retry, and each
  *   retried model call costs.
@@ -21,6 +22,8 @@ import type { JobDef } from '../run-job'
 const suggestSpacesData = Schema.Struct({
   entityId: uuid,
   userId: nonEmpty,
+  /** Set by an import's batch report: the batch that asked. */
+  batchId: Schema.optional(uuid),
 })
 
 export type SuggestSpacesData = typeof suggestSpacesData.Type
@@ -30,7 +33,12 @@ export const runSuggestSpaces = (
   data: SuggestSpacesData,
   seam: Pick<SuggestSpacesInput, 'model'> = {},
 ) =>
-  suggestSpacesProgram({ ...data, ...seam }).pipe(
+  suggestSpacesProgram({
+    entityId: data.entityId,
+    userId: data.userId,
+    ...(data.batchId === undefined ? {} : { batchId: data.batchId }),
+    ...seam,
+  }).pipe(
     Effect.tap((r) =>
       Effect.sync(() => {
         console.log(

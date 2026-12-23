@@ -657,6 +657,44 @@ export const getImportReceipt = createServerFn()
     }
   })
 
+export type {
+  ImportSpaceQuestion,
+  ImportSpacesPressed,
+} from '../import/space-question'
+
+/**
+ * The batch report's `Suggest spaces for n companies` and its tally of
+ * companies asked; null when the report draws neither.
+ */
+export const getImportSpaceQuestion = createServerFn()
+  .validator(batchInput)
+  .handler(async ({ data }) => {
+    const u = await requireUser()
+    const { loadImportSpaceQuestionProgram, spaceQuestionMessage } =
+      await import('../import/space-question')
+    const { effectFn } = await import('./effect')
+    try {
+      return await effectFn(loadImportSpaceQuestionProgram)(data.batchId, u.id)
+    } catch (failure) {
+      throw new Error(spaceQuestionMessage(failure))
+    }
+  })
+
+/**
+ * Press `Suggest spaces for n companies`: one `Suggest spaces` job for each
+ * company of the batch in no space and not yet asked. Every refusal comes
+ * back as a sentence.
+ */
+export const suggestImportSpaces = createServerFn({ method: 'POST' })
+  .validator(batchInput)
+  .handler(async ({ data }) => {
+    const u = await requireUser()
+    const { pressImportSpacesProgram } =
+      await import('../import/space-question')
+    const { effectFn } = await import('./effect')
+    return effectFn(pressImportSpacesProgram)(data.batchId, u.id)
+  })
+
 /**
  * `Remove these filings` for one space, once its hold runs out: the batch's
  * own filings that are still there come out, and nothing else.

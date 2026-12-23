@@ -9,6 +9,47 @@ import type { InboxRow, SuggestionItem, SuggestionRow } from '#/lib/inbox/queue'
 
 const uuid = Schema.String.check(Schema.isUUID())
 
+/**
+ * Rows one group write decides in one request. A group may be larger (an
+ * import proposes a space for every company it brought), so the hold keeps
+ * the whole group as one decision, one Undo, and its write is these calls
+ * in turn (`writeHeldGroup`).
+ */
+export const GROUP_CALL_MAX = 500
+
+/**
+ * The most rows one held group decision names: what the beacon still
+ * carries when the page goes before the hold runs out.
+ */
+const HELD_GROUP_MAX = 5_000
+
+const groupIds = (max: number) =>
+  Schema.Array(uuid).check(Schema.isMinLength(1), Schema.isMaxLength(max))
+
+/** One group write's body: what `decideSuggestionGroup` takes. */
+export const groupCallSchema = Schema.Struct({
+  verb: Schema.Literals(['accept-group', 'dismiss-group']),
+  ids: groupIds(GROUP_CALL_MAX),
+})
+
+type GroupCall = typeof groupCallSchema.Type
+
+/**
+ * A held group's write once its hold runs out: its ids in calls of at most
+ * `GROUP_CALL_MAX`, in order, each awaited before the next. A refused call
+ * stops the rest, and the toast shows its sentence.
+ */
+export async function writeHeldGroup(
+  decision: GroupCall,
+  call: (body: GroupCall) => Promise<unknown>,
+): Promise<void> {
+  for (let at = 0; at < decision.ids.length; at += GROUP_CALL_MAX)
+    await call({
+      verb: decision.verb,
+      ids: decision.ids.slice(at, at + GROUP_CALL_MAX),
+    })
+}
+
 const heldDecisionSchema = Schema.Union([
   Schema.Struct({ verb: Schema.Literal('accept'), id: uuid }),
   Schema.Struct({ verb: Schema.Literal('dismiss'), id: uuid }),
@@ -36,17 +77,11 @@ const heldDecisionSchema = Schema.Union([
   // each decided on its own when the hold runs out.
   Schema.Struct({
     verb: Schema.Literal('accept-group'),
-    ids: Schema.Array(uuid).check(
-      Schema.isMinLength(1),
-      Schema.isMaxLength(500),
-    ),
+    ids: groupIds(HELD_GROUP_MAX),
   }),
   Schema.Struct({
     verb: Schema.Literal('dismiss-group'),
-    ids: Schema.Array(uuid).check(
-      Schema.isMinLength(1),
-      Schema.isMaxLength(500),
-    ),
+    ids: groupIds(HELD_GROUP_MAX),
   }),
   // An import batch's `Remove these filings`, for one space.
   Schema.Struct({

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { Effect } from 'effect'
-import { eq } from 'drizzle-orm'
+import { Effect, Schema } from 'effect'
+import { eq, inArray } from 'drizzle-orm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@spaces/db'
 import { entity, entitySpace, space, suggestion } from '@spaces/db/schema'
@@ -8,7 +8,14 @@ import { user } from '@spaces/db/schema/auth'
 import { proposeProgram } from '@spaces/core/writes/suggestions/propose'
 import type { SpaceTagPayload } from '@spaces/core/ai/space-tag'
 import { HOLD_MS, createHeldDecisions } from '#/lib/held-decisions'
-import { heldView, withoutHeld } from './held'
+import {
+  GROUP_CALL_MAX,
+  groupCallSchema,
+  heldView,
+  readHeldBeacon,
+  withoutHeld,
+  writeHeldGroup,
+} from './held'
 import type { HeldDecision } from './held'
 import { listInboxProgram } from './queue'
 import type { InboxRow } from './queue'
@@ -214,5 +221,64 @@ describe('Accept all behind the hold', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('a group past one call’s size', () => {
+  it('holds as one decision, and its write decides every row a call at a time', async () => {
+    const n = GROUP_CALL_MAX + 1
+    const companies = (
+      await db
+        .insert(entity)
+        .values(
+          Array.from({ length: n }, (_, i) => ({
+            kind: 'company' as const,
+            canonicalName: `Bulk ${String(i)}`,
+          })),
+        )
+        .returning({ id: entity.id })
+    ).map((r) => r.id)
+    const origin = { kind: 'import', batchId: randomUUID() } as const
+    const many = (
+      await db
+        .insert(suggestion)
+        .values(
+          companies.map((entityId) => ({
+            entityId,
+            kind: 'space_tag' as const,
+            payload: { spaceId: storage, label: 'Energy / Storage', origin },
+            rationale: 'Bulk.',
+            proposedByType: 'system' as const,
+          })),
+        )
+        .returning({ id: suggestion.id })
+    ).map((r) => r.id)
+
+    // The beacon still carries the whole group as one decision.
+    const decision = { verb: 'dismiss-group', ids: many } as const
+    expect(readHeldBeacon({ decisions: [decision] })).toEqual([decision])
+
+    const decode = Schema.decodeUnknownSync(groupCallSchema)
+    expect(() => decode(decision)).toThrow()
+    const sizes: Array<number> = []
+    await writeHeldGroup(decision, async (body) => {
+      // Each call is one the server fn accepts.
+      const call = decode(body)
+      sizes.push(call.ids.length)
+      const out = await Effect.runPromise(
+        runHeldDecisionProgram(
+          { verb: call.verb, ids: [...call.ids] },
+          { id: actorId, admin: false },
+        ),
+      )
+      expect(out.ok).toBe(true)
+    })
+    expect(sizes).toEqual([GROUP_CALL_MAX, 1])
+    const decided = await db
+      .select({ status: suggestion.status })
+      .from(suggestion)
+      .where(inArray(suggestion.id, many))
+    expect(decided.every((d) => d.status === 'rejected')).toBe(true)
+    expect(decided).toHaveLength(n)
   })
 })

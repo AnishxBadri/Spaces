@@ -1,7 +1,7 @@
 import { Schema } from 'effect'
 import { number, object, readFirst, text } from './decode'
 import { spaceOriginSchema } from './space-tag'
-import type { SpaceTagOrigin } from './space-tag'
+import type { RecheckOrigin } from './space-tag'
 
 /**
  * The `suggestion(kind: 'space_untag')` payload: a space a record is filed
@@ -34,7 +34,7 @@ export type SpaceUntagPayload = {
   spaceId: string
   label: string
   confidence?: number
-  origin: SpaceTagOrigin
+  origin: RecheckOrigin
 }
 
 /** A stored payload read as a removal, or null when it is not one. */

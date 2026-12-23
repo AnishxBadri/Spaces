@@ -525,6 +525,10 @@ const ROWS: ReadonlyArray<Row> = [
     { batchId: ID },
     { batchId: ID, filter: 'all' },
   ],
+  ['getImportSpaceQuestion', 'a batch', { batchId: ID }, { batchId: ID }],
+  ['getImportSpaceQuestion', 'a bad batch', { batchId: 'x' }, REFUSED],
+  ['suggestImportSpaces', 'a batch', { batchId: ID }, { batchId: ID }],
+  ['suggestImportSpaces', 'no batch', {}, REFUSED],
 ]
 
 describe('imports', () => {

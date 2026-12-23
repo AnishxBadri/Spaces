@@ -30,6 +30,7 @@ import {
   MissingRateLine,
   ReceiptHeader,
   ReceiptLedger,
+  ReceiptSpaceQuestion,
   ReceiptSpaces,
   ReceiptStrip,
   VoidLine,
@@ -49,6 +50,7 @@ import {
   getImportMapping,
   getImportPreview,
   getImportReceipt,
+  getImportSpaceQuestion,
   getLedgerImport,
   listObjects,
   mapImportColumn,
@@ -91,16 +93,27 @@ export const Route = createFileRoute('/_app/import_/$batchId')({
     const ledgerRead = batchRead.then((b) =>
       b.mode === 'ledger' ? getLedgerImport({ data: { batchId } }) : null,
     )
-    const [batch, objects, mapping, preview, ledger, receipt] =
+    const receiptRead = getImportReceipt({
+      data: { batchId, filter: deps.outcome },
+    })
+    // The space question is offered once the commit has settled; while it
+    // runs the receipt is re-read every 1.5 s and the offer is not drawn.
+    const questionRead = receiptRead.then((r) =>
+      r === null || r.running
+        ? null
+        : getImportSpaceQuestion({ data: { batchId } }),
+    )
+    const [batch, objects, mapping, preview, ledger, receipt, question] =
       await Promise.all([
         batchRead,
         listObjects(),
         getImportMapping({ data: { batchId } }),
         getImportPreview({ data: { batchId, filter: deps.show } }),
         ledgerRead,
-        getImportReceipt({ data: { batchId, filter: deps.outcome } }),
+        receiptRead,
+        questionRead,
       ])
-    return { batch, objects, mapping, preview, ledger, receipt }
+    return { batch, objects, mapping, preview, ledger, receipt, question }
   },
   component: ImportBatchPage,
 })
@@ -111,7 +124,7 @@ function extensionOf(filename: string): string {
 }
 
 function ImportBatchPage() {
-  const { batch, objects, mapping, preview, ledger, receipt } =
+  const { batch, objects, mapping, preview, ledger, receipt, question } =
     Route.useLoaderData()
   const router = useRouter()
   const navigate = useNavigate()
@@ -405,6 +418,7 @@ function ImportBatchPage() {
               batchId={batch.id}
               running={receipt.running}
             />
+            <ReceiptSpaceQuestion question={question} batchId={batch.id} />
           </div>
           <div className="px-(--inset)">
             {receipt.ledger ? (

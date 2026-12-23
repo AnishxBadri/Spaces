@@ -48,10 +48,15 @@ export type RunStepInput = {
   credentialId: string | null
   /** The record this step asked about, in a run that walks many. */
   subject?: string
-  /** No call was made: the record may not reach the lane's route. */
-  skipped?: 'sensitive'
+  /**
+   * No call was made: the record may not reach the lane's route, or nothing
+   * was left to propose it.
+   */
+  skipped?: 'sensitive' | 'settled'
   /** A re-check asked whether a filed record still belongs. */
   question?: 'still'
+  /** The import batch whose offer asked the question. */
+  batch?: string
 }
 
 /** What any lane call answered, as far as a step needs to know. */
@@ -145,6 +150,7 @@ export const addStepProgram = Effect.fn('addStep')(function* (
     ...(input.subject === undefined ? {} : { subject: input.subject }),
     ...(input.skipped === undefined ? {} : { skipped: input.skipped }),
     ...(input.question === undefined ? {} : { question: input.question }),
+    ...(input.batch === undefined ? {} : { batch: input.batch }),
   }
   yield* write(() =>
     db

@@ -730,7 +730,28 @@ const table: ReadonlyArray<
   ],
   ['restoreBytesData', fetchRemoteBytes.schema, oneId('documentId')],
   ['rollInteractionStatsData', rollInteractionStats.schema, scheduledRows],
-  ['suggestSpacesData', suggestSpaces.schema, documentAndUser('entityId')],
+  [
+    'suggestSpacesData',
+    suggestSpaces.schema,
+    [
+      ...documentAndUser('entityId'),
+      [
+        'an import batch',
+        { entityId: U, userId: 'u', batchId: U2 },
+        { entityId: U, userId: 'u', batchId: U2 },
+      ],
+      [
+        'a bad import batch',
+        { entityId: U, userId: 'u', batchId: 'x' },
+        REFUSED,
+      ],
+      [
+        'a null import batch',
+        { entityId: U, userId: 'u', batchId: null },
+        REFUSED,
+      ],
+    ],
+  ],
   [
     'summarizeData',
     summarize.schema,

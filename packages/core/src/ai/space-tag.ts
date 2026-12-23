@@ -23,7 +23,8 @@ import {
  * `origin` says which space-wide question asked it. Absent, the proposal is
  * a record's own (its `Suggest spaces`) and stays on that record's card; a
  * proposal with an origin stands under its space in Review. Discriminated
- * on `kind`, so a second origin is a new member, not a new field.
+ * on `kind`: a re-check of the space, or an import whose batch report
+ * offered the question for the companies no label placed.
  *
  * One decoder, three readers, as the identity and document-kind payloads:
  * `proposeProgram` holds a new row to it, the accept path reads it back
@@ -32,14 +33,27 @@ import {
 
 const uuid = text({ format: 'uuid' })
 
-/** Which space-wide question asked; a removal's payload carries it too. */
+const recheckOrigin = object(
+  { kind: oneOf(['recheck']), spaceId: uuid, lineId: nullable(uuid) },
+  { strict: true },
+)
+
+/**
+ * A re-check's origin, the only one a removal's payload takes: only a
+ * re-check asks whether a filed company still belongs.
+ */
 export const spaceOriginSchema = tagged('kind', {
   // A re-check of the space after its criteria changed, and the criteria
   // line it was asked against; null when the space had none.
-  recheck: object(
-    { kind: oneOf(['recheck']), spaceId: uuid, lineId: nullable(uuid) },
-    { strict: true },
-  ),
+  recheck: recheckOrigin,
+})
+
+/** Which space-wide question asked a space tag. */
+export const spaceTagOriginSchema = tagged('kind', {
+  recheck: recheckOrigin,
+  // The space question asked of a company an import created or attached;
+  // the batch names the file its Review head reads.
+  import: object({ kind: oneOf(['import']), batchId: uuid }, { strict: true }),
 })
 
 export const spaceTagPayloadSchema = object(
@@ -47,17 +61,23 @@ export const spaceTagPayloadSchema = object(
     spaceId: uuid,
     label: text({ trim: true, min: 1, max: 1000 }),
     confidence: Schema.optional(number({ min: 0, max: 1 })),
-    origin: Schema.optional(spaceOriginSchema),
+    origin: Schema.optional(spaceTagOriginSchema),
   },
   { strict: true },
 )
 
-/** Where a space-wide proposal came from. */
-export type SpaceTagOrigin = {
+/** A re-check of a space, against the criteria line it was asked under. */
+export type RecheckOrigin = {
   kind: 'recheck'
   spaceId: string
   lineId: string | null
 }
+
+/** An import's offer of the space question, by its batch. */
+export type ImportOrigin = { kind: 'import'; batchId: string }
+
+/** Where a space-wide proposal came from. */
+export type SpaceTagOrigin = RecheckOrigin | ImportOrigin
 
 /**
  * Spelled out rather than the schema's type: an absent key is absent, so
@@ -79,14 +99,17 @@ export function readSpaceTagPayload(raw: unknown): SpaceTagPayload | null {
     spaceId,
     label,
     ...(confidence === undefined ? {} : { confidence }),
-    ...(origin === undefined
-      ? {}
-      : {
-          origin: {
-            kind: origin.kind,
-            spaceId: origin.spaceId,
-            lineId: origin.lineId,
-          },
-        }),
+    ...(origin === undefined ? {} : { origin: originOf(origin) }),
   }
+}
+
+/** A decoded origin, rebuilt key by key so an absent key stays absent. */
+function originOf(
+  origin:
+    | { kind: 'recheck'; spaceId: string; lineId: string | null }
+    | { kind: 'import'; batchId: string },
+): SpaceTagOrigin {
+  return origin.kind === 'recheck'
+    ? { kind: 'recheck', spaceId: origin.spaceId, lineId: origin.lineId }
+    : { kind: 'import', batchId: origin.batchId }
 }

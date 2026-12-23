@@ -1,5 +1,6 @@
 import { createServerFn } from '@tanstack/react-start'
 import { Schema } from 'effect'
+import { groupCallSchema } from '../inbox/held'
 import { requireUser } from './shared'
 import { input } from './input'
 
@@ -122,21 +123,12 @@ export const rejectSuggestion = createServerFn({ method: 'POST' })
 
 /**
  * A space head's `Accept all` or `Dismiss all`, once its hold runs out:
- * each row through the one accept or reject on its own. A row decided
+ * each row through the one accept or reject on its own, at most
+ * `GROUP_CALL_MAX` a call; a larger group is several calls. A row decided
  * elsewhere first is passed over; any other refusal throws its sentence.
  */
 export const decideSuggestionGroup = createServerFn({ method: 'POST' })
-  .validator(
-    input(
-      Schema.Struct({
-        verb: Schema.Literals(['accept-group', 'dismiss-group']),
-        ids: Schema.Array(uuid).check(
-          Schema.isMinLength(1),
-          Schema.isMaxLength(500),
-        ),
-      }),
-    ),
-  )
+  .validator(input(groupCallSchema))
   .handler(async ({ data }) => {
     const u = await requireUser()
     const { runHeldDecisionProgram } = await import('../inbox/held-commit')

@@ -16879,12 +16879,87 @@ exports[`space tag payload > origin a string 1`] = `
 }
 `;
 
+exports[`space tag payload > origin an import 1`] = `
+{
+  "decoded": {
+    "data": {
+      "confidence": 0.7,
+      "label": "Energy / Storage",
+      "origin": {
+        "batchId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+        "kind": "import",
+      },
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "success": true,
+  },
+  "proto": "plain",
+  "reader": {
+    "confidence": 0.7,
+    "label": "Energy / Storage",
+    "origin": {
+      "batchId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+      "kind": "import",
+    },
+    "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+  },
+}
+`;
+
+exports[`space tag payload > origin an import missing its batch 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected string, received undefined",
+        "path": "origin.batchId",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space tag payload > origin an import with a bad batch 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid UUID",
+        "path": "origin.batchId",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space tag payload > origin an import with an extra key 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Unrecognized key: "spaceId"",
+        "path": "origin",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
 exports[`space tag payload > origin an unknown kind 1`] = `
 {
   "decoded": {
     "issues": [
       {
-        "message": "Invalid discriminator value. Expected 'recheck'",
+        "message": "Invalid discriminator value. Expected 'recheck' | 'import'",
         "path": "origin.kind",
       },
     ],
@@ -18402,6 +18477,22 @@ exports[`space untag payload > origin an array 1`] = `
       {
         "message": "Invalid input: expected object, received array",
         "path": "origin",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > origin an import 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid discriminator value. Expected 'recheck'",
+        "path": "origin.kind",
       },
     ],
     "success": false,

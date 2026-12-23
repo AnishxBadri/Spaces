@@ -1,5 +1,7 @@
-import { Link } from '@tanstack/react-router'
+import { Link, useRouter } from '@tanstack/react-router'
+import { useState } from 'react'
 import type { ReactNode } from 'react'
+import { toast } from 'sonner'
 import { PageHeader } from '#/components/page-header'
 import { ReadoutStrip, countReadout } from '#/components/record/record-parts'
 import { BADGE } from '#/components/import/preview-ledger'
@@ -9,7 +11,8 @@ import { formatWhen } from '@spaces/core/format'
 import { useClock } from '#/components/clock'
 import { cn } from '#/lib/utils'
 import { heldDecisions, useHeldDecisions } from '#/lib/held-decisions'
-import { removeImportFilings } from '#/lib/server-fns'
+import { removeImportFilings, suggestImportSpaces } from '#/lib/server-fns'
+import type { ImportSpaceQuestion, ImportSpacesPressed } from '#/lib/server-fns'
 import { missingRateLine } from '@spaces/core/import/ledger-commit'
 import type { CommitCounts } from '@spaces/core/import/commit'
 import type {
@@ -333,6 +336,85 @@ export function ReceiptSpaces({
         )
       })}
     </ul>
+  )
+}
+
+const companies = (n: number) =>
+  `${n.toLocaleString('en-US')} ${n === 1 ? 'company' : 'companies'}`
+
+/** The press's toast: `Suggesting spaces for 1,380 companies · 32 skipped`. */
+function importSpacesToast(
+  pressed: Extract<ImportSpacesPressed, { status: 'queued' }>,
+): string {
+  return [
+    `Suggesting spaces for ${companies(pressed.queued)}`,
+    ...(pressed.skipped > 0
+      ? [`${pressed.skipped.toLocaleString('en-US')} skipped`]
+      : []),
+    ...(pressed.running > 0
+      ? [`${pressed.running.toLocaleString('en-US')} already running`]
+      : []),
+  ].join(' · ')
+}
+
+/**
+ * The companies the batch brought that no label placed: how many have been
+ * asked the space question out of how many, and `Suggest spaces for n
+ * companies` while some are left to ask. Nothing runs until it is pressed;
+ * once pressed the offer waits for the next read of the report.
+ */
+export function ReceiptSpaceQuestion({
+  question,
+  batchId,
+}: {
+  question: ImportSpaceQuestion | null
+  batchId: string
+}) {
+  const router = useRouter()
+  const [pressed, setPressed] = useState(false)
+  if (question === null) return null
+
+  async function press() {
+    setPressed(true)
+    try {
+      const out = await suggestImportSpaces({ data: { batchId } })
+      if (out.status === 'queued') toast(importSpacesToast(out))
+      else {
+        setPressed(false)
+        toast.error(
+          out.status === 'refused'
+            ? out.message
+            : 'The worker queue is unreachable; try again shortly',
+        )
+      }
+    } catch (err) {
+      setPressed(false)
+      toast.error(
+        err instanceof Error ? err.message : 'Could not suggest spaces',
+      )
+    }
+    await router.invalidate()
+  }
+
+  return (
+    <p className="flex flex-wrap items-center gap-x-2 px-(--inset) mono text-micro text-graphite">
+      {question.asked > 0 ? (
+        <span className="tabular">
+          {question.asked.toLocaleString('en-US')} of{' '}
+          {companies(question.total)} asked for spaces
+        </span>
+      ) : null}
+      {question.left > 0 ? (
+        <button
+          type="button"
+          disabled={pressed}
+          onClick={() => void press()}
+          className="focus-ring hover:text-foreground hover:underline disabled:opacity-50"
+        >
+          Suggest spaces for {companies(question.left)}
+        </button>
+      ) : null}
+    </p>
   )
 }
 

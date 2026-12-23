@@ -3,6 +3,7 @@ import { KindIcon } from '#/components/kind-icon'
 import { SectionHead } from '#/components/ledger-section'
 import { Button } from '#/components/ui/button'
 import { heldDecisions } from '#/lib/held-decisions'
+import { writeHeldGroup } from '#/lib/inbox/held'
 import { decisionWords } from '#/lib/inbox/decision-words'
 import { recordPath } from '#/lib/record-path'
 import {
@@ -17,12 +18,14 @@ import type {
 } from '#/lib/server-fns'
 
 /**
- * A space-wide question's answers in Review (a re-check): a bone head with
- * the space's path, what asked and the mono count, then each group under
- * its label with its two verbs (`Dismiss all` / `Accept all`, or `Keep all`
- * / `Remove all` for the removals), then one row per record. Every verb is
- * held behind the one 5-second Undo toast; a group's verbs hold every row
- * of it as one decision, so an Undo decides none of them.
+ * A space-wide question's answers in Review (a re-check, or an import's
+ * offer): a bone head with the space's path, what asked (`Re-check`, or the
+ * import's file name) and the mono count, then each group under its label
+ * with its two verbs (`Dismiss all` / `Accept all`, or `Keep all` / `Remove
+ * all` for the removals), then one row per record. An import's head has one
+ * group and no label: its verb line sits straight under the head. Every
+ * verb is held behind the one 5-second Undo toast; a group's verbs hold
+ * every row of it as one decision, so an Undo decides none of them.
  */
 
 /** A group's verbs and toasts: filing into the space, or out of it. */
@@ -47,7 +50,16 @@ const GROUP_WORDS: Record<
     accepted: (who, space) => `${who} removed from ${space}`,
     dismissed: (who, space) => `${who} kept in ${space}`,
   },
+  proposed: {
+    acceptAll: 'Accept all',
+    dismissAll: 'Dismiss all',
+    accepted: (who, space) => `${who} added to ${space}`,
+    dismissed: (who, space) => `${who} dismissed from ${space}`,
+  },
 }
+
+/** A group the head already names: its verb line carries no label or count. */
+const UNLABELLED: ReadonlySet<SpaceAnswerGroup['key']> = new Set(['proposed'])
 
 /** The reason's first line, or null when the proposal gave none. */
 export function reasonLine(rationale: string | null): string | null {
@@ -139,10 +151,14 @@ function GroupLabel({
   const words = GROUP_WORDS[group.key]
   return (
     <div className="flex min-h-10 items-center gap-3 border-b border-rule px-3 py-1.5">
-      <h3 className="label-caps text-graphite">{group.label}</h3>
-      <span className="tabular mono text-micro text-graphite">
-        {String(group.entries.length)}
-      </span>
+      {UNLABELLED.has(group.key) ? null : (
+        <>
+          <h3 className="label-caps text-graphite">{group.label}</h3>
+          <span className="tabular mono text-micro text-graphite">
+            {String(group.entries.length)}
+          </span>
+        </>
+      )}
       <span className="ml-auto flex items-center gap-2">
         <Button size="xs" variant="ghost" onClick={onDismissAll}>
           <icon.close className="size-4" />
@@ -184,9 +200,12 @@ export function SpaceAnswersGroup({ row }: { row: SpaceAnswersRow }) {
       decision: { verb: which, ids },
       label:
         verb === 'accept'
-          ? GROUP_WORDS[group.key].accepted(String(n), into)
-          : GROUP_WORDS[group.key].dismissed(String(n), into),
-      commit: () => decideSuggestionGroup({ data: { verb: which, ids } }),
+          ? GROUP_WORDS[group.key].accepted(n.toLocaleString('en-US'), into)
+          : GROUP_WORDS[group.key].dismissed(n.toLocaleString('en-US'), into),
+      commit: () =>
+        writeHeldGroup({ verb: which, ids }, (data) =>
+          decideSuggestionGroup({ data }),
+        ),
     })
   }
 

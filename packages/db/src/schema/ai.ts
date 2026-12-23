@@ -101,11 +101,14 @@ export type AiRunStatus = (typeof aiRunStatus.enumValues)[number]
  *   are null and it has no `ai_usage` row.
  * - `subject` is the record the step asked about, for a run that walks many
  *   (a re-check); absent when the run is about one record.
- * - `skipped` marks a step that made no call because the record may not
- *   reach the lane's route; its model and tokens are null.
+ * - `skipped` marks a step that made no call, its model and tokens null:
+ *   `sensitive`, the record may not reach the lane's route; `settled`,
+ *   every space it could be proposed is already carried or answered.
  * - `question: 'still'` marks a re-check step that asked whether a record
  *   filed in the space still belongs; absent, it asked whether one turned
  *   down belongs now.
+ * - `batch` is the import whose offer asked the question; the batch report
+ *   counts a company asked once a finished run carries it.
  */
 export type AiRunStep = {
   tool: AiLane
@@ -119,8 +122,9 @@ export type AiRunStep = {
   tokens_in: number | null
   tokens_out: number | null
   subject?: string
-  skipped?: 'sensitive'
+  skipped?: 'sensitive' | 'settled'
   question?: 'still'
+  batch?: string
 }
 
 /**

@@ -291,7 +291,9 @@ describe('re-check — the run', () => {
       confidence: 0.8,
       origin: { kind: 'recheck', spaceId: storage },
     })
-    expect(payload?.origin?.lineId).toEqual(expect.any(String))
+    const lineId =
+      payload?.origin?.kind === 'recheck' ? payload.origin.lineId : null
+    expect(lineId).toEqual(expect.any(String))
     expect(await openTagsFor(ledger)).toEqual([])
 
     // One run, one step per company, each naming it and the live line.
@@ -303,9 +305,7 @@ describe('re-check — the run', () => {
       [volt, ledger].sort(),
     )
     expect(
-      runRow?.steps.every((s) =>
-        s.input_refs.includes(`line:${payload?.origin?.lineId ?? ''}`),
-      ),
+      runRow?.steps.every((s) => s.input_refs.includes(`line:${lineId ?? ''}`)),
     ).toBe(true)
 
     // In Review: one head for the space, the company in May now belong.

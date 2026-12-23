@@ -22,6 +22,7 @@ import {
   document,
   duplicateCandidate,
   entity,
+  importBatch,
   integration,
   objectDef,
   suggestion,
@@ -254,19 +255,26 @@ export type DiscoveryRow = {
 /**
  * A group under a space's head; the label is what the reader sees. A
  * re-check's space tag stands in `may_now_belong`, its removal in
- * `may_no_longer_belong`; the groups are drawn in this order.
+ * `may_no_longer_belong`; an import's proposals are its head's one group,
+ * `proposed`, which Review draws with no label line of its own. The groups
+ * are drawn in this order.
  */
 export type SpaceAnswerGroupKey = SpaceAnswerPlace['group']
 
 const GROUP_ORDER: ReadonlyArray<SpaceAnswerGroupKey> = [
   'may_now_belong',
   'may_no_longer_belong',
+  'proposed',
 ]
 
 export const SPACE_ANSWER_LABELS: Record<SpaceAnswerGroupKey, string> = {
   may_now_belong: 'May now belong',
   may_no_longer_belong: 'May no longer belong',
+  proposed: 'Proposed',
 }
+
+/** What a re-check's head says asked; an import's says its file's name. */
+const RECHECK_ORIGIN = 'Re-check'
 
 /** One record's open proposal in a space's group. */
 export type SpaceAnswerEntry = {
@@ -283,16 +291,20 @@ export type SpaceAnswerGroup = {
 
 /**
  * The answers a space-wide question left (a re-check after the space's
- * criteria changed), standing together under one head for the space: its
- * path, what asked, the count, and one group per answer. A group is
- * decided a row at a time, or at once by its head's verbs.
+ * criteria changed, or an import's offer), standing together under one head
+ * for the space and what asked: its path, what asked, the count, and one
+ * group per answer. A group is decided a row at a time, or at once by its
+ * head's verbs.
  */
 export type SpaceAnswersRow = {
   kind: 'space_answers'
-  /** `<origin>:<spaceId>` — one head per space and origin. */
+  /**
+   * `recheck:<spaceId>` or `import:<batchId>:<spaceId>` — one head per
+   * space and asker, so two imports into one space are two heads.
+   */
   id: string
   space: DiscoverySpace
-  /** What asked: `Re-check`. */
+  /** What asked: `Re-check`, or the import's file name. */
   origin: string
   groups: Array<SpaceAnswerGroup>
   latestAt: string
@@ -708,6 +720,26 @@ const listSuggestionLane = Effect.fn('listSuggestionLane')(function* (
         )).rows.map((r) => [r.id, r.path]),
   )
 
+  // An import's head reads its file's name; a gone batch reads as an import.
+  const batchIds = [
+    ...new Set(
+      open.flatMap((s) => {
+        const asked = spaceAnswerOf(s)?.asked
+        return asked?.kind === 'import' ? [asked.batchId] : []
+      }),
+    ),
+  ]
+  const fileName = new Map(
+    batchIds.length === 0
+      ? []
+      : (yield* query(() =>
+          db
+            .select({ id: importBatch.id, filename: importBatch.filename })
+            .from(importBatch)
+            .where(inArray(importBatch.id, batchIds)),
+        )).map((b) => [b.id, b.filename]),
+  )
+
   const sourceOf = (s: (typeof open)[number]): string | null =>
     s.proposedByType !== 'integration' || s.proposedById === null
       ? null
@@ -889,19 +921,26 @@ const listSuggestionLane = Effect.fn('listSuggestionLane')(function* (
         item,
       }
       const path = spacePath.get(answerSpace) ?? 'A space'
-      const row: SpaceAnswersRow = answers.get(answerSpace) ?? {
+      const headId =
+        answer.asked.kind === 'import'
+          ? `import:${answer.asked.batchId}:${answerSpace}`
+          : `recheck:${answerSpace}`
+      const row: SpaceAnswersRow = answers.get(headId) ?? {
         kind: 'space_answers',
-        id: `recheck:${answerSpace}`,
+        id: headId,
         space: {
           id: answerSpace,
           name: path.split(' / ').at(-1) ?? path,
           path,
         },
-        origin: 'Re-check',
+        origin:
+          answer.asked.kind === 'import'
+            ? (fileName.get(answer.asked.batchId) ?? 'An import')
+            : RECHECK_ORIGIN,
         groups: [],
         latestAt: item.createdAt,
       }
-      answers.set(answerSpace, row)
+      answers.set(headId, row)
       addAnswer(row, answer.group, entry)
       continue
     }
