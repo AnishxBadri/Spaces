@@ -55,7 +55,6 @@ MCP server (project 47, D127, D130, D131, D135): every `tools/call` a token make
 - `SPA-520` — the Drive and Box plugins declare a `folderId` setting that no page edits; the settings guard carries it as its one exception. Project 40; `hitl` (whether the setting stays, and on which page).
 - `SPA-521` — a custom object's status cannot be changed after the record is created, and its chip's tooltip names a key the record lacks. Project 40; `hitl` (where it is changed).
 - `SPA-524` — a company cannot be renamed from its head, as a space can. Project 40; `hitl` (whether it should be).
-- `SPA-525` — D114's numbers for the list head (32px actions, 22 on 28 title) differ from the code's (26px, 17 on 24). Project 40; `hitl` (which is right).
 - `SPA-188` `ship-10` — install, upgrade and rollback docs. Project 16, In Progress. `docs/install.md` and `docs/upgrade.md` exist; check what is left.
 - `SPA-190` `ship-12` — one-click templates for Coolify, Railway, Render and Unraid. Project 16, In Progress; each needs a human deploy.
 - `SPA-547` — `Mentions of me` in the Notes filter. Project 40; `hitl`: where a member's own person record lives.

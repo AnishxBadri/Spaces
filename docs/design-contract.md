@@ -128,7 +128,7 @@ actions end where they ended unfolded — the 24px edge, or a settings page's 80
 - **E2 · One ink line under the head.** A single 1px ink line (`border-hairline`), never
   the double, and the head is paper on every page; a line inside the head and between
   rows stays the rule. An index page's head is 48px (D114, `BAR_HEAD`): the title at the
-  head step, any mono notice on its baseline, actions at the bar's 26px, never folded,
+  head step, 17 on 24, any mono notice on its baseline, actions at the bar's 26px, never folded,
   pinned from `md` where the page scrolls. A page about one named thing (a company, a
   person, a deal, a custom record, a space, a holding, a term, a note) has the same 48px
   head, never folded, pinned the same way, its loading and not-found heads 48px too.
