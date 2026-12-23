@@ -72,7 +72,8 @@ describe('Add to space, then Undo', () => {
           eq(activity.objectEntityId, ops),
         ),
       )
-    expect(lines.map((l) => l.subject).sort()).toEqual(ids.slice().sort())
+    // Flent was already there: no filing, so no history line.
+    expect(lines.map((l) => l.subject).sort()).toEqual([nestaway, zolo].sort())
 
     for (const entityId of out.tagged)
       await db.transaction((tx) =>

@@ -62,7 +62,6 @@ Space context (project 46, D123 to D128): a space's criteria and a term's defini
 - `SPA-573` `context-11` — after an import, the space question is offered for the companies no label placed, with the answers in Review by space (D128). Project 46; `afk`, after `SPA-566`, `SPA-569` and `SPA-571`.
 - `SPA-575` — a note stored without block ids before `SPA-552` still shows no Outline until its first edit. Project 40; `afk`.
 - `SPA-576` — a queue update pg-boss refuses throws and stops the worker's start. Project 40; `afk`.
-- `SPA-577` — filing a record in a space it is already in still writes a `space.tagged` history line. Project 40; `afk`.
 - `SPA-578` — a space under an archived space still counts toward a live ancestor's last-filed date. Project 40; `afk`.
 - `SPA-579` — an action that fails after its Undo hold is refused with its sentence and its cause is never logged. Project 40; `afk`.
 - `SPA-580` — the worker's plugin host files still word a store failure through `loader.messageOf`, not `causeText`. Project 40; `afk`.

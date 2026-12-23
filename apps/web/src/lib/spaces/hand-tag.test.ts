@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm'
 import { describe, expect, it, vi } from 'vitest'
 import { db } from '@spaces/db'
 import { entity, entitySpace, note } from '@spaces/db/schema'
+import { activity } from '@spaces/db/schema/activity'
 import { user } from '@spaces/db/schema/auth'
 import { NoteNotFound } from '#/lib/notes/delete'
 import { noteFilingMessage } from '#/lib/notes/filing'
@@ -115,5 +116,31 @@ describe('a note filed into a space by hand', () => {
       )
       expect(await spacesOf(id)).toEqual([])
     }
+  })
+})
+
+describe('filing a record where it is already filed', () => {
+  it('leaves the history as it was, by the single add and the bulk add', async () => {
+    const sp = await createSpaceRow('Climate', null, me)
+    const id = await aNote(me, 'shared')
+    const filing = { entityId: id, spaceId: sp, actorId: me }
+    const history = () =>
+      db
+        .select({ id: activity.id })
+        .from(activity)
+        .where(eq(activity.subjectEntityId, id))
+
+    await Effect.runPromise(tagIntoSpaceProgram(filing))
+    const after = await history()
+    expect(after).toHaveLength(1)
+
+    await Effect.runPromise(tagIntoSpaceProgram(filing))
+    const many = await Effect.runPromise(
+      tagManyProgram(me, { entityIds: [id], spaceId: sp }),
+    )
+
+    expect(many.tagged).toEqual([])
+    expect(await history()).toEqual(after)
+    expect(await spacesOf(id)).toEqual([sp])
   })
 })

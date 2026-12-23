@@ -134,6 +134,7 @@ export type HandFiling = {
  * A person tags a record into a space: the filing through `insertSpaceTag`
  * and its `space.tagged` history line, in the caller's transaction. The
  * `filed` event it hands back is dispatched after the commit.
+ * - A record already in the space is a no-op: no filing, no history line.
  */
 export async function tagByHand(tx: Tx, f: HandFiling): Promise<SpaceTagged> {
   const tagged = await insertSpaceTag(tx, {
@@ -143,6 +144,7 @@ export async function tagByHand(tx: Tx, f: HandFiling): Promise<SpaceTagged> {
     confidence: null,
     createdBy: f.actorId,
   })
+  if (!tagged.tagged) return tagged
   await tx.insert(activity).values({
     actorId: f.actorId,
     verb: 'space.tagged',

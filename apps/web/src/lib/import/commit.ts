@@ -13,7 +13,6 @@ import {
 import { db } from '@spaces/db'
 import {
   entity,
-  entitySpace,
   importBatch,
   importRow,
   jobRun,
@@ -94,8 +93,8 @@ import type { MappingObject } from './mapping'
  *   after the row commits.
  * - A row's spaces file its record — a deal row's company, never the deal —
  *   by hand through `tagByHand`, in the row's transaction; a filing already
- *   there is skipped, and the receipt names only the filings this commit
- *   inserted.
+ *   there writes nothing, and the receipt names only the filings this
+ *   commit inserted.
  * - A ledger batch shares the request, job, refusals and receipt; its rows go
  *   through `commitLedgerProgram` as portfolio events, not records.
  * - Outside the server-fns barrel's modules: a plain export there ships to
@@ -378,7 +377,8 @@ function slugPatch(
 
 /**
  * The row's filings, by hand, of `entityId` into each live space the plan
- * names that does not already hold it. Returns the filings inserted.
+ * names. A space already holding it writes nothing. Returns the filings
+ * inserted.
  */
 async function fileRecord(
   tx: Tx,
@@ -388,23 +388,8 @@ async function fileRecord(
   after: Array<AfterCommit>,
 ): Promise<Array<ImportFiling>> {
   const wanted = (plan.spaces ?? []).filter((id) => ctx.liveSpaces.has(id))
-  if (wanted.length === 0) return []
-  const held = new Set(
-    (
-      await tx
-        .select({ spaceId: entitySpace.spaceId })
-        .from(entitySpace)
-        .where(
-          and(
-            eq(entitySpace.entityId, entityId),
-            inArray(entitySpace.spaceId, wanted),
-          ),
-        )
-    ).map((r) => r.spaceId),
-  )
   const filed: Array<ImportFiling> = []
   for (const spaceId of wanted) {
-    if (held.has(spaceId)) continue
     const out = await tagByHand(tx, { entityId, spaceId, actorId: ctx.userId })
     if (!out.tagged) continue
     filed.push({ entityId, spaceId })
