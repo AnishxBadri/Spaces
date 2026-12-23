@@ -50,8 +50,13 @@ function offOrigin(page: Page, imageUrl: string): string[] {
 async function openCompany(page: Page, imageUrl: string) {
   if (companyUrl === '') {
     await page.goto(`${imageUrl}/companies`)
-    // The header's button; an empty list offers a second one in its body.
-    await page.getByRole('button', { name: 'New company' }).first().click()
+    // An empty list offers the create in its body, as the `Companies` row;
+    // a list with companies offers it in the header.
+    await page
+      .getByRole('button', { name: 'New company' })
+      .or(page.getByRole('button', { name: 'Companies', exact: true }))
+      .first()
+      .click()
     const form = page.getByRole('dialog')
     await form.getByLabel('Name', { exact: true }).fill(COMPANY)
     await form.getByRole('button', { name: 'Create company' }).click()
