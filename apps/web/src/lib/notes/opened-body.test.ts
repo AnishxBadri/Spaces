@@ -4,6 +4,7 @@ import {
   noteBodyFromMarkdown,
 } from '@spaces/core/notes/markdown-blocks'
 import { openedNoteBody } from './opened-body'
+import { noteHeadings } from './outline'
 
 /**
  * The document a note opens with, from the columns `getNote` reads. A note
@@ -80,8 +81,31 @@ describe('the document a note opens with', () => {
   })
 
   it('opens a stored document as stored, whatever the text says', () => {
-    const stored = [{ type: 'paragraph', content: [], children: [] }]
-    expect(openedNoteBody({ bodyJson: stored, bodyMd: TEXT })).toBe(stored)
+    const stored = [{ id: 'b1', type: 'paragraph', content: [], children: [] }]
+    expect(openedNoteBody({ bodyJson: stored, bodyMd: TEXT })).toEqual(stored)
+  })
+
+  it('gives a stored document with no block ids an Outline of its headings', () => {
+    const heading = (text: string) => ({
+      type: 'heading',
+      props: { level: 2 },
+      content: [{ type: 'text', text }],
+      children: [],
+    })
+    const stored = [
+      heading('Market'),
+      { type: 'paragraph', content: [], children: [] },
+      heading('Team'),
+    ]
+
+    const opened = openedNoteBody({ bodyJson: stored, bodyMd: '' }) ?? []
+
+    expect(noteHeadings(opened).map((h) => [h.id, h.text])).toEqual([
+      ['md-1', 'Market'],
+      ['md-3', 'Team'],
+    ])
+    // The same ids on the next open.
+    expect(openedNoteBody({ bodyJson: stored, bodyMd: '' })).toEqual(opened)
   })
 
   it('leaves a note with neither empty', () => {
