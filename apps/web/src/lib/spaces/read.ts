@@ -34,7 +34,7 @@ import { jsonString } from '@spaces/core/json'
 import { archiveCountsProgram } from '@spaces/core/writes/entities/space'
 import { filedNotesProgram } from '#/lib/notes/filed'
 import { localDay } from '#/lib/records/readout-format'
-import { liveSpaceSql } from '#/lib/spaces/live'
+import { liveSpaceAt, liveSpaceSql } from '#/lib/spaces/live'
 import {
   spaceContactsProgram,
   spaceInheritedContactsProgram,
@@ -169,7 +169,7 @@ const lastFiledBySpace = Effect.fn('lastFiledBySpace')(function* () {
       .from(space)
       .innerJoin(below, sql`${below.path} <@ ${space.path}`)
       .innerJoin(entitySpace, eq(entitySpace.spaceId, below.entityId))
-      .where(isNull(below.archivedAt))
+      .where(liveSpaceAt(below.path))
       .groupBy(space.entityId),
   )
   return new Map(rows.map((r) => [r.spaceId, r.at]))

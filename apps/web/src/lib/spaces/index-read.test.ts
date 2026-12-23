@@ -2,7 +2,7 @@ import { Effect } from 'effect'
 import { eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import { db } from '@spaces/db'
-import { entity, entitySpace } from '@spaces/db/schema'
+import { entity, entitySpace, space } from '@spaces/db/schema'
 import {
   archiveSpaceProgram,
   restoreSpaceProgram,
@@ -74,6 +74,23 @@ describe('spacesIndexProgram', () => {
 
     expect((await rowOf(top)).lastFiled).toBe(
       localDay(new Date('2026-09-02T12:00:00Z')),
+    )
+  })
+
+  it('leaves a live space under an archived one out of its live ancestor’s last filed', async () => {
+    const root = await aSpace('Climate')
+    const child = await aSpace('Carbon removal', root)
+    const grandchild = await aSpace('Direct air capture', child)
+    await fileOn(root, '2026-09-04T12:00:00Z')
+    await fileOn(grandchild, '2026-10-08T12:00:00Z')
+    // The child alone is stamped: the grandchild is not archived itself.
+    await db
+      .update(space)
+      .set({ archivedAt: new Date('2026-10-09T12:00:00Z') })
+      .where(eq(space.entityId, child))
+
+    expect((await rowOf(root)).lastFiled).toBe(
+      localDay(new Date('2026-09-04T12:00:00Z')),
     )
   })
 
