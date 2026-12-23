@@ -34,8 +34,9 @@ const FOOT_ROW =
  * - The `n empty` row and `Fewer` are one button, so focus stays on it.
  * - `away`: attributes printed elsewhere (long text, in Overview). Never a
  *   filled row; empty, it is listed and its click goes to `onPickAway`.
- * - A status is set nowhere on the rail (`ValueEditor` only reads it outside
- *   a form), so an empty one is neither listed nor counted.
+ * - A status is set on the rail only where the record picks it
+ *   (`settableStatus`); elsewhere an empty one is neither listed nor
+ *   counted, since its row would open nothing.
  * - `create` renders the caller's create window, held open by the fold.
  * - `after`: a read-only row after the last filled row, before the fold
  *   (a record's lone readout).
@@ -50,6 +51,7 @@ export function PropertyFold<TDef extends FoldDef>({
   away,
   onPickAway,
   after,
+  settableStatus = false,
 }: {
   defs: ReadonlyArray<TDef>
   valueOf: (def: TDef) => unknown
@@ -58,6 +60,8 @@ export function PropertyFold<TDef extends FoldDef>({
   away?: ((def: TDef) => boolean) | undefined
   onPickAway?: ((def: TDef) => void) | undefined
   after?: ReactNode
+  /** True where `render` gives a status its picker. */
+  settableStatus?: boolean | undefined
 }) {
   const [open, setOpen] = useState(false)
   const [creating, setCreating] = useState(false)
@@ -66,7 +70,8 @@ export function PropertyFold<TDef extends FoldDef>({
   const isAway = (d: TDef) => away?.(d) === true
   const isEmpty = (d: TDef) => isEmptyValue(valueOf(d))
   // An empty row the fold may offer: a Set row must open something.
-  const isUnset = (d: TDef) => d.type !== 'status' && isEmpty(d)
+  const isUnset = (d: TDef) =>
+    (settableStatus || d.type !== 'status') && isEmpty(d)
   // A long text leaves the list once it has a value: Overview prints it.
   const inList = (d: TDef) =>
     open && (isUnset(d) || (!isAway(d) && listed.includes(d.slug)))

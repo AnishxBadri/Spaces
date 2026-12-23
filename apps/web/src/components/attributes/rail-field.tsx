@@ -5,7 +5,7 @@ import { AiCell } from './ai-cell'
 import { AttributeDialog } from './attribute-dialog'
 import type { EditableAttribute } from './attribute-dialog'
 import { MONO_VALUE_TYPES, ValueEditor } from './value-editor'
-import type { RefNames, RegistryEntry } from './value-editor'
+import type { RefNames, RegistryEntry, StatusEdit } from './value-editor'
 import { attributeIcon } from './type-icon'
 import {
   PropertyCell,
@@ -40,6 +40,7 @@ export function RailField({
   entityId,
   fillFrom,
   whereFrom,
+  statusEdit,
 }: {
   def: RegistryEntry
   value: unknown
@@ -60,6 +61,8 @@ export function RailField({
   fillFrom?: 'company' | 'person' | undefined
   /** Where the value came from, when a source filled it. */
   whereFrom?: WhereFrom | undefined
+  /** How a status changes on this record's rail. */
+  statusEdit?: StatusEdit | undefined
 }) {
   const [editing, setEditing] = useState(false)
   const { error, attempt, reject, save } = useRejectedWrite(def.slug, onSave)
@@ -113,6 +116,7 @@ export function RailField({
             value={value}
             variant="field"
             refNames={refNames}
+            statusEdit={statusEdit}
             onSave={(v) => void save(v)}
           />
         </WithWhereFrom>

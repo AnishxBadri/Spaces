@@ -451,11 +451,17 @@ describe('the empty attributes fold', () => {
     initial,
     onPickAway,
     create = false,
+    custom = false,
+    saved = [],
   }: {
     defs: Array<RegistryEntry>
     initial: Record<string, unknown>
     onPickAway?: (def: RegistryEntry) => void
     create?: boolean
+    /** Wired as a custom record's page is: its status picked on the rail. */
+    custom?: boolean
+    /** Every write the rail sends, `[slug, value]`. */
+    saved?: Array<[string, unknown]>
   }) {
     const [defs, setDefs] = useState(initialDefs)
     const [values, setValues] = useState(initial)
@@ -466,13 +472,16 @@ describe('the empty attributes fold', () => {
           valueOf={(d) => values[d.slug]}
           away={(d) => d.options?.longText === true}
           onPickAway={onPickAway}
+          settableStatus={custom}
           render={(d) => (
             <RailField
               key={d.slug}
               def={d}
               value={values[d.slug] ?? null}
               objectPlural="Companies"
+              statusEdit={custom ? 'pick' : undefined}
               onSave={(v) => {
+                saved.push([d.slug, v])
                 setValues((now) => ({ ...now, [d.slug]: v }))
                 return Promise.resolve()
               }}
@@ -530,7 +539,8 @@ describe('the empty attributes fold', () => {
     const picked: Array<string> = []
     const el = await mount(
       <Rail
-        // An empty status has no rail editor: never a Set row, never counted.
+        // Where a status moves only by Move stage, an empty one has no rail
+        // editor: never a Set row, never counted.
         defs={[location, phase, description, industry, arr]}
         initial={{ location: 'Pune' }}
         onPickAway={(d) => picked.push(d.slug)}
@@ -624,6 +634,114 @@ describe('the empty attributes fold', () => {
     expect(pressed.textContent).toBe('1 empty')
     expect(pressed.getAttribute('aria-expanded')).toBe('false')
     expect(document.activeElement).toBe(pressed)
+  })
+
+  /** Opens a picker by its trigger's label, as a keyboard does. */
+  async function openPicker(el: HTMLElement, name: string) {
+    const trigger = el.querySelector(`button[aria-label="${name}"]`)
+    if (trigger === null) throw new Error(`no ${name} picker`)
+    await fire(
+      trigger,
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+    )
+  }
+  const menuItem = (text: string) => {
+    const found = [...document.querySelectorAll('[role="menuitem"]')].find(
+      (m) => m.textContent === text,
+    )
+    if (found === undefined) throw new Error(`no ${text} item`)
+    return found
+  }
+
+  it('on a custom record, offers an empty status as any empty attribute, and picks it through the rail write', async () => {
+    const saved: Array<[string, unknown]> = []
+    const el = await mount(
+      <Rail
+        custom
+        saved={saved}
+        defs={[location, phase, industry]}
+        initial={{ location: 'Pune' }}
+      />,
+    )
+    expect(foot(el).textContent).toBe('2 empty')
+    await click(foot(el))
+    expect(labels(el)).toEqual(['Location', 'Phase', 'Industry'])
+    expect(resting(el)).toEqual(['Set Phase', 'Set Industry'])
+    await openPicker(el, 'Phase')
+    await click(menuItem('Live'))
+    expect(saved).toEqual([['phase', 'live']])
+    expect(resting(el)).toEqual(['Set Industry'])
+    expect(el.querySelector('[title*="Move stage"]')).toBeNull()
+  })
+
+  it('on a custom record, moves a set status from its picker, which names no M', async () => {
+    const saved: Array<[string, unknown]> = []
+    const moved = {
+      ...phase,
+      options: {
+        options: [
+          { id: 'live', label: 'Live', group: 'active' as const },
+          { id: 'done', label: 'Done', group: 'closed' as const },
+        ],
+      },
+    }
+    const el = await mount(
+      <Rail custom saved={saved} defs={[moved]} initial={{ phase: 'live' }} />,
+    )
+    expect(labels(el)).toEqual(['Phase'])
+    expect(el.querySelector('[title*="Move stage"]')).toBeNull()
+    await openPicker(el, 'Phase')
+    await click(menuItem('Done'))
+    expect(saved).toEqual([['phase', 'done']])
+  })
+
+  it('keeps a status read-only, naming M, where the record moves it by Move stage', async () => {
+    const saved: Array<[string, unknown]> = []
+    const el = await mount(
+      <Rail saved={saved} defs={[phase]} initial={{ phase: 'live' }} />,
+    )
+    expect(el.querySelector('button[aria-label="Phase"]')).toBeNull()
+    expect(
+      el.querySelector('[title="Move stage from the record (M)"]')?.textContent,
+    ).toBe('Live')
+    expect(saved).toEqual([])
+  })
+})
+
+describe('a status chip’s tooltip', () => {
+  const phase: RegistryEntry = {
+    slug: 'phase',
+    name: 'Phase',
+    type: 'status',
+    isSystem: false,
+    options: { options: [{ id: 'live', label: 'Live', group: 'active' }] },
+  }
+
+  it('names M on a deal’s cell, and nothing on a custom record’s', async () => {
+    const deal = await mount(
+      <ValueEditor
+        def={phase}
+        value="live"
+        variant="cell"
+        onSave={() => undefined}
+      />,
+    )
+    expect(deal.querySelector('[title]')?.getAttribute('title')).toBe(
+      'Move stage from the record (M)',
+    )
+    act(() => root?.unmount())
+    const custom = await mount(
+      <ValueEditor
+        def={phase}
+        value="live"
+        variant="cell"
+        statusEdit="read"
+        onSave={() => undefined}
+      />,
+    )
+    expect(custom.textContent).toBe('Live')
+    expect(custom.querySelector('[title]')).toBeNull()
+    expect(custom.querySelector('button')).toBeNull()
   })
 })
 

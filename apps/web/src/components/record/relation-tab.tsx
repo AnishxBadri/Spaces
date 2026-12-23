@@ -272,6 +272,8 @@ function RelationTable({
               value={info.getValue()}
               variant="cell"
               refNames={refNames}
+              // Only a deal has Move stage to name.
+              statusEdit={kind === 'custom' ? 'read' : undefined}
               onSave={(v) => saveCell(info.row.original.id, d.slug, v)}
             />
           ),

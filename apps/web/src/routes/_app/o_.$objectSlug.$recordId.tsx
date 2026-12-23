@@ -282,6 +282,8 @@ function ObjectRecordPage() {
                   defs={rail}
                   away={isLongText}
                   onPickAway={longText.pick}
+                  // No Move stage here: a status is picked like a select.
+                  settableStatus
                   valueOf={(def) => values[def.slug]}
                   render={(def) => (
                     <RailField
@@ -294,6 +296,7 @@ function ObjectRecordPage() {
                       onAttributeSaved={() => router.invalidate()}
                       value={values[def.slug] ?? null}
                       refNames={record.refNames}
+                      statusEdit="pick"
                       onSave={async (v) => {
                         const result = await updateRecord({
                           data: { id: record.id, patch: { [def.slug]: v } },

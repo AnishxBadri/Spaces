@@ -159,6 +159,16 @@ export type RegistryEntry = {
   description?: string | null
 }
 
+/**
+ * How a status changes where its editor sits.
+ * - `move` (the default): a deal's stage, moved only by Move stage on the
+ *   record, which logs a reason. Here it reads, its tooltip naming `M`.
+ * - `pick`: set from its options as a select is, through the record's one
+ *   attribute write.
+ * - `read`: reads only, naming no verb the record lacks.
+ */
+export type StatusEdit = 'move' | 'pick' | 'read'
+
 /** id → display name for reference/actor values, supplied by the caller. */
 export type RefNames = Record<string, { name: string } | string>
 
@@ -180,6 +190,8 @@ type Props = {
    * is nothing to copy or open, so a url, email, domain or phone has neither.
    */
   stored?: boolean | undefined
+  /** How a status changes here; `move` when left out. */
+  statusEdit?: StatusEdit | undefined
 }
 
 /**
@@ -240,6 +252,7 @@ export function ValueEditor({
   variant,
   refNames,
   stored,
+  statusEdit = 'move',
 }: Props) {
   switch (def.type) {
     case 'record_reference':
@@ -264,7 +277,8 @@ export function ValueEditor({
       )
     case 'status':
       // A form sets the stage a record is born at — no move, so no reason.
-      if (variant === 'form')
+      // A record with no Move stage picks its status as a select.
+      if (variant === 'form' || statusEdit === 'pick')
         return (
           <OptionPicker
             def={def}
@@ -275,14 +289,17 @@ export function ValueEditor({
           />
         )
       // Never edited in a cell: the stage log needs a reason, so M opens
-      // Move stage on the record. Here it only reads.
+      // Move stage on the record. Here it only reads, and names M only
+      // where the record has it.
       return (
         <span
           className={cn(
             'flex min-w-0 items-center',
             variant === 'field' ? 'h-8 px-2' : 'h-full px-1',
           )}
-          title="Move stage from the record (M)"
+          title={
+            statusEdit === 'move' ? 'Move stage from the record (M)' : undefined
+          }
         >
           {value == null || value === '' ? (
             <EmptyDash />

@@ -347,6 +347,8 @@ function ObjectListPage() {
                 value={info.getValue()}
                 variant="cell"
                 refNames={refNames}
+                // A custom record has no Move stage to name.
+                statusEdit="read"
                 onSave={(v) => saveCell(info.row.original.id, def.slug, v)}
               />
             </AiCell>

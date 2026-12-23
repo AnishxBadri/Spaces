@@ -213,4 +213,86 @@ describe('custom objects', () => {
       ),
     ).rejects.toThrow(/archived/)
   })
+
+  it('changes a record’s status after creation through the one write, logged as any value is', async () => {
+    const { Effect } = await import('effect')
+    const { createObjectProgram, createRecordProgram } =
+      await import('./object-registry')
+    const { createAttributeProgram } = await import('./create')
+    const { setValues } = await import('./values')
+    const { db } = await import('@spaces/db')
+    const { attributeEvent, entity } = await import('@spaces/db/schema')
+    const { user } = await import('@spaces/db/schema/auth')
+    const { and, eq } = await import('drizzle-orm')
+    const [actor] = await db.select({ id: user.id }).from(user).limit(1)
+    const me = { type: 'user' as const, id: actor.id }
+
+    const lease = await Effect.runPromise(
+      createObjectProgram({
+        singular: `Lease ${tag}`,
+        plural: `Leases ${tag}`,
+        createdBy: actor.id,
+      }),
+    )
+    const phase = await Effect.runPromise(
+      createAttributeProgram({
+        objectId: lease.id,
+        name: 'Phase',
+        type: 'status',
+        options: [
+          { label: 'Open', group: 'active' },
+          { label: 'Signed', group: 'closed' },
+        ],
+        createdBy: actor.id,
+      }),
+    )
+    // Born with no status: set later, then moved, then cleared.
+    const rec = await Effect.runPromise(
+      createRecordProgram({
+        objectId: lease.id,
+        name: `Lease A ${tag}`,
+        actor: me,
+        source: 'manual',
+      }),
+    )
+    const valueOf = async () =>
+      (
+        await db
+          .select({ values: entity.values })
+          .from(entity)
+          .where(eq(entity.id, rec.id))
+      ).at(0)?.values[phase.slug]
+    expect(await valueOf()).toBeUndefined()
+    for (const next of ['open', 'signed', null]) {
+      await setValues({
+        entityId: rec.id,
+        patch: { [phase.slug]: next },
+        actor: me,
+      })
+      expect((await valueOf()) ?? null).toBe(next)
+    }
+    await expect(
+      setValues({
+        entityId: rec.id,
+        patch: { [phase.slug]: 'not_a_phase' },
+        actor: me,
+      }),
+    ).rejects.toThrow()
+
+    const events = await db
+      .select()
+      .from(attributeEvent)
+      .where(
+        and(
+          eq(attributeEvent.entityId, rec.id),
+          eq(attributeEvent.attrSlug, phase.slug),
+        ),
+      )
+    expect(events).toHaveLength(3)
+    for (const ev of events) {
+      expect(ev.actorType).toBe('user')
+      expect(ev.actorId).toBe(actor.id)
+      expect(ev.source).toBe('direct')
+    }
+  })
 })
