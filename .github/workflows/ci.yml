@@ -517,9 +517,13 @@ jobs:
           wait_worker
           SDK="$(sed -n "s/^export const SDK_VERSION = '\([^']*\)'.*/\1/p" packages/sdk/src/version.ts)"
           [ -n "$SDK" ]
+          # The range the fixture asks for, as its build wrote it: spelled
+          # here, it goes stale the next time the host's SDK changes major.
+          OLD_RANGE="$(jq -er .sdk plugins/_fixtures/old-sdk/dist/manifest.json)"
+          [ -n "$OLD_RANGE" ]
           grep -xF '[plugins] echo 0.1.0: enabled (unpinned: no lock.json entry)' verdicts.txt
           grep -xF '[plugins] needs-key: degraded — missing credential' verdicts.txt
-          grep -xF "[plugins] old-sdk: degraded — requires sdk ^2.0, host provides $SDK" verdicts.txt
+          grep -xF "[plugins] old-sdk: degraded — requires sdk $OLD_RANGE, host provides $SDK" verdicts.txt
           grep -xF '[plugins] tampered: degraded — bundle sha does not match lock.json' verdicts.txt
           [ "$(wc -l < verdicts.txt)" -eq 4 ]
           H="$(health)"
