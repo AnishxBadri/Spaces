@@ -25,7 +25,9 @@ import {
   space,
   term,
 } from '@spaces/db/schema'
-import { liveCriteria } from '@spaces/core/writes/standing/read'
+import { lineHistory, liveCriteria } from '@spaces/core/writes/standing/read'
+import { historyRows } from '@spaces/core/standing/history'
+import type { HistoryRow } from '@spaces/core/standing/history'
 import {
   spaceInheritedSourcesProgram,
   spaceSourcesProgram,
@@ -245,6 +247,20 @@ export const spacesIndexProgram = Effect.fn('spacesIndexProgram')(function* (
     }),
     archived,
   }
+})
+
+/**
+ * Every wording a space's criteria have held, newest first, with the
+ * stretches it held none between them: what the history window lists. It
+ * reveals no more than the space page's own criteria do.
+ */
+export const spaceCriteriaHistoryProgram = Effect.fn(
+  'spaceCriteriaHistoryProgram',
+)(function* (
+  spaceId: string,
+): Effect.fn.Return<Array<HistoryRow>, SpaceQueryFailed> {
+  const lines = yield* query(() => lineHistory(db, { spaceId }))
+  return historyRows(lines)
 })
 
 /**

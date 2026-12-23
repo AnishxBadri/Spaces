@@ -32,6 +32,7 @@
     "./providers/*": "./src/providers/*.ts",
     "./search/*": "./src/search/*.ts",
     "./notes/*": "./src/notes/*.ts",
+    "./standing/*": "./src/standing/*.ts",
     "./templates/*": "./src/templates/*.ts",
     "./feeds/*": "./src/feeds/*.ts",
     "./export/*": "./src/export/*.ts"

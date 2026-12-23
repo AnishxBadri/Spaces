@@ -5,6 +5,7 @@ import { activity } from '@spaces/db/schema/activity'
 import {
   getSpaceProgram,
   listSpacesProgram,
+  spaceCriteriaHistoryProgram,
   spacesIndexProgram,
 } from '#/lib/spaces/read'
 import { createSpaceRow, requireUser } from './shared'
@@ -33,6 +34,16 @@ export const getSpace = createServerFn()
   .handler(async ({ data }) => {
     const u = await requireUser()
     return Effect.runPromise(getSpaceProgram(data.id, u.id))
+  })
+
+export type { HistoryRow } from '@spaces/core/standing/history'
+
+/** A space's criteria history, newest first, for its history window. */
+export const getSpaceCriteriaHistory = createServerFn()
+  .validator(input(Schema.Struct({ spaceId: uuid })))
+  .handler(async ({ data }) => {
+    await requireUser()
+    return Effect.runPromise(spaceCriteriaHistoryProgram(data.spaceId))
   })
 
 const createSpaceInput = Schema.Struct({

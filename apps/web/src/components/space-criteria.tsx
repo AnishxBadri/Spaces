@@ -6,6 +6,7 @@ import { useClock } from '#/components/clock'
 import { setSpaceCriteria } from '#/lib/server-fns'
 import type { RecheckOffer } from '#/lib/server-fns'
 import { cn } from '#/lib/utils'
+import { useOpenCriteriaHistory } from './space-criteria-history'
 import { RecheckLines, criteriaSavedToast } from './space-recheck'
 
 /** The longest criteria the server keeps: a few sentences, not a memo. */
@@ -16,8 +17,9 @@ const CRITERIA_MAX = 1000
  * field, as the title does on rename. ↵ or leaving the field saves, ⇧↵
  * breaks a line, esc keeps what was there.
  * - Blank saves as cleared; the prompt shown in its place is never stored.
- * - Under the line: its date, then the re-check offer and the answers it
- *   left (`RecheckLines`). A save that changes the text toasts the offer.
+ * - Under the text: the day it was written, which opens its history, then
+ *   the re-check offer and the answers it left (`RecheckLines`). A save that
+ *   changes the text toasts the offer.
  */
 export function SpaceCriteria({
   spaceId,
@@ -34,6 +36,7 @@ export function SpaceCriteria({
 }) {
   const router = useRouter()
   const { today } = useClock()
+  const openHistory = useOpenCriteriaHistory()
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(criteria ?? '')
   // ↵ and the blur that follows must not save twice.
@@ -106,9 +109,14 @@ export function SpaceCriteria({
         </button>
       )}
       {criteria !== null && offer.lineSince !== null && !editing ? (
-        <span className="mono text-micro text-graphite">
+        <button
+          type="button"
+          onClick={openHistory}
+          aria-label={`Criteria history, written ${formatDay(offer.lineSince, today)}`}
+          className="focus-ring self-start mono text-micro text-graphite underline decoration-dotted underline-offset-2 transition-colors hover:text-foreground"
+        >
           {formatDay(offer.lineSince, today)}
-        </span>
+        </button>
       ) : null}
       <RecheckLines
         spaceId={spaceId}

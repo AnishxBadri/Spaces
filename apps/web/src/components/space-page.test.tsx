@@ -57,6 +57,7 @@ vi.mock('#/lib/server-fns', () => {
     'finalizeDocumentUpload',
     'getDocumentDownloadUrl',
     'getDocumentText',
+    'getSpaceCriteriaHistory',
     'listEntityTasks',
     'listSpaces',
     'moveIntoSubspace',
@@ -317,6 +318,10 @@ async function mount(
     into?: string
     space?: Space
     sensitivity?: SensitivityState
+    /** When the live criteria began, for the rail's day. */
+    lineSince?: string
+    /** The address the page opens on. */
+    url?: string
   } = {},
 ) {
   const shown = opts.space ?? spc
@@ -340,7 +345,7 @@ async function mount(
         watching={served.current}
         recheck={{
           count: 0,
-          lineSince: null,
+          lineSince: opts.lineSince ?? null,
           groups: { mayNowBelong: 0, mayNoLongerBelong: 0 },
         }}
         tab={tab}
@@ -352,7 +357,7 @@ async function mount(
   const rootRoute = createRootRoute({ loader: () => null, component: Root })
   const r = createRouter({
     routeTree: rootRoute,
-    history: createMemoryHistory({ initialEntries: ['/'] }),
+    history: createMemoryHistory({ initialEntries: [opts.url ?? '/'] }),
   })
   await act(async () => {
     await r.load()
@@ -491,6 +496,84 @@ describe('the rail', () => {
     expect(text(inherited)).toContain('from Proptech')
     const own = document.querySelector('[data-term="NOI"]')
     expect(text(own)).not.toContain('from')
+  })
+})
+
+describe('the criteria history', () => {
+  const withCriteria = { ...spc, criteria: 'Software for landlords.' }
+  const rows = [
+    {
+      kind: 'wording' as const,
+      id: 'l2',
+      text: 'Software for landlords.',
+      author: 'Priya Raman',
+      from: '2026-10-12T10:00:00.000Z',
+      to: null,
+    },
+    {
+      kind: 'gap' as const,
+      from: '2026-10-01T10:00:00.000Z',
+      to: '2026-10-12T10:00:00.000Z',
+    },
+    {
+      kind: 'wording' as const,
+      id: 'l1',
+      text: 'Software for property managers.',
+      author: null,
+      from: '2026-09-04T10:00:00.000Z',
+      to: '2026-10-01T10:00:00.000Z',
+    },
+  ]
+  const historyRows = () =>
+    Array.from(document.querySelectorAll('[data-history-row]')).map((r) =>
+      Array.from(r.querySelectorAll('p, span'))
+        .map((part) => text(part))
+        .join(' '),
+    )
+
+  it('prints the live criteria’s day under the text, and it opens the history', async () => {
+    fns.get('getSpaceCriteriaHistory').mockResolvedValue(rows)
+    const r = await mount('overview', undefined, noWatches, {
+      space: withCriteria,
+      lineSince: '2026-10-12T10:00:00.000Z',
+    })
+    const day = buttonNamed(/^Criteria history/)
+    expect(text(day)).toBe('12 Oct')
+    expect(day.className).toContain('decoration-dotted')
+    await act(async () => {
+      day.click()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(r.state.location.search).toMatchObject({
+      modal: 'criteria-history',
+    })
+    expect(fns.get('getSpaceCriteriaHistory')).toHaveBeenCalledWith({
+      data: { spaceId: spc.id },
+    })
+    expect(historyRows()).toEqual([
+      'Software for landlords. Priya Raman since 12 Oct',
+      'No criteria 1 Oct – 12 Oct',
+      'Software for property managers. 4 Sep – 1 Oct',
+    ])
+  })
+
+  it('reopens from the address alone', async () => {
+    fns.get('getSpaceCriteriaHistory').mockResolvedValue(rows)
+    await mount('overview', undefined, noWatches, {
+      space: withCriteria,
+      lineSince: '2026-10-12T10:00:00.000Z',
+      url: '/?modal=criteria-history',
+    })
+    expect(historyRows()).toHaveLength(3)
+  })
+
+  it('prints no day for a space with no criteria', async () => {
+    await mount('overview')
+    expect(
+      Array.from(document.querySelectorAll('button')).some((b) =>
+        (b.getAttribute('aria-label') ?? '').startsWith('Criteria history'),
+      ),
+    ).toBe(false)
   })
 })
 

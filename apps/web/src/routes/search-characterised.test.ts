@@ -665,6 +665,17 @@ describe('spaceSearch', () => {
       { tab: 'companies', into: ID, watch: ID },
       { tab: 'companies', into: ID, watch: ID },
     ],
+    [
+      "{ modal: 'criteria-history' }",
+      { modal: 'criteria-history' },
+      { modal: 'criteria-history' },
+    ],
+    ["{ modal: 'note' }", { modal: 'note' }, { modal: undefined }],
+    [
+      "{ modal: 'file', id: ID }",
+      { modal: 'file', id: ID },
+      { modal: undefined },
+    ],
   ]
   it.each(ROWS)('%s', (_, input, out) => {
     expect(verdict(spaceSearch, input)).toStrictEqual(out)

@@ -17,6 +17,7 @@ import {
 import { RenameField } from './record/rename-field'
 import { ListPage } from './page-header'
 import { SpaceCriteria } from './space-criteria'
+import { SpaceCriteriaHistory } from './space-criteria-history'
 import { useRecheck } from './space-recheck'
 import { SpaceGlossary } from './space-glossary'
 import { SpaceMoveDialog } from './space-move-dialog'
@@ -273,6 +274,12 @@ export function SpacePageView({
           <SpaceGlossary spaceId={spc.id} terms={terms} />
         </DialogContent>
       </Dialog>
+
+      <SpaceCriteriaHistory
+        key={spc.id}
+        spaceId={spc.id}
+        spaceName={spc.name}
+      />
 
       <RecordBody
         groups

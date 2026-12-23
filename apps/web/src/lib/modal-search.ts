@@ -25,6 +25,26 @@ export const composeSearchShape = {
   reconnected: caught(Schema.Literal('gmail')),
 }
 
+/**
+ * A window a page opens over itself with no id of its own, because the page
+ * is its subject: `?modal=criteria-history` over a space. Only the route it
+ * belongs to spreads its key, so every other route reads it as no window.
+ */
+export const PAGE_MODALS = ['criteria-history'] as const
+export type PageModal = (typeof PAGE_MODALS)[number]
+
+export const pageModalSearchShape = {
+  modal: caught(Schema.Literals(PAGE_MODALS)),
+}
+
+/** Whether the search opens this page's own `modal` window. */
+export function pageModalOpen(
+  search: { modal?: string | undefined },
+  modal: PageModal,
+): boolean {
+  return search.modal === modal
+}
+
 /** A file window's page: 1-based. */
 const filePage = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
 
@@ -39,7 +59,7 @@ export const modalSearch = searchValidator(Schema.Struct(modalSearchShape))
 
 /** The id of the `modal` window the search opens, else null. */
 export function openModalId(
-  search: { modal?: Modal | undefined; id?: string | undefined },
+  search: { modal?: string | undefined; id?: string | undefined },
   modal: Modal,
 ): string | null {
   return search.modal === modal && search.id !== undefined ? search.id : null

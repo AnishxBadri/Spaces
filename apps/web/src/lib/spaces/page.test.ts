@@ -101,6 +101,16 @@ describe('the tabs', () => {
     expect(spaceSearch.parse({ tab: 'referenced' }).tab).toBeUndefined()
     expect(spaceSearch.parse({}).tab).toBeUndefined()
   })
+
+  it('reads ?modal=criteria-history, the history over the page, and no other window', () => {
+    expect(spaceSearch.parse({ modal: 'criteria-history' })).toEqual({
+      modal: 'criteria-history',
+    })
+    expect(
+      spaceSearch.parse({ tab: 'notes', modal: 'criteria-history' }),
+    ).toEqual({ tab: 'notes', modal: 'criteria-history' })
+    expect(spaceSearch.parse({ modal: 'note' }).modal).toBeUndefined()
+  })
 })
 
 describe('the Companies tab', () => {

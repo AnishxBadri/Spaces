@@ -1,7 +1,7 @@
-import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm'
 import type { SQL, SQLWrapper } from 'drizzle-orm'
 import type { db as Database } from '@spaces/db'
-import { space, standingLine, term } from '@spaces/db/schema'
+import { space, standingLine, term, user } from '@spaces/db/schema'
 
 /**
  * The one read of a live standing line, as a scalar subquery a reader drops
@@ -178,6 +178,38 @@ export const criteriaHistoryOn = (db: Db, spaceIds: ReadonlyArray<string>) =>
       ),
     )
     .orderBy(asc(standingLine.spaceId), asc(standingLine.createdAt))
+
+/** Whose history: a space's criteria, or a term's definition. */
+export type HistorySubject = { spaceId: string } | { termId: string }
+
+/**
+ * Every line a space's criteria or a term's definition has held, ended ones
+ * too, newest first, with its author's name (null for a line no person
+ * wrote, as the migration's are). Rides the `(address, created_at)` index.
+ */
+export const lineHistory = (db: Db, subject: HistorySubject) =>
+  db
+    .select({
+      id: standingLine.id,
+      text: standingLine.text,
+      author: user.name,
+      createdAt: standingLine.createdAt,
+      endedAt: standingLine.endedAt,
+    })
+    .from(standingLine)
+    .leftJoin(user, eq(user.id, standingLine.createdBy))
+    .where(
+      'spaceId' in subject
+        ? and(
+            eq(standingLine.kind, 'criteria'),
+            eq(standingLine.spaceId, subject.spaceId),
+          )
+        : and(
+            eq(standingLine.kind, 'definition'),
+            eq(standingLine.termId, subject.termId),
+          ),
+    )
+    .orderBy(desc(standingLine.createdAt), desc(standingLine.id))
 
 /** What the memory writer reads of a guidance line. */
 const memoryColumns = {
