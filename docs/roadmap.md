@@ -60,6 +60,30 @@ Space context (project 46, D123 to D128): a space's criteria and a term's defini
 - `SPA-572` `context-8` — a re-check also proposes removing a company that no longer belongs (D126). Project 46; `afk`, after `SPA-571`.
 - `SPA-570` `context-10` — the label panel: each imported label mapped to a space once, with the AI's picks and `Create space…` (D128). Project 46; `hitl` (the panel's look, where a created space lands, how an AI pick is marked), after `SPA-566`.
 - `SPA-573` `context-11` — after an import, the space question is offered for the companies no label placed, with the answers in Review by space (D128). Project 46; `afk`, after `SPA-566`, `SPA-569` and `SPA-571`.
+- `SPA-605` `context-12` — a space chip on an Ask question sets the point of view its context is read from (D124). Project 46; `afk`.
+- `SPA-583` `memory-1` — a person's own memory shapes only their own Ask answers and their token, never a shared run (D129). Project 48; `afk`.
+- `SPA-584` `memory-2` — memory can be written, changed, forgotten and shared, and an offered one is accepted in Review (D129). Project 48; `afk`.
+- `SPA-585` `memory-3` — Ask remembers what a person tells it about themselves and says so, with `Undo` (D129). Project 48; `afk`, after `SPA-583` and `SPA-584`.
+- `SPA-586` `memory-4` — Ask offers a memory for the fund or a space, accepted in one tap (D129). Project 48; `hitl` (the offered-memory card, on the Paper pages Ask and Review), after `SPA-584`.
+- `SPA-587` `memory-5` — `What the AI reads`, the window on a space that lists what a question there is answered from (D129, D134). Project 48; `afk`, after `SPA-583`.
+- `SPA-588` `memory-6` — a space's criteria show when they last changed, and their history window (D123). Project 48; `afk`, after `SPA-571`.
+- `SPA-589` `memory-7` — the Memory page: what the fund, each space and the reader have asked the AI to remember (D134). Project 48; `hitl` (not drawn: where it lives and how a space reaches it), after `SPA-584`.
+- `SPA-590` `memory-8` — a term's definition history (D123). Project 48; `hitl` (not drawn), after `SPA-588`.
+- `SPA-591` `memory-9` — past decisions on other companies enter a deal's and a company's context (D132). Project 48; `afk`.
+- `SPA-592` `memory-10` — the pass window offers the fund's most used reasons (D133). Project 48; `hitl` (the board, on the Paper page Deals).
+- `SPA-593` `memory-11` — the workspace export writes criteria and memory as markdown files, leaving every person's own memory out (D129). Project 48; `afk`.
+- `SPA-594` `mcp-1` — the server tells a connecting assistant how the fund is organised and how to work (D127). Project 47; `afk`.
+- `SPA-595` `mcp-2` — a name works wherever an id does, and every result links back to its record. Project 47; `afk`.
+- `SPA-596` `mcp-3` — an assistant can list tasks and meetings. Project 47; `afk`.
+- `SPA-597` `mcp-4` — an assistant can ask what changed, what waits in Review, and what became of its proposals. Project 47; `afk`.
+- `SPA-598` `mcp-5` — every MCP call is logged without its words, a token is limited, and a token can be read-only (D135, D130). Project 47; `afk`, `migration`.
+- `SPA-599` `mcp-6` — an assistant creates a task and writes a note directly; the note is private to the token's owner (D130). Project 47; `afk`, after `SPA-598`.
+- `SPA-606` `mcp-7` — a token's page shows what it did, a write shows `via`, and an admin sets the limits (D130, D135). Project 47; `hitl` (not drawn: the token's page and the limits on the Paper page Settings, the mark on Tasks and Notes), after `SPA-598` and `SPA-599`.
+- `SPA-600` `mcp-8` — the server is checked against the MCP revision of 2026-07-28. Project 47; `afk`.
+- `SPA-601` `mcp-9` — a set of questions over the demo data scores the server, and anyone can run it (D131). Project 47; `afk`.
+- `SPA-602` `mcp-10` — the owner's thirty real questions, kept outside the repo (D131). Project 47; `hitl` (only the owner writes them), after `SPA-601`.
+- `SPA-603` `mcp-11` — sign-in for web assistants, after launch; reopens D101. Project 47; `hitl`.
+- `SPA-604` `mcp-12` — an assistant can offer a memory and never writes one (D129, D130). Project 47; `afk`, after `SPA-584` and `SPA-598`.
 
 ## Next, in order
 
