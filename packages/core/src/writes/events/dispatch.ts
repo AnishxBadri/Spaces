@@ -208,6 +208,16 @@ const enrichmentSettings = Effect.tryPromise(async () =>
   ),
 )
 
+/** How one event is dispatched. */
+export type DispatchOptions = {
+  /**
+   * False when the write must not start auto-enrich: an import's filings,
+   * which would otherwise queue one paid run per record. Plugin event jobs
+   * still hear the event.
+   */
+  readonly autoEnrich?: boolean
+}
+
 /**
  * Dispatch one event; answers the queues it was sent to, `enrichment.run`
  * among them when auto-enrich queued or parked a run. A null event — an
@@ -215,10 +225,11 @@ const enrichmentSettings = Effect.tryPromise(async () =>
  */
 export const dispatchDomainEvent: (
   event: DomainEvent | null,
+  options?: DispatchOptions,
 ) => Effect.Effect<ReadonlyArray<EnqueueTarget>, never, Enqueue> = Effect.fn(
   'dispatchDomainEvent',
 )(
-  function* (event: DomainEvent | null) {
+  function* (event: DomainEvent | null, options: DispatchOptions = {}) {
     if (event === null) return []
     const settings = yield* enrichmentSettings
     const rows = yield* runnableRows
@@ -239,6 +250,7 @@ export const dispatchDomainEvent: (
       for (const queue of queues) yield* sender.enqueue(queue, data)
       sent.push(...queues)
     }
+    if (options.autoEnrich === false) return sent
     const auto = yield* autoEnrichProgram(event, { settings, rows }).pipe(
       Effect.catchCause((cause) =>
         Effect.logError('[events] auto-enrich failed', cause).pipe(

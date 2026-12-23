@@ -66,7 +66,6 @@ Space context (project 46, D123 to D128): a space's criteria and a term's defini
 - `SPA-579` — an action that fails after its Undo hold is refused with its sentence and its cause is never logged. Project 40; `afk`.
 - `SPA-580` — the worker's plugin host files still word a store failure through `loader.messageOf`, not `causeText`. Project 40; `afk`.
 - `SPA-581` — a Suggest spaces run's steps carry no output ref, so the Usage page cannot open the suggestions the run wrote. Project 40; `afk`.
-- `SPA-582` — an import's filings start an enrichment run for every company filed; an import's filings should start none. Project 40; `afk`.
 
 ## Next, in order
 

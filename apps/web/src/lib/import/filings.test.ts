@@ -12,8 +12,11 @@ import {
   space,
 } from '@spaces/db/schema'
 import { resolveEntity } from '@spaces/core/writes/entities/resolve'
+import { QUEUES } from '@spaces/core/queue/names'
 import { FIXTURE_ACTOR } from '../../../vitest.seed'
+import { enqueued } from '#/test/queue-stub'
 import { runHeldDecisionProgram } from '#/lib/inbox/held-commit'
+import { tagIntoSpaceProgram } from '#/lib/spaces/hand-tag'
 import { tagByHand } from '#/lib/spaces/tag'
 import { beginImportMappingProgram, mapImportColumnProgram } from './mapping'
 import { loadImportPreviewProgram, planImportProgram } from './plan'
@@ -243,6 +246,36 @@ describe('a row that attaches to a company already in the space', () => {
       { entityId: acme.entityId, spaceId: aerospace },
     ])
     expect(await filedIn(acme.entityId)).toEqual(['Aerospace', 'Fintech'])
+  })
+})
+
+describe("an import's filings and auto-enrich", () => {
+  it('queue no enrichment run, while a hand filing of the same company does', async () => {
+    const runs = () => enqueued.filter((e) => e.name === QUEUES.enrichmentRun)
+    const batchId = await plannedBatch(
+      ['Name', 'Domain', 'Industry'],
+      [
+        ['Umbrella', 'umbrella.com', 'Fintech'],
+        ['Soylent', 'soylent.com', 'Fintech'],
+      ],
+      await objectId('companies'),
+    )
+    enqueued.length = 0
+    await commit(batchId)
+    const [umbrella, soylent] = await rowsOf(batchId)
+    expect(umbrella.plan?.filed).toHaveLength(1)
+    expect(soylent.plan?.filed).toHaveLength(1)
+    expect(runs()).toEqual([])
+
+    if (umbrella.entityId === null) throw new Error('row wrote no record')
+    await Effect.runPromise(
+      tagIntoSpaceProgram({
+        entityId: umbrella.entityId,
+        spaceId: await spaceId('Aerospace'),
+        actorId: ME,
+      }),
+    )
+    expect(runs().map((e) => e.data.entityId)).toEqual([umbrella.entityId])
   })
 })
 

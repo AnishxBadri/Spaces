@@ -94,7 +94,7 @@ import type { MappingObject } from './mapping'
  * - A row's spaces file its record — a deal row's company, never the deal —
  *   by hand through `tagByHand`, in the row's transaction; a filing already
  *   there writes nothing, and the receipt names only the filings this
- *   commit inserted.
+ *   commit inserted. Its `filed` starts no auto-enrich.
  * - A ledger batch shares the request, job, refusals and receipt; its rows go
  *   through `commitLedgerProgram` as portfolio events, not records.
  * - Outside the server-fns barrel's modules: a plain export there ships to
@@ -393,7 +393,9 @@ async function fileRecord(
     const out = await tagByHand(tx, { entityId, spaceId, actorId: ctx.userId })
     if (!out.tagged) continue
     filed.push({ entityId, spaceId })
-    after.push(() => emitDomainEvent(out.emit))
+    // A plugin's event job still hears the filing; auto-enrich does not, or
+    // a large import would queue one paid run per company filed.
+    after.push(() => emitDomainEvent(out.emit, { autoEnrich: false }))
   }
   return filed
 }
