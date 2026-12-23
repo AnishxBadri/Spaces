@@ -8,6 +8,7 @@ import { causeText } from './cause-text'
 export const MAX_EXPIRE_SECONDS = 24 * 60 * 60 - 1
 
 type QueueOptions = Parameters<PgBoss['createQueue']>[1]
+type QueueUpdate = Parameters<PgBoss['updateQueue']>[1]
 
 /**
  * Creates a queue and never rejects, so one refused queue never stops the
@@ -23,4 +24,18 @@ export const createQueue = (
 ): Promise<void> =>
   boss.createQueue(name, options).catch((error: unknown) => {
     console.error(`[worker] queue ${name} was not created: ${causeText(error)}`)
+  })
+
+/**
+ * Updates a queue's options and never rejects, as `createQueue` does: pg-boss
+ * runs the same option checks on an update, and a refusal is logged with the
+ * queue's name and pg-boss's words while the worker goes on to the rest.
+ */
+export const updateQueue = (
+  boss: Pick<PgBoss, 'updateQueue'>,
+  name: string,
+  options: QueueUpdate,
+): Promise<void> =>
+  boss.updateQueue(name, options).catch((error: unknown) => {
+    console.error(`[worker] queue ${name} was not updated: ${causeText(error)}`)
   })

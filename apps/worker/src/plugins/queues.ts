@@ -51,7 +51,7 @@ import {
   uuid,
 } from '../job-data'
 import { causeText } from '../cause-text'
-import { MAX_EXPIRE_SECONDS, createQueue } from '../create-queue'
+import { MAX_EXPIRE_SECONDS, createQueue, updateQueue } from '../create-queue'
 import { JobSkipped, runJob } from '../run-job'
 import type {
   JobBreaker,
@@ -955,7 +955,7 @@ export const registerQueues = Effect.fn('registerQueues')(function* (
         ...queue,
       }),
     )
-    yield* Effect.tryPromise(() => boss.updateQueue(plan.queue, queue))
+    yield* Effect.promise(() => updateQueue(boss, plan.queue, queue))
     yield* Effect.tryPromise(() =>
       workPlan(options, integrationId, plan, invoke, breaker),
     )

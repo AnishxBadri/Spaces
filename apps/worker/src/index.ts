@@ -17,7 +17,7 @@ import {
 import { listenPluginChanged } from './plugins/listen'
 import { makePluginReloader } from './plugins/reload'
 import { pgBossHost, runJob } from './run-job'
-import { createQueue } from './create-queue'
+import { createQueue, updateQueue } from './create-queue'
 import { scheduleCoreJobs } from './schedules'
 import { ExtractionStore, extractDocument } from './jobs/extract-document'
 import { clipDocument } from './jobs/clip-document'
@@ -160,7 +160,7 @@ async function main() {
   // so a burst of note autosaves is one queued job reading the latest body.
   await createQueue(boss, QUEUES.embedSource, { policy: 'stately' })
   if (embedSource.retry)
-    await boss.updateQueue(QUEUES.embedSource, {
+    await updateQueue(boss, QUEUES.embedSource, {
       retryLimit: embedSource.retry.limit,
       retryDelay: embedSource.retry.delaySeconds,
       retryBackoff: embedSource.retry.backoff,
@@ -176,7 +176,7 @@ async function main() {
   // the plain create loop below; a queue's policy is fixed at create.
   await createQueue(boss, QUEUES.restampSensitivity, { policy: 'stately' })
   if (restampSensitivity.retry)
-    await boss.updateQueue(QUEUES.restampSensitivity, {
+    await updateQueue(boss, QUEUES.restampSensitivity, {
       retryLimit: restampSensitivity.retry.limit,
       retryDelay: restampSensitivity.retry.delaySeconds,
       retryBackoff: restampSensitivity.retry.backoff,
@@ -196,7 +196,7 @@ async function main() {
     expireInSeconds: 60 * 60,
   })
   if (syncStorageBinding.retry)
-    await boss.updateQueue(QUEUES.syncStorageBinding, {
+    await updateQueue(boss, QUEUES.syncStorageBinding, {
       retryLimit: syncStorageBinding.retry.limit,
       retryDelay: syncStorageBinding.retry.delaySeconds,
       retryBackoff: syncStorageBinding.retry.backoff,
@@ -218,7 +218,7 @@ async function main() {
   // retries while no connection can write. Created before the plain create
   // loop below; a queue's policy is fixed at create.
   await createQueue(boss, QUEUES.exportDocument, { policy: 'stately' })
-  await boss.updateQueue(QUEUES.exportDocument, {
+  await updateQueue(boss, QUEUES.exportDocument, {
     retryLimit: exportDocumentRetry.limit,
     retryDelay: exportDocumentRetry.delaySeconds,
     retryBackoff: exportDocumentRetry.backoff,
@@ -243,7 +243,7 @@ async function main() {
   for (const def of [fetchRemoteBytes, retainBackfill]) {
     await createQueue(boss, def.name, { policy: 'stately' })
     if (def.retry)
-      await boss.updateQueue(def.name, {
+      await updateQueue(boss, def.name, {
         retryLimit: def.retry.limit,
         retryDelay: def.retry.delaySeconds,
         retryBackoff: def.retry.backoff,
@@ -270,7 +270,7 @@ async function main() {
     expireInSeconds: 60 * 60,
     retryLimit: pollStorageChangesRetry.limit,
   })
-  await boss.updateQueue(QUEUES.pollStorageChanges, {
+  await updateQueue(boss, QUEUES.pollStorageChanges, {
     retryLimit: pollStorageChangesRetry.limit,
     retryDelay: pollStorageChangesRetry.delaySeconds,
     retryBackoff: pollStorageChangesRetry.backoff,
@@ -302,7 +302,7 @@ async function main() {
   for (const def of [feedPoll, feedFetch, feedImages, feedLogo, feedLogos]) {
     const retry = def.retry
     if (retry)
-      await boss.updateQueue(def.name, {
+      await updateQueue(boss, def.name, {
         retryLimit: retry.limit,
         retryDelay: retry.delaySeconds,
         retryBackoff: retry.backoff,
@@ -340,7 +340,7 @@ async function main() {
   // below; a queue's policy is fixed at create.
   await createQueue(boss, QUEUES.enrichmentRun, { policy: 'stately' })
   if (enrichmentRun.retry)
-    await boss.updateQueue(QUEUES.enrichmentRun, {
+    await updateQueue(boss, QUEUES.enrichmentRun, {
       retryLimit: enrichmentRun.retry.limit,
       retryDelay: enrichmentRun.retry.delaySeconds,
       retryBackoff: enrichmentRun.retry.backoff,
@@ -376,7 +376,7 @@ async function main() {
     policy: 'exclusive',
     ...embedBackfillQueue,
   })
-  await boss.updateQueue(QUEUES.embedBackfill, embedBackfillQueue)
+  await updateQueue(boss, QUEUES.embedBackfill, embedBackfillQueue)
   await boss.work(
     QUEUES.embedBackfill,
     { batchSize: 1, includeMetadata: true },
@@ -390,7 +390,7 @@ async function main() {
   // (`classifyDocument.retry`). No Layer — its I/O is `db` and `complete()`.
   await createQueue(boss, QUEUES.classifyDocument, { policy: 'exclusive' })
   if (classifyDocument.retry)
-    await boss.updateQueue(QUEUES.classifyDocument, {
+    await updateQueue(boss, QUEUES.classifyDocument, {
       retryLimit: classifyDocument.retry.limit,
       retryDelay: classifyDocument.retry.delaySeconds,
       retryBackoff: classifyDocument.retry.backoff,
@@ -406,7 +406,7 @@ async function main() {
   // `complete()`.
   await createQueue(boss, QUEUES.proposeLedgerEvent, { policy: 'exclusive' })
   if (proposeLedgerEvent.retry)
-    await boss.updateQueue(QUEUES.proposeLedgerEvent, {
+    await updateQueue(boss, QUEUES.proposeLedgerEvent, {
       retryLimit: proposeLedgerEvent.retry.limit,
       retryDelay: proposeLedgerEvent.retry.delaySeconds,
       retryBackoff: proposeLedgerEvent.retry.backoff,
@@ -423,7 +423,7 @@ async function main() {
   // the retry policy to a queue an earlier boot made.
   await createQueue(boss, QUEUES.summarize, { policy: 'exclusive' })
   if (summarize.retry)
-    await boss.updateQueue(QUEUES.summarize, {
+    await updateQueue(boss, QUEUES.summarize, {
       retryLimit: summarize.retry.limit,
       retryDelay: summarize.retry.delaySeconds,
       retryBackoff: summarize.retry.backoff,
@@ -439,7 +439,7 @@ async function main() {
   // model call or two per email, so a batch of one. No Layer.
   await createQueue(boss, QUEUES.summarizeEmail, { policy: 'stately' })
   if (summarizeEmail.retry)
-    await boss.updateQueue(QUEUES.summarizeEmail, {
+    await updateQueue(boss, QUEUES.summarizeEmail, {
       retryLimit: summarizeEmail.retry.limit,
       retryDelay: summarizeEmail.retry.delaySeconds,
       retryBackoff: summarizeEmail.retry.backoff,
@@ -454,7 +454,7 @@ async function main() {
   // the plain create loop below. One model call per note. No Layer.
   await createQueue(boss, QUEUES.recordedNoteTasks, { policy: 'stately' })
   if (recordedNoteTasks.retry)
-    await boss.updateQueue(QUEUES.recordedNoteTasks, {
+    await updateQueue(boss, QUEUES.recordedNoteTasks, {
       retryLimit: recordedNoteTasks.retry.limit,
       retryDelay: recordedNoteTasks.retry.delaySeconds,
       retryBackoff: recordedNoteTasks.retry.backoff,
@@ -484,7 +484,7 @@ async function main() {
   // batch of one, never retried (`suggestSpaces.retry`). No Layer.
   await createQueue(boss, QUEUES.suggestSpaces, { policy: 'exclusive' })
   if (suggestSpaces.retry)
-    await boss.updateQueue(QUEUES.suggestSpaces, {
+    await updateQueue(boss, QUEUES.suggestSpaces, {
       retryLimit: suggestSpaces.retry.limit,
       retryDelay: suggestSpaces.retry.delaySeconds,
       retryBackoff: suggestSpaces.retry.backoff,
@@ -501,7 +501,7 @@ async function main() {
   // No Layer — its I/O is `db` and `complete()`.
   await createQueue(boss, QUEUES.extractKeyTerms, { policy: 'exclusive' })
   if (extractKeyTerms.retry)
-    await boss.updateQueue(QUEUES.extractKeyTerms, {
+    await updateQueue(boss, QUEUES.extractKeyTerms, {
       retryLimit: extractKeyTerms.retry.limit,
       retryDelay: extractKeyTerms.retry.delaySeconds,
       retryBackoff: extractKeyTerms.retry.backoff,
@@ -520,7 +520,7 @@ async function main() {
   // extraction's (`ExtractionStore.markExtracted` / `onExtracted`).
   await createQueue(boss, QUEUES.visionDocument, { policy: 'exclusive' })
   if (visionDocument.retry)
-    await boss.updateQueue(QUEUES.visionDocument, {
+    await updateQueue(boss, QUEUES.visionDocument, {
       retryLimit: visionDocument.retry.limit,
       retryDelay: visionDocument.retry.delaySeconds,
       retryBackoff: visionDocument.retry.backoff,
@@ -538,7 +538,7 @@ async function main() {
   // (`attributeRun.retry`). No Layer.
   await createQueue(boss, QUEUES.attributeRun, { policy: 'exclusive' })
   if (attributeRun.retry)
-    await boss.updateQueue(QUEUES.attributeRun, {
+    await updateQueue(boss, QUEUES.attributeRun, {
       retryLimit: attributeRun.retry.limit,
       retryDelay: attributeRun.retry.delaySeconds,
       retryBackoff: attributeRun.retry.backoff,
@@ -561,7 +561,7 @@ async function main() {
     expireInSeconds: COLUMN_RUN_EXPIRE_SECONDS,
   })
   if (attributeColumnRun.retry)
-    await boss.updateQueue(QUEUES.attributeColumnRun, {
+    await updateQueue(boss, QUEUES.attributeColumnRun, {
       retryLimit: attributeColumnRun.retry.limit,
       retryDelay: attributeColumnRun.retry.delaySeconds,
       retryBackoff: attributeColumnRun.retry.backoff,
@@ -583,7 +583,7 @@ async function main() {
     policy: 'singleton',
     retryLimit: pollMailboxRetry.limit,
   })
-  await boss.updateQueue(QUEUES.pollMailbox, {
+  await updateQueue(boss, QUEUES.pollMailbox, {
     retryLimit: pollMailboxRetry.limit,
     retryDelay: pollMailboxRetry.delaySeconds,
     retryBackoff: pollMailboxRetry.backoff,
@@ -643,7 +643,7 @@ async function main() {
   ]) {
     const retry = def.retry
     if (retry) {
-      await boss.updateQueue(def.name, {
+      await updateQueue(boss, def.name, {
         retryLimit: retry.limit,
         retryDelay: retry.delaySeconds,
         retryBackoff: retry.backoff,
