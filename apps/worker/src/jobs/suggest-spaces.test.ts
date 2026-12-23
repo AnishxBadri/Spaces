@@ -26,6 +26,7 @@ import {
   suggestSpacesStatusProgram,
 } from '#web/lib/ai/suggest-spaces'
 import { acceptProgram, rejectProgram } from '#web/lib/ai/propose'
+import { runDetailProgram } from '#web/lib/ai/usage'
 import { isLaneRoutedProgram, setAiRouteProgram } from '#web/lib/ai/route'
 import { setEntitySensitiveProgram } from '#web/lib/ai/sensitivity-for'
 import { JobPermanent } from '../run-job'
@@ -221,6 +222,28 @@ describe('suggest spaces — the walk', () => {
     for (const r of await spaceTagsOf(company)) expect(r.status).toBe('open')
     // Nothing is tagged until a person accepts.
     expect(await tagsOf(company)).toEqual([])
+  })
+
+  it('the run on the Usage page links to both proposals it wrote', async () => {
+    await routeClassify()
+    const launch = await mkSpace('Launch', `aero_${tag}.launch`, aero)
+    const { result } = await run(company, [
+      ...downToGrid({
+        spaces: [pick(energy, 0.9), pick(aero, 0.7)],
+        reason: 'Batteries for satellites.',
+      }),
+      [launch, { spaces: [pick(launch, 0.6)], reason: 'Launch hardware.' }],
+    ])
+    expect(result.suggestions).toHaveLength(2)
+    const runId = result.suggestions.at(0)?.runId
+    if (runId === null || runId === undefined) throw new Error('no run')
+
+    const detail = await Effect.runPromise(runDetailProgram(runId))
+
+    expect(detail?.steps).toHaveLength(4)
+    expect(detail?.suggestions.map((s) => s.id).sort()).toEqual(
+      result.suggestions.map((s) => s.id).sort(),
+    )
   })
 
   it('no call lists the whole tree: each asks over one level', async () => {
