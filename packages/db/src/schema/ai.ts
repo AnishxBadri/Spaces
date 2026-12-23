@@ -96,9 +96,11 @@ export type AiRunStatus = (typeof aiRunStatus.enumValues)[number]
  *   text, null for a step that produced nothing a person can open.
  * - `job_run_id` is the worker attempt the step ran in, when one is known —
  *   0..1 per step; a request-path step has none.
- * - `model` and the token pair are what the call reported, the same numbers
- *   its `ai_usage` row carries; a `cached` step made no call, so its tokens
- *   are null and it has no `ai_usage` row.
+ * - `model` and the tokens are what the call reported, the same numbers its
+ *   `ai_usage` row carries; a `cached` step made no call, so its tokens are
+ *   null and it has no `ai_usage` row. `tokens_cached` is the part of
+ *   `tokens_in` read from the provider's prompt cache; absent or null, the
+ *   provider reported no cache reads.
  * - `subject` is the record the step asked about, for a run that walks many
  *   (a re-check); absent when the run is about one record.
  * - `skipped` marks a step that made no call, its model and tokens null:
@@ -121,6 +123,7 @@ export type AiRunStep = {
   model: string | null
   tokens_in: number | null
   tokens_out: number | null
+  tokens_cached?: number | null
   subject?: string
   skipped?: 'sensitive' | 'settled'
   question?: 'still'
@@ -165,6 +168,8 @@ export const aiRun = pgTable(
     /** The steps' sum, rolled up as each step lands. */
     tokensIn: integer('tokens_in'),
     tokensOut: integer('tokens_out'),
+    /** The part of `tokens_in` read from the prompt cache; null while no step reported one. */
+    tokensCached: integer('tokens_cached'),
     status: aiRunStatus('status').notNull().default('running'),
     /** The failing step's sentence — the provider's own words when it answered with an error. */
     error: text('error'),
@@ -210,6 +215,11 @@ export const aiUsage = pgTable(
     /** As the provider reported them; null when it reported none. */
     tokensIn: integer('tokens_in'),
     tokensOut: integer('tokens_out'),
+    /**
+     * The part of `tokens_in` the provider read from its prompt cache; null
+     * where it reports no cache reads (an embedding, a stream cut short).
+     */
+    tokensCached: integer('tokens_cached'),
     callerType: actorType('caller_type').notNull(),
     /**
      * A user id when `caller_type = 'user'`, an `integration` id when

@@ -552,6 +552,12 @@ describe('the request complete() sends', () => {
       tokensOut: 9,
       tokensCached: 32,
     })
+    // The ledger keeps the cache reads beside the counts they are part of.
+    expect(await lastUsage()).toMatchObject({
+      tokensIn: 40,
+      tokensOut: 9,
+      tokensCached: 32,
+    })
   })
 
   it('sends the same shape with no marker to a provider that reads none, and reports no cached count', async () => {
@@ -572,6 +578,7 @@ describe('the request complete() sends', () => {
     expect(call.prompt.at(1)?.role).toBe('user')
     expect(JSON.stringify(call.prompt)).not.toContain('cacheControl')
     expect(result.usage.tokensCached).toBeNull()
+    expect((await lastUsage())?.tokensCached).toBeNull()
   })
 
   it('keeps the vision files after the text of the user part', async () => {

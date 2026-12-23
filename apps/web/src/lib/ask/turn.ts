@@ -395,6 +395,7 @@ const finishProgram = Effect.fn('ask.finish')(function* (
       model: step.target.model,
       tokensIn: step.tokensIn,
       tokensOut: step.tokensOut,
+      tokensCached: null,
       credentialId: null,
     }).pipe(Effect.orElseSucceed(() => undefined))
   const failed = ['failed', 'capped', 'refused', 'no_provider'].includes(

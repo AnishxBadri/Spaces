@@ -67,11 +67,28 @@ function stamp(iso: string | null, now: string): string {
   return iso ? formatWhen(iso, now) : '—'
 }
 
-/** `1,204 / 312`; a side the provider did not report reads `—`. */
-function tokens(tokensIn: number | null, tokensOut: number | null): string {
+/**
+ * `1,204 (800) / 312`: in, the part of it read from the prompt cache, out. A
+ * side the provider did not report reads `—`; no cached count, no brackets.
+ */
+function tokens(
+  tokensIn: number | null,
+  tokensOut: number | null,
+  tokensCached: number | null,
+): string {
   if (tokensIn === null && tokensOut === null) return '—'
   const side = (n: number | null) => (n === null ? '—' : formatNumber(n))
-  return `${side(tokensIn)} / ${side(tokensOut)}`
+  const cached = tokensCached === null ? '' : ` (${formatNumber(tokensCached)})`
+  return `${side(tokensIn)}${cached} / ${side(tokensOut)}`
+}
+
+/** Cache reads as a whole percentage of the input that reported them; null with no input. */
+function cachedShare(cached: {
+  tokensIn: number
+  tokensCached: number
+}): number | null {
+  if (cached.tokensIn <= 0) return null
+  return Math.round((cached.tokensCached / cached.tokensIn) * 100)
 }
 
 function UsageRoute() {
@@ -113,20 +130,25 @@ function usageReadouts(
 ): Array<RecordReadout> {
   const cap = caps.caps.dailyTokens
   const used = caps.today.used
+  const share = today.cached === null ? null : cachedShare(today.cached)
   return [
     {
       label: 'Tokens today · resets 00:00 UTC',
-      value:
-        cap === null ? (
-          formatNumber(used, 0)
-        ) : (
-          <>
-            {formatNumber(used, 0)}
+      value: (
+        <>
+          {formatNumber(used, 0)}
+          {cap === null ? null : (
             <span className="ml-1.5 text-label text-graphite">
               of {formatNumber(cap, 0)}
             </span>
-          </>
-        ),
+          )}
+          {share === null ? null : (
+            <span className="ml-1.5 text-label text-graphite">
+              Cached · {share}%
+            </span>
+          )}
+        </>
+      ),
       tone: cap !== null && used >= cap ? 'bad' : undefined,
     },
     { label: 'Runs today', value: formatNumber(today.runs, 0) },
@@ -166,7 +188,7 @@ function RunLog({
           <span className="w-24 shrink-0">Who</span>
           <span className="w-24 shrink-0">At</span>
           <span className="w-40 shrink-0">Result</span>
-          <span className="w-24 shrink-0 text-right">Tokens</span>
+          <span className="w-36 shrink-0 text-right">Tokens in / out</span>
         </SettingsColumns>
         {usage.runs.length === 0 ? (
           <p className="border-b border-rule px-(--inset) py-3 text-label text-graphite">
@@ -207,10 +229,6 @@ function resultOf(run: RunItem): string {
 
 function RunRow({ run, open }: { run: RunItem; open: boolean }) {
   const { now } = useClock()
-  const total =
-    run.tokensIn === null && run.tokensOut === null
-      ? '—'
-      : formatNumber((run.tokensIn ?? 0) + (run.tokensOut ?? 0), 0)
   return (
     <Link
       to="/settings/usage"
@@ -243,8 +261,8 @@ function RunRow({ run, open }: { run: RunItem; open: boolean }) {
       >
         {resultOf(run)}
       </span>
-      <span className="w-24 shrink-0 numeric text-right text-micro">
-        {total}
+      <span className="w-36 shrink-0 numeric text-right text-micro">
+        {tokens(run.tokensIn, run.tokensOut, run.tokensCached)}
       </span>
     </Link>
   )
@@ -303,7 +321,9 @@ function RunPanel({ detail }: { detail: RunDetail }) {
         </span>
         <span>
           <span className="text-graphite">Tokens </span>
-          <span className="numeric">{tokens(run.tokensIn, run.tokensOut)}</span>
+          <span className="numeric">
+            {tokens(run.tokensIn, run.tokensOut, run.tokensCached)}
+          </span>
         </span>
         <span>
           <span className="text-graphite">Calls </span>
@@ -403,7 +423,7 @@ function StepRow({ step, index }: { step: RunStep; index: number }) {
         ) : null}
       </span>
       <span className="w-28 shrink-0 numeric text-right text-micro">
-        {tokens(step.tokensIn, step.tokensOut)}
+        {tokens(step.tokensIn, step.tokensOut, step.tokensCached)}
       </span>
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
         {step.inputs.length === 0 ? (
@@ -466,7 +486,7 @@ function LoneCalls({ calls }: { calls: ReadonlyArray<LoneCall> }) {
             {stamp(c.at, now)}
           </span>
           <span className="w-28 shrink-0 numeric text-right text-micro">
-            {tokens(c.tokensIn, c.tokensOut)}
+            {tokens(c.tokensIn, c.tokensOut, c.tokensCached)}
           </span>
         </div>
       ))}

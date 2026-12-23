@@ -556,6 +556,7 @@ const suggestSpacesInRun = Effect.fn('suggestSpaces.inRun')(function* (
         model: null,
         tokensIn: null,
         tokensOut: null,
+        tokensCached: null,
         credentialId: null,
         skipped: 'settled',
         ...batch,

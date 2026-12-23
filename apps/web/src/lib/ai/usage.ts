@@ -83,6 +83,8 @@ export type RunListItem = {
   finishedAt: string | null
   tokensIn: number | null
   tokensOut: number | null
+  /** The part of `tokensIn` read from the prompt cache; null when no step reported one. */
+  tokensCached: number | null
   steps: number
   suggestions: { open: number; accepted: number; rejected: number }
 }
@@ -94,6 +96,7 @@ export type LoneCall = {
   model: string
   tokensIn: number | null
   tokensOut: number | null
+  tokensCached: number | null
   who: string
   at: string
 }
@@ -101,8 +104,16 @@ export type LoneCall = {
 export type UsageView = {
   runs: Array<RunListItem>
   loneCalls: Array<LoneCall>
-  /** Runs started since 00:00 UTC, and what runs proposed still open in Review. */
-  today: { runs: number; waiting: number }
+  /**
+   * Runs started since 00:00 UTC, what runs proposed still open in Review,
+   * and today's cache reads against the input of the calls that reported
+   * them — null while no call today reported a cached count.
+   */
+  today: {
+    runs: number
+    waiting: number
+    cached: { tokensIn: number; tokensCached: number } | null
+  }
 }
 
 export type RunStepView = {
@@ -110,6 +121,7 @@ export type RunStepView = {
   model: string | null
   tokensIn: number | null
   tokensOut: number | null
+  tokensCached: number | null
   cached: boolean
   at: string
   jobRunId: string | null
@@ -246,6 +258,7 @@ const listItems = Effect.fn('usage.listItems')(function* (
       finishedAt: r.finishedAt?.toISOString() ?? null,
       tokensIn: r.tokensIn,
       tokensOut: r.tokensOut,
+      tokensCached: r.tokensCached,
       steps: r.steps.length,
       suggestions: tally,
     }
@@ -287,6 +300,18 @@ export const usageViewProgram = Effect.fn('usageView')(function* (
         .where(gte(aiRun.startedAt, dayStart))
     ).at(0),
   )
+  const cachedToday = yield* query(async () =>
+    (
+      await db
+        .select({
+          tokensIn: sql<number>`coalesce(sum(${aiUsage.tokensIn}), 0)::int`,
+          tokensCached: sql<number>`coalesce(sum(${aiUsage.tokensCached}), 0)::int`,
+          calls: sql<number>`count(*)::int`,
+        })
+        .from(aiUsage)
+        .where(and(gte(aiUsage.at, dayStart), isNotNull(aiUsage.tokensCached)))
+    ).at(0),
+  )
   const waiting = yield* query(async () =>
     (
       await db
@@ -302,7 +327,17 @@ export const usageViewProgram = Effect.fn('usageView')(function* (
     ).at(0),
   )
   return {
-    today: { runs: runsToday?.n ?? 0, waiting: waiting?.n ?? 0 },
+    today: {
+      runs: runsToday?.n ?? 0,
+      waiting: waiting?.n ?? 0,
+      cached:
+        cachedToday === undefined || cachedToday.calls === 0
+          ? null
+          : {
+              tokensIn: cachedToday.tokensIn,
+              tokensCached: cachedToday.tokensCached,
+            },
+    },
     runs,
     loneCalls: lone.map((u) => ({
       id: u.id,
@@ -311,6 +346,7 @@ export const usageViewProgram = Effect.fn('usageView')(function* (
       model: u.model,
       tokensIn: u.tokensIn,
       tokensOut: u.tokensOut,
+      tokensCached: u.tokensCached,
       who: who(u.callerType, u.callerId),
       at: u.at.toISOString(),
     })),
@@ -417,6 +453,7 @@ export const runDetailProgram = Effect.fn('runDetail')(function* (
       model: s.model,
       tokensIn: s.tokens_in,
       tokensOut: s.tokens_out,
+      tokensCached: s.tokens_cached ?? null,
       cached: s.cached === true,
       at: s.at,
       jobRunId: s.job_run_id,

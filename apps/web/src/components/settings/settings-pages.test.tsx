@@ -664,7 +664,11 @@ const loaders: Record<string, () => object> = {
     backfill: { pin: null },
   }),
   usage: () => ({
-    usage: { runs: [], loneCalls: [], today: { runs: 14, waiting: 6 } },
+    usage: {
+      runs: [],
+      loneCalls: [],
+      today: { runs: 14, waiting: 6, cached: null },
+    },
     run: null,
     asked: null,
     plugin: null,
@@ -2920,6 +2924,75 @@ describe('Search, Usage and Plugins, by sheets 04 and 07', () => {
     expect(heads).toEqual(['Limits', 'Runs'])
     expect(document.body.textContent).toContain('No runs yet.')
     expect(document.body.textContent).not.toContain('Read a deck')
+  })
+
+  describe('Usage & limits: cached tokens', () => {
+    const original = loaders.usage
+    afterEach(() => {
+      loaders.usage = original
+    })
+    const runItem = (
+      id: string,
+      tokensIn: number | null,
+      tokensCached: number | null,
+    ) => ({
+      id,
+      task: 'Summarize',
+      record: null,
+      who: 'system',
+      status: 'done',
+      error: null,
+      startedAt: ISO,
+      finishedAt: ISO,
+      tokensIn,
+      tokensOut: 312,
+      tokensCached,
+      steps: 1,
+      suggestions: { open: 0, accepted: 0, rejected: 0 },
+    })
+    const withUsage = (
+      runs: Array<ReturnType<typeof runItem>>,
+      cached: { tokensIn: number; tokensCached: number } | null,
+    ) => {
+      loaders.usage = () => ({
+        ...original(),
+        usage: {
+          runs,
+          loneCalls: [],
+          today: { runs: runs.length, waiting: 0, cached },
+        },
+      })
+    }
+    const tokensCells = () =>
+      Array.from(document.querySelectorAll('a[href*="run="]')).map(
+        (row) => row.lastElementChild?.textContent,
+      )
+
+    it('prints the cached share in the Tokens readout and each run’s cached count', async () => {
+      withUsage([runItem('00000000-0000-4000-8000-0000000000d1', 1204, 800)], {
+        tokensIn: 2000,
+        tokensCached: 820,
+      })
+      await mount('/settings/usage')
+      const tokensToday = document.querySelector('[data-readouts] > *')
+      expect(tokensToday?.firstElementChild?.textContent).toBe(
+        '0of 1,000Cached · 41%',
+      )
+      expect(tokensCells()).toEqual(['1204 (800) / 312'])
+    })
+
+    it('leaves the share and the brackets out where no call reported a cached count', async () => {
+      withUsage(
+        [
+          runItem('00000000-0000-4000-8000-0000000000d2', 900, null),
+          runItem('00000000-0000-4000-8000-0000000000d3', null, null),
+        ],
+        null,
+      )
+      await mount('/settings/usage')
+      expect(document.body.textContent).not.toContain('Cached ·')
+      expect(tokensCells()).toEqual(['900 / 312', '— / 312'])
+    })
   })
 
   describe('a plugin page head', () => {

@@ -6,7 +6,8 @@ import { eq, isNotNull, sql } from 'drizzle-orm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { decodeJobData } from '../job-data'
 import { db } from '@spaces/db'
-import { aiUsage, document, entity } from '@spaces/db/schema'
+import { aiUsage, document, entity, note } from '@spaces/db/schema'
+import { mandate } from '@spaces/db/schema/workspace'
 import { QUEUES } from '@spaces/core/queue/names'
 import { FIXTURE_ACTOR } from '../../vitest.seed'
 import { enqueued } from '#web/test/queue-stub'
@@ -230,6 +231,37 @@ describe('document.vision — a read that succeeds', () => {
 
     // document.extracted fired: chunking follows as it does for a text layer.
     expect(enqueued.map((e) => e.name)).toContain(QUEUES.embedDocument)
+  })
+})
+
+describe('document.vision — a mechanical lane', () => {
+  it('never carries the fund’s mandate, recorded or not', async () => {
+    const mark = 'Back founders building heat pumps for cold climates'
+    const [memo] = await db
+      .insert(entity)
+      .values({ kind: 'note', canonicalName: 'Mandate' })
+      .returning({ id: entity.id })
+    await db.insert(note).values({
+      entityId: memo.id,
+      authorId: USER,
+      kind: 'memo',
+      bodyMd: mark,
+      visibility: 'shared',
+    })
+    await db
+      .insert(mandate)
+      .values({ noteEntityId: memo.id, stages: ['Seed'], geos: ['Nordics'] })
+    const id = await scan()
+    const { model } = mockModel((n) => pagesOf(n))
+
+    const exit = await run(id, await scannedPdf(3), {
+      model,
+      pagesPerChunk: 2,
+    })
+    expect(exit._tag).toBe('Success')
+    expect(model.doGenerateCalls).toHaveLength(2)
+    for (const call of model.doGenerateCalls)
+      expect(JSON.stringify(call.prompt)).not.toContain(mark)
   })
 })
 

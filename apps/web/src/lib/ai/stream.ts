@@ -127,7 +127,8 @@ export const openStreamProgram = Effect.fn('openStream')(function* (
   // failed, cancelled by the reader, or never read — so a stopped call still
   // counts against the cap.
   // - Off a drained stream the provider's counts; otherwise the prompt and the
-  //   text streamed so far, estimated as the cap estimates them.
+  //   text streamed so far, estimated as the cap estimates them, and no
+  //   cached count.
   let streamed = 0
   let usage: LanguageModelUsage | null = null
   let recorded = false
@@ -140,6 +141,7 @@ export const openStreamProgram = Effect.fn('openStream')(function* (
       model: target.model,
       tokensIn: usage?.inputTokens ?? estimateTokens(requestChars(request)),
       tokensOut: usage?.outputTokens ?? estimateTokens(streamed),
+      tokensCached: usage === null ? null : usageOf(usage).tokensCached,
       callerType: opts.caller.type,
       callerId: opts.caller.type === 'system' ? null : opts.caller.id,
       jobRunId: null,

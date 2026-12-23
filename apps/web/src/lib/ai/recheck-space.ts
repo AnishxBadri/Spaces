@@ -503,6 +503,7 @@ export const recheckSpaceProgram = Effect.fn('recheckSpace')(function* (
           model: null,
           tokensIn: null,
           tokensOut: null,
+          tokensCached: null,
           credentialId: null,
           subject: subject.id,
           skipped: 'sensitive',

@@ -34,7 +34,7 @@ What is shipped, what is open, and what comes next. Linear (team `Spaces`) holds
 28. Spaces, research and watches
 29. Enrichment is the host's
 30. The canvas lands — the instrument port, with its follow-ups `port-C1` and `port-C2`
-31. Edges and the AI shape — the edge, cards and folder tabs, one icon list, the prompt's system and user parts with cache markers, the note page as a record, the bone ground, the record rail, settings in group cards and the owner's review fixes (one slice open, below)
+31. Edges and the AI shape — the edge, cards and folder tabs, one icon list, the prompt's system and user parts with cache markers, the mandate in every judging lane (D140) and cached tokens on the ledger, the note page as a record, the bone ground, the record rail, settings in group cards and the owner's review fixes
 32. One backend grammar — I/O is Effect (D84), Effect Schema with SDK 2.0 (D85), two note kinds (D83), ownership counts sales
 33. Feeds are built in — the poller and parser, stored logos and photos, the Feeds page with Sources and Headlines, feeds in spaces and on Today; the RSS plugin and the SDK's `feeds` role retire (D87)
 
@@ -48,7 +48,6 @@ MCP server (project 47, D127, D130, D131, D135): every `tools/call` a token make
 
 ## Open
 
-- `SPA-389` `ai-b` — the mandate in every judging lane, and cached tokens on the ledger. Project 31; `migration`, `hitl`: the owner confirms AI column answers may change under the mandate.
 - `SPA-501` `files-phone` — the file window and the file's page at 390px: a head that clips, the rail over the body, a page that scrolls sideways. Project 40; `hitl` (where the rail goes on a phone). Parked: phones are not a focus now.
 - `SPA-508` — the Meetings page runs sideways on a phone: its bar's Filter and search overflow at 390px (Tasks shows only the tabs and `Mine · Everyone` under `md`). Project 40; `afk`. Parked: phones are not a focus now.
 - `SPA-513` — a record's folded head on a phone has no room for the record's name. Project 40; `hitl` (what the folded bar keeps on a phone). Parked: phones are not a focus now.

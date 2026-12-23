@@ -44,6 +44,8 @@ export type RunStepInput = {
   model: string | null
   tokensIn: number | null
   tokensOut: number | null
+  /** The part of `tokensIn` read from the prompt cache; null when none was reported. */
+  tokensCached: number | null
   /** The key the call resolved; the run keeps the first one it sees. */
   credentialId: string | null
   /** The record this step asked about, in a run that walks many. */
@@ -62,7 +64,11 @@ export type RunStepInput = {
 /** What any lane call answered, as far as a step needs to know. */
 type Answered = {
   target: { model: string }
-  usage: { tokensIn: number | null; tokensOut: number | null }
+  usage: {
+    tokensIn: number | null
+    tokensOut: number | null
+    tokensCached: number | null
+  }
   credentialId: string | null
   /** Set by the extraction cache on a hit. */
   cachedAt?: string | null
@@ -89,6 +95,7 @@ export function callStep(
     model: answered.target.model,
     tokensIn: answered.usage.tokensIn,
     tokensOut: answered.usage.tokensOut,
+    tokensCached: answered.usage.tokensCached,
     credentialId: answered.credentialId,
   }
 }
@@ -147,6 +154,7 @@ export const addStepProgram = Effect.fn('addStep')(function* (
     model: input.model,
     tokens_in: input.tokensIn,
     tokens_out: input.tokensOut,
+    tokens_cached: input.tokensCached,
     ...(input.subject === undefined ? {} : { subject: input.subject }),
     ...(input.skipped === undefined ? {} : { skipped: input.skipped }),
     ...(input.question === undefined ? {} : { question: input.question }),
@@ -159,6 +167,7 @@ export const addStepProgram = Effect.fn('addStep')(function* (
         steps: sql`${aiRun.steps} || jsonb_build_array(${JSON.stringify(step)}::jsonb)`,
         tokensIn: plus(aiRun.tokensIn, input.tokensIn),
         tokensOut: plus(aiRun.tokensOut, input.tokensOut),
+        tokensCached: plus(aiRun.tokensCached, input.tokensCached),
         credentialId:
           input.credentialId === null
             ? aiRun.credentialId

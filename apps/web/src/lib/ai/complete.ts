@@ -23,7 +23,8 @@ import type { RunWriteFailed } from './run'
  * `complete(lane, items, schema?, opts)`: resolves the lane to a provider and
  * model, sends the lane's instructions as the system part and the ranked
  * `ContextItem`s (citable `[ref] text` blocks) then the subject as the user
- * part, calls the model once and writes one `ai_usage` row.
+ * part, calls the model once and writes one `ai_usage` row, cache reads
+ * included.
  * - Sensitivity is an input (from `sensitivityFor`). A `sensitive` call to a
  *   non-local target fails `SensitiveRouteRefused`, checked before any model
  *   is built; there is no fallback to cloud.
@@ -317,6 +318,7 @@ export const completeProgram = Effect.fn('complete')(function* (
         model: target.model,
         tokensIn: answered.usage.tokensIn,
         tokensOut: answered.usage.tokensOut,
+        tokensCached: answered.usage.tokensCached,
         callerType: opts.caller.type,
         callerId: opts.caller.type === 'system' ? null : opts.caller.id,
         jobRunId: opts.jobRunId ?? null,
@@ -324,7 +326,6 @@ export const completeProgram = Effect.fn('complete')(function* (
       }),
     catch: (cause) => new UsageWriteFailed({ cause }),
   })
-  // The cached count is not stored yet; the log line is where a cache hit shows.
   yield* Effect.log(usageLine(lane, target, answered.usage))
 
   return { ...answered, target, credentialId: resolved.credentialId }

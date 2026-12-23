@@ -59,7 +59,7 @@ import type {
  * value. Per record:
  *
  * 1. context: the deck's chunks (or its whole text as `doc:<id>#0`), then
- *    `recordContextProgram` on the record;
+ *    `recordContextProgram` on the record, less the mandate;
  * 2. `sensitivityFor` of record and deck, live, never cached; sensitive
  *    when either is;
  * 3. `cachedExtractProgram`, keyed on (blob, compiled schema, routed model);
@@ -515,13 +515,17 @@ const readDeckInRun = Effect.fn('readDeck.inRun')(function* (
           )
     const items: Array<ContextItem> = [
       ...deck,
-      ...context.items.map((i) => ({
-        ref: i.ref,
-        kind: i.kind,
-        text: i.text,
-        entityIds: [target.id],
-        at: i.at,
-      })),
+      // Extraction reads what the deck states; the fund's mandate is a
+      // judging lane's, and never an extract call's.
+      ...context.items
+        .filter((i) => i.kind !== 'mandate')
+        .map((i) => ({
+          ref: i.ref,
+          kind: i.kind,
+          text: i.text,
+          entityIds: [target.id],
+          at: i.at,
+        })),
     ]
     const answered = yield* cachedExtractProgram(
       {
