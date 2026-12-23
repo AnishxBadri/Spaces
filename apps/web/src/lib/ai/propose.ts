@@ -6,6 +6,7 @@ import {
   activity,
   document,
   entity,
+  entitySpace,
   interaction,
   interactionNote,
   link,
@@ -51,6 +52,7 @@ import {
   refileDocumentOf,
   registryFor,
   spaceTagOf,
+  spaceUntagOf,
   supersedesOf,
   taskOf,
 } from '@spaces/core/writes/suggestions/propose'
@@ -68,7 +70,12 @@ import {
   supersedesMessage,
 } from '@spaces/core/writes/links/supersedes'
 import { writeSuggestedNoteInTx } from '#/lib/notes/from-suggestion'
-import { insertSpaceTag, isLiveSpace } from '#/lib/spaces/tag'
+import {
+  insertSpaceTag,
+  isLiveSpace,
+  restampUntaggedProgram,
+  untagByHand,
+} from '#/lib/spaces/tag'
 import { liveSpaceSql } from '#/lib/spaces/live'
 import { emitDomainEvent } from '#/lib/events/emit'
 import { setPersonCompanyInTx } from '#/lib/people/companies'
@@ -278,6 +285,13 @@ export type Accepted =
       spaceId: string
       /** False when the record was already in the space: its row stands. */
       tagged: boolean
+    }
+  | {
+      kind: 'space_untag'
+      suggestion: Suggestion
+      spaceId: string
+      /** False when the filing was already gone: the accept only closes. */
+      removed: boolean
     }
   | {
       kind: 'task'
@@ -1013,6 +1027,40 @@ async function acceptAddRecordInTx(
   return { resolved, spaceId, tagged }
 }
 
+/**
+ * Accept a removal from a space: the filing goes through `untagByHand`, the
+ * one untag writer, with the accepter as the actor and the suggestion on its
+ * history line. A filing already gone is a no-op the caller still closes.
+ * The caller restamps after the commit, as a removal by hand does.
+ */
+async function acceptSpaceUntagInTx(
+  tx: Tx,
+  row: Anchored,
+  actor: Decider,
+): Promise<{ entityId: string; spaceId: string; removed: boolean }> {
+  const { spaceId } = spaceUntagOf(row.payload)
+  const recordId = await canonicalId(row.entityId, tx)
+  const held = (
+    await tx
+      .select({ entityId: entitySpace.entityId })
+      .from(entitySpace)
+      .where(
+        and(
+          eq(entitySpace.entityId, recordId),
+          eq(entitySpace.spaceId, spaceId),
+        ),
+      )
+  ).at(0)
+  if (held === undefined) return { entityId: recordId, spaceId, removed: false }
+  await untagByHand(tx, {
+    entityId: recordId,
+    spaceId,
+    actorId: actor.id,
+    suggestionId: row.id,
+  })
+  return { entityId: recordId, spaceId, removed: true }
+}
+
 /** Accept "also file X here?": the held record, followed through a merge. */
 async function acceptFileRecordInTx(
   tx: Tx,
@@ -1130,6 +1178,8 @@ export const acceptProgram = Effect.fn('acceptProgram')(function* (
   // The events an accept owes — a space tag's or a discovery's `filed` —
   // dispatched once the commit lands.
   const owed: Array<DomainEvent | null> = []
+  // A removal's restamp, also after the commit.
+  const untagged: Array<{ entityId: string; spaceId: string }> = []
   // A re-file's follow-ups, also after the commit.
   const refiled: Array<{ documentId: string; after: RefileAfter }> = []
   // Values writes whose embed work and events run once the commit lands;
@@ -1180,7 +1230,7 @@ export const acceptProgram = Effect.fn('acceptProgram')(function* (
         }
         // Named in the queue's vocabulary before their accept paths exist:
         // refused by name, ahead of the record check a fund's line would fail.
-        if (locked.kind === 'space_untag' || locked.kind === 'guidance_line')
+        if (locked.kind === 'guidance_line')
           throw new UnsupportedSuggestionKind({ id, kind: locked.kind })
         const row = anchored(locked)
         if (row.kind === 'identity') {
@@ -1261,6 +1311,29 @@ export const acceptProgram = Effect.fn('acceptProgram')(function* (
             suggestion: decided,
             spaceId,
             tagged,
+          } satisfies Accepted
+        }
+        if (row.kind === 'space_untag') {
+          if (fields !== undefined)
+            throw invalid([
+              {
+                slug: 'fields',
+                message:
+                  'fields: a removal from a space is accepted whole, not by field',
+              },
+            ])
+          const { removed, ...filing } = await acceptSpaceUntagInTx(
+            tx,
+            row,
+            actor,
+          )
+          if (removed) untagged.push(filing)
+          const decided = await close(tx, id, 'accepted', actor)
+          return {
+            kind: 'space_untag',
+            suggestion: decided,
+            spaceId: filing.spaceId,
+            removed,
           } satisfies Accepted
         }
         if (row.kind === 'task') {
@@ -1405,6 +1478,7 @@ export const acceptProgram = Effect.fn('acceptProgram')(function* (
     catch: asFailure,
   })
   for (const event of owed) yield* Effect.promise(() => emitDomainEvent(event))
+  for (const f of untagged) yield* restampUntaggedProgram(f.entityId, f.spaceId)
   for (const result of valuesWritten) yield* afterValuesWrite(result)
   for (const { documentId, after } of refiled) {
     // Filed on a record after arrival: the same suggestion intake makes.
@@ -1466,7 +1540,7 @@ const read = <T>(run: () => Promise<T>) =>
 
 /**
  * "Accept all on this record": every open suggestion on it but a
- * `supersedes` or a `ledger_event`, oldest first
+ * `supersedes`, a `ledger_event` or a `space_untag`, oldest first
  * (a later proposal for the same field lands last, and wins), field by
  * field for a patch — so one bad field is one failed item and the others
  * land. An identity is one item, accepted whole; a kind with no accept path
@@ -1491,8 +1565,14 @@ export const acceptRecordProgram = Effect.fn('acceptRecordProgram')(
             eq(suggestion.status, 'open'),
             // Accepted one at a time, never in bulk: a wrong supersession
             // hides true facts from the AI, and a ledger event is an append
-            // a person makes alone — a round cannot be voided.
-            notInArray(suggestion.kind, ['supersedes', 'ledger_event']),
+            // a person makes alone — a round cannot be voided. A removal
+            // stands under its space, not on the record's card, so the
+            // record's Accept all never takes a filing away.
+            notInArray(suggestion.kind, [
+              'supersedes',
+              'ledger_event',
+              'space_untag',
+            ]),
           ),
         )
         .orderBy(asc(suggestion.createdAt), asc(suggestion.id)),

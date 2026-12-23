@@ -156,12 +156,15 @@ export async function tagByHand(tx: Tx, f: HandFiling): Promise<SpaceTagged> {
 
 /**
  * A person untags a record from a space: the filing goes and a
- * `space.untagged` history line says so, in the caller's transaction.
+ * `space.untagged` history line says so, in the caller's transaction. The
+ * one untag writer: a hand removal, a move, an import undo and an accepted
+ * removal proposal (`suggestionId`, kept on the history line) all reach the
+ * filing through here.
  * - The caller runs `restampUntagged` after the commit.
  */
 export const untagByHandProgram = Effect.fn('untagByHandProgram')(function* (
   tx: Tx,
-  f: HandFiling,
+  f: HandFiling & { suggestionId?: string },
 ) {
   yield* spacesQuery(() =>
     tx
@@ -179,12 +182,18 @@ export const untagByHandProgram = Effect.fn('untagByHandProgram')(function* (
       verb: 'space.untagged',
       subjectEntityId: f.entityId,
       objectEntityId: f.spaceId,
+      ...(f.suggestionId === undefined
+        ? {}
+        : { meta: { suggestionId: f.suggestionId } }),
     }),
   )
 })
 
 /** `untagByHandProgram` for a caller that is not Effect. */
-export async function untagByHand(tx: Tx, f: HandFiling): Promise<void> {
+export async function untagByHand(
+  tx: Tx,
+  f: HandFiling & { suggestionId?: string },
+): Promise<void> {
   return Effect.runPromise(untagByHandProgram(tx, f))
 }
 

@@ -117,7 +117,8 @@ describe('every filing change reaches chunk.sensitive', () => {
   })
 
   it('every hand untag restamps after the commit', () => {
-    // untagByHand runs in a transaction; its programs restamp after it.
+    // untagByHand runs in a transaction; its programs restamp after it. An
+    // accepted removal proposal is a hand untag by the accepter.
     const callers = (needle: string, own: string) =>
       walk(SRC)
         .filter((f) => !/\.test\.tsx?$/.test(f))
@@ -126,6 +127,7 @@ describe('every filing change reaches chunk.sensitive', () => {
         .filter((f) => f !== own)
         .sort()
     expect(callers('untagByHand', 'lib/spaces/tag.ts')).toEqual([
+      'lib/ai/propose.ts',
       'lib/import/filings.ts',
       'lib/spaces/hand-tag.ts',
       'lib/spaces/split.ts',
@@ -134,10 +136,11 @@ describe('every filing change reaches chunk.sensitive', () => {
       'lib/server/spaces.ts',
     ])
     for (const f of [
+      'lib/ai/propose.ts',
       'lib/import/filings.ts',
       'lib/spaces/hand-tag.ts',
       'lib/server/spaces.ts',
     ])
-      expect(read(f), f).toContain('restampUntagged(')
+      expect(read(f), f).toMatch(/restampUntagged(Program)?\(/)
   })
 })

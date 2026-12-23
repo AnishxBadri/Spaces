@@ -17,6 +17,8 @@ import { identityPayloadSchema } from '../../ai/identity'
 import { documentKindPayloadSchema } from '../../ai/document-kind'
 import { notePayloadSchema } from '../../ai/note'
 import { spaceTagPayloadSchema } from '../../ai/space-tag'
+import { spaceUntagPayloadSchema } from '../../ai/space-untag'
+import type { SpaceUntagPayload } from '../../ai/space-untag'
 import { taskPayloadOf, taskPayloadSchema } from '../../ai/task'
 import { supersedesPayloadSchema } from '../../ai/supersedes'
 import type { SupersedesPayload } from '../../ai/supersedes'
@@ -83,10 +85,7 @@ export class SuggestionNotOpen extends Schema.TaggedError<SuggestionNotOpen>()(
   { id: Schema.String, status: Schema.String },
 ) {}
 
-/**
- * Refused: this kind has no accept path yet. `attribute_patch` and
- * `identity` do.
- */
+/** Refused: this kind has no accept path yet (`guidance_line`). */
 export class UnsupportedSuggestionKind extends Schema.TaggedError<UnsupportedSuggestionKind>()(
   'UnsupportedSuggestionKind',
   { id: Schema.String, kind: Schema.String },
@@ -245,6 +244,25 @@ export function spaceTagOf(payload: Json) {
   )
 }
 
+/** A removal-from-a-space payload, decoded — or the validator's refusal. */
+export function spaceUntagOf(payload: Json): SpaceUntagPayload {
+  const parsed = readPayload(spaceUntagPayloadSchema, payload)
+  if (parsed.success) {
+    const { confidence, origin, ...rest } = parsed.data
+    return {
+      ...rest,
+      ...(confidence === undefined ? {} : { confidence }),
+      origin: { ...origin },
+    }
+  }
+  throw invalid(
+    parsed.issues.map((i) => {
+      const slug = i.path || 'space_untag'
+      return { slug, message: `${slug}: ${i.message}` }
+    }),
+  )
+}
+
 /** An `add_record` payload, decoded — or the validator's refusal, by field. */
 export function addRecordOf(payload: Json): AddRecordPayload {
   const parsed = readPayload(addRecordPayloadSchema, payload)
@@ -369,8 +387,9 @@ async function heldOpen(
  * typed refusals `asFailure` passes through. An integration's identical
  * open proposal already held is returned rather than duplicated, and so is
  * a supersedes pair proposed on the record before, open or dismissed, a
- * re-file of one document to one record not yet accepted, and a ledger
- * event for a revision already proposed.
+ * re-file of one document to one record not yet accepted, a ledger
+ * event for a revision already proposed, and an open removal of the record
+ * from the same space.
  */
 export async function proposeWith(
   reader: Reader,
@@ -401,6 +420,19 @@ export async function proposeWith(
   if (input.kind === 'space_tag') spaceTagOf(input.payload)
   // A task likewise: a title, a due date or none, and the record it is about.
   if (input.kind === 'task') taskOf(input.payload)
+  // One open removal per (record, space): a second proposal while one waits
+  // hands back the waiting row, whichever run asked.
+  if (input.kind === 'space_untag') {
+    const { spaceId } = spaceUntagOf(input.payload)
+    const { entityId } = input
+    return reader.transaction(async (tx) => {
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtext(${`space_untag:${entityId}:${spaceId}`}))`,
+      )
+      const held = await heldUntag(tx, entityId, spaceId)
+      return held ?? (await insertSuggestion(tx, input, refs))
+    })
+  }
   // A newer version is proposed once per pair on a record, ever: an open or
   // a dismissed row for it is handed back and nothing new is written.
   if (input.kind === 'supersedes') {
@@ -472,6 +504,28 @@ export async function heldLedgerEvent(
           eq(suggestion.kind, 'ledger_event'),
           sql`${suggestion.payload} ->> 'documentId' = ${documentId}`,
           sql`${suggestion.payload} ->> 'revisionId' = ${revisionId}`,
+        ),
+      )
+      .limit(1)
+  ).at(0)
+}
+
+/** The open removal of this record from this space, if any. */
+async function heldUntag(
+  reader: Reader,
+  entityId: string,
+  spaceId: string,
+): Promise<Suggestion | undefined> {
+  return (
+    await reader
+      .select()
+      .from(suggestion)
+      .where(
+        and(
+          eq(suggestion.kind, 'space_untag'),
+          eq(suggestion.entityId, entityId),
+          eq(suggestion.status, 'open'),
+          sql`${suggestion.payload} ->> 'spaceId' = ${spaceId}`,
         ),
       )
       .limit(1)

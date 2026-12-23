@@ -50,6 +50,8 @@ export type RunStepInput = {
   subject?: string
   /** No call was made: the record may not reach the lane's route. */
   skipped?: 'sensitive'
+  /** A re-check asked whether a filed record still belongs. */
+  question?: 'still'
 }
 
 /** What any lane call answered, as far as a step needs to know. */
@@ -142,6 +144,7 @@ export const addStepProgram = Effect.fn('addStep')(function* (
     tokens_out: input.tokensOut,
     ...(input.subject === undefined ? {} : { subject: input.subject }),
     ...(input.skipped === undefined ? {} : { skipped: input.skipped }),
+    ...(input.question === undefined ? {} : { question: input.question }),
   }
   yield* write(() =>
     db

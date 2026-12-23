@@ -39,7 +39,8 @@ import {
   isDiscoveryKind,
 } from '@spaces/core/writes/suggestions/propose'
 import { discoverySpaceOf } from '@spaces/core/ai/discovery'
-import { readSpaceTagPayload } from '@spaces/core/ai/space-tag'
+import { spaceAnswerOf } from './space-answer'
+import type { SpaceAnswerPlace } from './space-answer'
 import { isColumnRunTask } from '#/lib/ai/column-run'
 import { captureReadSlug } from '@spaces/core/writes/ai/capture-read'
 import { resolveRefsProgram } from '@spaces/core/writes/context/names'
@@ -250,10 +251,15 @@ export type DiscoveryRow = {
 
 /**
  * A group under a space's head; the label is what the reader sees. A
- * re-check's yes stands in `may_now_belong`; nothing proposes a removal
- * yet, so `may_no_longer_belong` holds no rows.
+ * re-check's space tag stands in `may_now_belong`, its removal in
+ * `may_no_longer_belong`; the groups are drawn in this order.
  */
-export type SpaceAnswerGroupKey = 'may_now_belong' | 'may_no_longer_belong'
+export type SpaceAnswerGroupKey = SpaceAnswerPlace['group']
+
+const GROUP_ORDER: ReadonlyArray<SpaceAnswerGroupKey> = [
+  'may_now_belong',
+  'may_no_longer_belong',
+]
 
 export const SPACE_ANSWER_LABELS: Record<SpaceAnswerGroupKey, string> = {
   may_now_belong: 'May now belong',
@@ -379,10 +385,11 @@ const sourceIs = (source: string) =>
       )
 
 /**
- * A space tag a space-wide question asked (it carries an `origin`): it
- * stands under the space it proposes, not its record's filing.
+ * A space tag a space-wide question asked (it carries an `origin`), or a
+ * removal from a space: it stands under the space it names, not its
+ * record's filing. The SQL half of `spaceAnswerOf`.
  */
-const isSpaceAnswer = sql`(${suggestion.kind} = 'space_tag' and (${suggestion.payload} -> 'origin') is not null)`
+const isSpaceAnswer = sql`((${suggestion.kind} = 'space_tag' and (${suggestion.payload} -> 'origin') is not null) or ${suggestion.kind} = 'space_untag')`
 
 const spaceIs = (spaceId: string) =>
   or(
@@ -656,12 +663,9 @@ const listSuggestionLane = Effect.fn('listSuggestionLane')(function* (
           jsonString(jsonRecord(i.manifest).name) ?? i.capabilityId,
         ]),
   )
-  // A space-wide question's space tag stands under the space it proposes.
-  const answerSpaceOf = (s: (typeof open)[number]): string | null => {
-    if (s.kind !== 'space_tag') return null
-    const tag = readSpaceTagPayload(s.payload)
-    return tag?.origin === undefined ? null : tag.spaceId
-  }
+  // A space-wide question's answer stands under the space it names.
+  const answerSpaceOf = (s: (typeof open)[number]): string | null =>
+    spaceAnswerOf(s)?.spaceId ?? null
   const headSpaceIds = [
     ...new Set(
       open.flatMap((s) => {
@@ -841,8 +845,9 @@ const listSuggestionLane = Effect.fn('listSuggestionLane')(function* (
         })
       continue
     }
-    const answerSpace = answerSpaceOf(s)
-    if (answerSpace !== null) {
+    const answer = spaceAnswerOf(s)
+    if (answer !== null) {
+      const answerSpace = answer.spaceId
       const item: SuggestionItem = {
         id: s.id,
         kind: s.kind,
@@ -879,7 +884,7 @@ const listSuggestionLane = Effect.fn('listSuggestionLane')(function* (
         latestAt: item.createdAt,
       }
       answers.set(answerSpace, row)
-      addAnswer(row, 'may_now_belong', entry)
+      addAnswer(row, answer.group, entry)
       continue
     }
     const pageObjectId = head.kind === 'document' ? pageObjectOf(s) : null
@@ -978,6 +983,10 @@ const listSuggestionLane = Effect.fn('listSuggestionLane')(function* (
           ]
     },
   )
+  for (const row of answers.values())
+    row.groups.sort(
+      (a, b) => GROUP_ORDER.indexOf(a.key) - GROUP_ORDER.indexOf(b.key),
+    )
   return [
     ...cards.values(),
     ...runRows,

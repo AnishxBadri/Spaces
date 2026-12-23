@@ -19,11 +19,35 @@ import type {
 /**
  * A space-wide question's answers in Review (a re-check): a bone head with
  * the space's path, what asked and the mono count, then each group under
- * its label with `Dismiss all` and `Accept all`, then one row per record.
- * Every verb is held behind the one 5-second Undo toast; a group's verbs
- * hold every row of it as one decision.
- * - The groups are data, so a second group is one more entry in the row.
+ * its label with its two verbs (`Dismiss all` / `Accept all`, or `Keep all`
+ * / `Remove all` for the removals), then one row per record. Every verb is
+ * held behind the one 5-second Undo toast; a group's verbs hold every row
+ * of it as one decision, so an Undo decides none of them.
  */
+
+/** A group's verbs and toasts: filing into the space, or out of it. */
+const GROUP_WORDS: Record<
+  SpaceAnswerGroup['key'],
+  {
+    acceptAll: string
+    dismissAll: string
+    accepted: (who: string, space: string) => string
+    dismissed: (who: string, space: string) => string
+  }
+> = {
+  may_now_belong: {
+    acceptAll: 'Accept all',
+    dismissAll: 'Dismiss all',
+    accepted: (who, space) => `${who} added to ${space}`,
+    dismissed: (who, space) => `${who} dismissed from ${space}`,
+  },
+  may_no_longer_belong: {
+    acceptAll: 'Remove all',
+    dismissAll: 'Keep all',
+    accepted: (who, space) => `${who} removed from ${space}`,
+    dismissed: (who, space) => `${who} kept in ${space}`,
+  },
+}
 
 /** The reason's first line, or null when the proposal gave none. */
 export function reasonLine(rationale: string | null): string | null {
@@ -112,6 +136,7 @@ function GroupLabel({
   onAcceptAll: () => void
   onDismissAll: () => void
 }) {
+  const words = GROUP_WORDS[group.key]
   return (
     <div className="flex min-h-10 items-center gap-3 border-b border-rule px-3 py-1.5">
       <h3 className="label-caps text-graphite">{group.label}</h3>
@@ -121,11 +146,11 @@ function GroupLabel({
       <span className="ml-auto flex items-center gap-2">
         <Button size="xs" variant="ghost" onClick={onDismissAll}>
           <icon.close className="size-4" />
-          Dismiss all
+          {words.dismissAll}
         </Button>
         <Button size="xs" onClick={onAcceptAll}>
           <icon.acceptAll className="size-4" />
-          Accept all
+          {words.acceptAll}
         </Button>
       </span>
     </div>
@@ -135,18 +160,18 @@ function GroupLabel({
 export function SpaceAnswersGroup({ row }: { row: SpaceAnswersRow }) {
   const into = row.space.name
 
-  function accept(entry: SpaceAnswerEntry) {
+  function accept(group: SpaceAnswerGroup, entry: SpaceAnswerEntry) {
     heldDecisions.hold(entry.item.id, {
       decision: { verb: 'accept', id: entry.item.id },
-      label: `${entry.record.name} added to ${into}`,
+      label: GROUP_WORDS[group.key].accepted(entry.record.name, into),
       commit: () => acceptSuggestion({ data: { id: entry.item.id } }),
     })
   }
 
-  function dismiss(entry: SpaceAnswerEntry) {
+  function dismiss(group: SpaceAnswerGroup, entry: SpaceAnswerEntry) {
     heldDecisions.hold(entry.item.id, {
       decision: { verb: 'dismiss', id: entry.item.id },
-      label: `${entry.record.name} dismissed from ${into}`,
+      label: GROUP_WORDS[group.key].dismissed(entry.record.name, into),
       commit: () => rejectSuggestion({ data: { id: entry.item.id } }),
     })
   }
@@ -159,8 +184,8 @@ export function SpaceAnswersGroup({ row }: { row: SpaceAnswersRow }) {
       decision: { verb: which, ids },
       label:
         verb === 'accept'
-          ? `${String(n)} added to ${into}`
-          : `${String(n)} dismissed from ${into}`,
+          ? GROUP_WORDS[group.key].accepted(String(n), into)
+          : GROUP_WORDS[group.key].dismissed(String(n), into),
       commit: () => decideSuggestionGroup({ data: { verb: which, ids } }),
     })
   }
@@ -184,8 +209,8 @@ export function SpaceAnswersGroup({ row }: { row: SpaceAnswersRow }) {
               <SpaceAnswerItem
                 key={entry.item.id}
                 entry={entry}
-                onAccept={() => accept(entry)}
-                onDismiss={() => dismiss(entry)}
+                onAccept={() => accept(group, entry)}
+                onDismiss={() => dismiss(group, entry)}
               />
             ))}
           </ul>

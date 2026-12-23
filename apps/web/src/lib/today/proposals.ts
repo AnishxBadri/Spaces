@@ -10,6 +10,7 @@ import { readLedgerEventPayload } from '@spaces/core/ai/ledger-event'
 import type { LedgerEventPayload } from '@spaces/core/ai/ledger-event'
 import { readNotePayload } from '@spaces/core/ai/note'
 import { readSpaceTagPayload } from '@spaces/core/ai/space-tag'
+import { readSpaceUntagPayload } from '@spaces/core/ai/space-untag'
 import { readSupersedesPayload } from '@spaces/core/ai/supersedes'
 import { readTaskPayload } from '@spaces/core/ai/task'
 import { DOCUMENT_KIND_LABELS } from '@spaces/core/documents'
@@ -278,9 +279,13 @@ export function proposalLine(item: SuggestionItem, at: LineContext): string {
         ? 'Re-file'
         : `Re-file from ${move.fromName} to ${move.toName}`
     }
+    case 'space_untag': {
+      const removal = readSpaceUntagPayload(item.payload)
+      return removal === null
+        ? 'Remove from space'
+        : `May no longer belong in ${removal.label}`
+    }
     // No accept path or payload reader yet: the kind's word.
-    case 'space_untag':
-      return 'Remove from space'
     case 'guidance_line':
       return 'Guidance'
   }
@@ -355,6 +360,9 @@ function recordLeaf(
     item.kind === 'identity' && page === null
       ? (readIdentityPayload(item.payload)?.name ?? record.name)
       : subjectOf(item, record)
+  // A removal's toasts say where the record left, or stayed.
+  const removal =
+    item.kind === 'space_untag' ? readSpaceUntagPayload(item.payload) : null
   return {
     kind: 'leaf',
     key: `suggestion:${item.id}`,
@@ -378,10 +386,17 @@ function recordLeaf(
       accepted:
         task !== null
           ? taskAddedLabel(task.due, today)
-          : option === null
-            ? `Accepted on ${record.name}`
-            : `${JSON.stringify(option.label)} added to ${option.name}`,
-      dismissed: task !== null ? ITEM_SKIPPED : `Dismissed on ${record.name}`,
+          : removal !== null
+            ? `${record.name} removed from ${removal.label}`
+            : option === null
+              ? `Accepted on ${record.name}`
+              : `${JSON.stringify(option.label)} added to ${option.name}`,
+      dismissed:
+        task !== null
+          ? ITEM_SKIPPED
+          : removal !== null
+            ? `${record.name} kept in ${removal.label}`
+            : `Dismissed on ${record.name}`,
     },
   }
 }

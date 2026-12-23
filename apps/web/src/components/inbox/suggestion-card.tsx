@@ -13,6 +13,7 @@ import type { IdentityPayload } from '@spaces/core/ai/identity'
 import { readNotePayload } from '@spaces/core/ai/note'
 import type { NotePayload } from '@spaces/core/ai/note'
 import { readSpaceTagPayload } from '@spaces/core/ai/space-tag'
+import { readSpaceUntagPayload } from '@spaces/core/ai/space-untag'
 import { readTaskPayload } from '@spaces/core/ai/task'
 import type { SpaceTagPayload } from '@spaces/core/ai/space-tag'
 import {
@@ -141,6 +142,14 @@ const SUGGESTION_BODIES: Partial<Record<SuggestionKind, SuggestionBody>> = {
     const proposed = readSpaceTagPayload(item.payload)
     return proposed ? (
       <SpaceTagBody proposed={proposed} />
+    ) : (
+      <PayloadBody item={item} actions={actions} />
+    )
+  },
+  space_untag: ({ item, actions }) => {
+    const proposed = readSpaceUntagPayload(item.payload)
+    return proposed ? (
+      <SpaceTagBody proposed={proposed} heading="Remove from" />
     ) : (
       <PayloadBody item={item} actions={actions} />
     )
@@ -335,12 +344,19 @@ function TaskBody({ title, due }: { title: string; due: string | null }) {
  * A space tag: the space of the tree the record looks like it
  * belongs in, by its path, in the patch body's label/value rows. Accepting
  * tags the record into it (`source: ai`, this confidence, by the accepter).
+ * A removal draws the same rows under `Remove from`.
  */
-function SpaceTagBody({ proposed }: { proposed: SpaceTagPayload }) {
+function SpaceTagBody({
+  proposed,
+  heading = 'Belongs in',
+}: {
+  proposed: Pick<SpaceTagPayload, 'label' | 'confidence'>
+  heading?: string
+}) {
   return (
     <dl className="flex min-w-0 flex-col gap-2">
       <div className="flex min-w-0 flex-col gap-0.5">
-        <dt className="truncate field-label text-graphite">Belongs in</dt>
+        <dt className="truncate field-label text-graphite">{heading}</dt>
         <dd className="min-w-0 truncate text-ui" title={proposed.label}>
           {proposed.label}
         </dd>

@@ -13,6 +13,7 @@ import type { ContextItem } from '@spaces/core/context/types'
 import { JSON_SCHEMA_DRAFT } from '@spaces/core/ai/schema'
 import type { JsonSchema } from '@spaces/core/ai/schema'
 import type { SpaceTagPayload } from '@spaces/core/ai/space-tag'
+import type { SpaceUntagPayload } from '@spaces/core/ai/space-untag'
 import { between, finite } from '@spaces/core/attributes/registry'
 import { QUEUES } from '@spaces/core/queue/names'
 import { recordContextProgram } from '@spaces/core/writes/context/record'
@@ -25,7 +26,11 @@ import {
   recheckCandidates,
   companiesWord,
 } from '#/lib/spaces/recheck'
-import type { CriteriaLine, RecheckProposal } from '#/lib/spaces/recheck'
+import type {
+  CriteriaLine,
+  RecheckProposal,
+  RecheckQuestion,
+} from '#/lib/spaces/recheck'
 import { capMessage } from './caps'
 import { completeMessage, completeProgram, laneTargetProgram } from './complete'
 import type { CompleteFailure } from './complete'
@@ -49,20 +54,26 @@ import { SimilarLaneLive } from './similar'
 
 /**
  * Re-check: after a space's criteria change, ask again of each record once
- * turned down for it whether it belongs now. Nothing runs until a person
+ * turned down for it whether it belongs now, and of each company filed
+ * directly in it whether it still belongs. Nothing runs until a person
  * presses `Re-check`; the count a press would ask is `recheckCandidates`.
  *
  * - One worker job keyed on the space, one `ai_run` for it (the space is
  *   its record), one step per record: the call's step names the record
- *   (`subject`) and the live criteria line (`line:<id>` in its refs); a
- *   sensitive record on a cloud route gets a `skipped` step and no call.
+ *   (`subject`), the live criteria line (`line:<id>` in its refs) and, for
+ *   a filed company, `question: 'still'`; a sensitive record on a cloud
+ *   route gets a `skipped` step and no call.
  * - Each call is shown the space's path, the live criteria of the space and
  *   of every space above it, and the record's context; it answers yes or
  *   no with a confidence and a reason.
- * - A yes is a `space_tag` proposal whose payload's `origin` names the
- *   re-check and the line; Review stands it under the space. A no writes
- *   nothing, and the run's step keeps the record from being asked again
- *   until the criteria next change.
+ * - Turned down: a yes is a `space_tag` proposal whose payload's `origin`
+ *   names the re-check and the line; Review stands it under the space. A
+ *   no writes nothing.
+ * - Filed: a no is a `space_untag` proposal with the same `origin`; a yes,
+ *   or an answer that does not read, writes nothing. Only a person's accept
+ *   removes the filing.
+ * - Either way the run's step keeps the record from being asked that
+ *   question again until the criteria next change.
  * - The daily cap stops the run `failed`, its stop line in `ai_run.error`;
  *   the records it did not reach stay in the count for the next press.
  */
@@ -176,7 +187,7 @@ const candidatesOf = Effect.fn('recheck.candidates')(function* (
   spaceId: string,
   lines: ReadonlyArray<CriteriaLine>,
 ) {
-  const [proposals, carried, runs] = yield* Effect.all([
+  const proposalsOf = (kind: 'space_tag' | 'space_untag') =>
     query(() =>
       db
         .select({
@@ -188,7 +199,7 @@ const candidatesOf = Effect.fn('recheck.candidates')(function* (
         .innerJoin(entity, eq(entity.id, suggestion.entityId))
         .where(
           and(
-            eq(suggestion.kind, 'space_tag'),
+            eq(suggestion.kind, kind),
             sql`${suggestion.payload} ->> 'spaceId' = ${spaceId}`,
             isNull(entity.mergedIntoId),
             isNull(entity.archivedAt),
@@ -196,20 +207,36 @@ const candidatesOf = Effect.fn('recheck.candidates')(function* (
           ),
         )
         .orderBy(asc(suggestion.createdAt), asc(suggestion.id)),
-    ),
+    )
+  const [proposals, removals, carried, runs] = yield* Effect.all([
+    proposalsOf('space_tag'),
+    proposalsOf('space_untag'),
+    // Filed directly here: a company filed only in a space below is that
+    // space's to ask.
     query(() =>
       db
-        .select({ entityId: entitySpace.entityId })
+        .select({
+          entityId: entitySpace.entityId,
+          kind: entity.kind,
+          live: sql<boolean>`${entity.mergedIntoId} is null and ${entity.archivedAt} is null`,
+        })
         .from(entitySpace)
-        .where(eq(entitySpace.spaceId, spaceId)),
+        .innerJoin(entity, eq(entity.id, entitySpace.entityId))
+        .where(eq(entitySpace.spaceId, spaceId))
+        .orderBy(asc(entitySpace.createdAt), asc(entitySpace.entityId)),
     ),
     settledRuns(spaceId),
   ])
-  const read: Array<RecheckProposal> = proposals
+  const turnedDown: Array<RecheckProposal> = proposals
+  const removed: Array<RecheckProposal> = removals
   return recheckCandidates({
-    proposals: read,
+    proposals: turnedDown,
+    removals: removed,
     lines,
     carried: new Set(carried.map((c) => c.entityId)),
+    filed: carried
+      .filter((c) => c.kind === 'company' && c.live)
+      .map((c) => c.entityId),
     runs,
   })
 })
@@ -221,29 +248,33 @@ export type RecheckOffer = {
   /** When the live criteria line began, ISO; null with no criteria. */
   lineSince: string | null
   /**
-   * Open re-check proposals under this space, by group. Only `mayNowBelong`
-   * exists yet; a group's row is drawn when its count is above zero.
+   * Open re-check proposals under this space, by group: to file, to
+   * remove. A group's row is drawn when its count is above zero.
    */
-  groups: { mayNowBelong: number }
+  groups: { mayNowBelong: number; mayNoLongerBelong: number }
 }
 
-/** Open `space_tag` proposals a re-check of this space left. */
+/** Open proposals a re-check of this space left, by kind. */
 const openRecheckCount = (spaceId: string) =>
   query(async () => {
-    const row = (
-      await db
-        .select({ n: sql<number>`count(*)::int` })
-        .from(suggestion)
-        .where(
-          and(
-            eq(suggestion.status, 'open'),
-            eq(suggestion.kind, 'space_tag'),
-            sql`${suggestion.payload} ->> 'spaceId' = ${spaceId}`,
-            sql`${suggestion.payload} -> 'origin' ->> 'kind' = 'recheck'`,
-          ),
-        )
-    ).at(0)
-    return row?.n ?? 0
+    const rows = await db
+      .select({ kind: suggestion.kind, n: sql<number>`count(*)::int` })
+      .from(suggestion)
+      .where(
+        and(
+          eq(suggestion.status, 'open'),
+          inArray(suggestion.kind, ['space_tag', 'space_untag']),
+          sql`${suggestion.payload} ->> 'spaceId' = ${spaceId}`,
+          sql`${suggestion.payload} -> 'origin' ->> 'kind' = 'recheck'`,
+        ),
+      )
+      .groupBy(suggestion.kind)
+    const of = (kind: 'space_tag' | 'space_untag') =>
+      rows.find((r) => r.kind === kind)?.n ?? 0
+    return {
+      mayNowBelong: of('space_tag'),
+      mayNoLongerBelong: of('space_untag'),
+    }
   })
 
 export const recheckOfferProgram = Effect.fn('recheckOffer')(function* (
@@ -258,11 +289,15 @@ export const recheckOfferProgram = Effect.fn('recheckOffer')(function* (
   return {
     count: candidates.length,
     lineSince: live === null ? null : live.createdAt.toISOString(),
-    groups: { mayNowBelong: open },
+    groups: open,
   }
 })
 
 // ---------- one call ----------
+
+/** The step's mark for a filed company's question; nothing for the other. */
+const questionMark = (subject: { question: RecheckQuestion }) =>
+  subject.question === 'still' ? { question: 'still' as const } : {}
 
 const answerSchema = Schema.decodeUnknownOption(
   Schema.Struct({
@@ -298,8 +333,19 @@ const OUTPUT_SCHEMA: JsonSchema = {
 
 const INSTRUCTIONS = [
   'Decide whether the record below belongs in one space of the fund’s space tree. A space is a market, sector or theme the fund tracks; its criteria say what belongs in it, and a space sits inside the spaces above it, so their criteria hold too.',
-  'The record was turned down for this space under earlier criteria. Judge it only against the criteria shown. Answer whether it belongs, with a confidence between 0 and 1 and a short reason. Say yes only when the context supports it.',
+  'Judge it only against the criteria shown. Answer whether it belongs, with a confidence between 0 and 1 and a short reason.',
 ].join('\n')
+
+/**
+ * Where the record stands with the space, and which way doubt falls: a
+ * turned-down record is filed only on evidence, and a filed one is removed
+ * only on evidence. Per record, so the shared prefix stays shared.
+ */
+const FRAMING: Record<RecheckQuestion, string> = {
+  now: 'The record was turned down for this space under earlier criteria. Say yes only when the context supports it.',
+  still:
+    'The record is filed in this space now. Say no only when the context shows it does not fit the criteria.',
+}
 
 const oneLine = (text: string, max: number) => {
   const flat = text.replace(/\s+/g, ' ').trim()
@@ -334,7 +380,7 @@ export type RecheckResult = {
   runId: string | null
   /** Records the model was asked about. */
   asked: number
-  /** `space_tag` proposals written. */
+  /** `space_tag` and `space_untag` proposals written. */
   proposed: number
   /** Sensitive records skipped: the lane's route is not local. */
   skipped: number
@@ -344,7 +390,7 @@ export type RecheckResult = {
   stopped: string | null
 }
 
-type Subject = { id: string; name: string }
+type Subject = { id: string; name: string; question: RecheckQuestion }
 
 type RowFailure =
   | CompleteFailure
@@ -401,7 +447,8 @@ export const recheckSpaceProgram = Effect.fn('recheckSpace')(function* (
   RecheckRefused | RecheckQueryFailed | RunWriteFailed
 > {
   const target = yield* readSpace(input.spaceId)
-  const ids = yield* candidatesOf(target.id, target.lines)
+  const asks = yield* candidatesOf(target.id, target.lines)
+  const ids = asks.map((a) => a.entityId)
   if (ids.length === 0)
     return {
       runId: null,
@@ -421,9 +468,10 @@ export const recheckSpaceProgram = Effect.fn('recheckSpace')(function* (
         .where(inArray(entity.id, ids)),
     )).map((r) => [r.id, r.name]),
   )
-  const subjects: Array<Subject> = ids.map((id) => ({
-    id,
-    name: names.get(id) ?? 'A record',
+  const subjects: Array<Subject> = asks.map((a) => ({
+    id: a.entityId,
+    name: names.get(a.entityId) ?? 'A record',
+    question: a.question,
   }))
 
   const runId = yield* openRunProgram({
@@ -433,10 +481,11 @@ export const recheckSpaceProgram = Effect.fn('recheckSpace')(function* (
   })
   const shared = spaceBrief(target)
 
-  /** One record: skipped, declined, or proposed. */
+  /** One record: skipped, answered with nothing to write, or proposed. */
   const askOne = Effect.fn('recheck.ask')(function* (
     subject: Subject,
   ): Effect.fn.Return<'skipped' | 'no' | 'yes', RowFailure | RunWriteFailed> {
+    // 'yes' is a proposal written, 'no' an answer that writes nothing.
     const sensitivity = yield* sensitivityFor(subject.id)
     if (sensitivity.sensitivity === 'sensitive') {
       const routed = yield* Effect.result(
@@ -457,6 +506,7 @@ export const recheckSpaceProgram = Effect.fn('recheckSpace')(function* (
           credentialId: null,
           subject: subject.id,
           skipped: 'sensitive',
+          ...questionMark(subject),
         })
         return 'skipped'
       }
@@ -483,10 +533,13 @@ export const recheckSpaceProgram = Effect.fn('recheckSpace')(function* (
       at: i.at,
     }))
     const refs = items.map((i) => i.ref)
-    const asked = [
+    const question = [
       `The record: ${subject.name}`,
+      FRAMING[subject.question],
       renderPrompt({ items, task: '', budgetChars: RECHECK_CONTEXT_CHARS }),
-      `Does ${subject.name} belong in ${target.label}?`,
+      subject.question === 'still'
+        ? `Does ${subject.name} still belong in ${target.label}?`
+        : `Does ${subject.name} belong in ${target.label}?`,
     ]
       .filter((part) => part !== '')
       .join('\n\n')
@@ -496,10 +549,11 @@ export const recheckSpaceProgram = Effect.fn('recheckSpace')(function* (
       ...(sensitivity.sensitivity === 'sensitive'
         ? { via: sensitivity.via }
         : {}),
-      budgetChars: INSTRUCTIONS.length + 2 + shared.length + asked.length + 1,
+      budgetChars:
+        INSTRUCTIONS.length + 2 + shared.length + question.length + 1,
       instructions: INSTRUCTIONS,
       shared,
-      subject: asked,
+      subject: question,
       ...(input.model === undefined ? {} : { model: input.model }),
       ...(input.jobRunId === undefined ? {} : { jobRunId: input.jobRunId }),
       runId,
@@ -516,23 +570,54 @@ export const recheckSpaceProgram = Effect.fn('recheckSpace')(function* (
         input.jobRunId,
       ),
       subject: subject.id,
+      ...questionMark(subject),
     })
+    const said = answer?.reason?.trim() ?? ''
+    const confidence =
+      answer?.confidence === undefined ? {} : { confidence: answer.confidence }
+    const origin = {
+      kind: 'recheck' as const,
+      spaceId: target.id,
+      lineId: live?.id ?? null,
+    }
+    if (subject.question === 'still') {
+      // An answer that does not read never proposes a removal.
+      if (answer === null || answer.belongs) {
+        yield* addStepProgram(runId, step(null))
+        return 'no'
+      }
+      const removal: SpaceUntagPayload = {
+        spaceId: target.id,
+        label: target.label,
+        ...confidence,
+        origin,
+      }
+      const proposed = yield* proposeProgram({
+        entityId: subject.id,
+        kind: 'space_untag',
+        payload: removal,
+        rationale: [
+          said === '' ? null : said,
+          `Asked again after ${target.name}’s criteria changed. Accepting removes ${subject.name} from ${target.label}; nothing else runs.`,
+        ]
+          .filter((l) => l !== null)
+          .join('\n'),
+        refs: [...lineRefs, ...refs],
+        runId,
+        proposedBy: { type: 'user', id: input.userId },
+      })
+      yield* addStepProgram(runId, step(`suggestion:${proposed.id}`))
+      return 'yes'
+    }
     if (answer === null || !answer.belongs) {
       yield* addStepProgram(runId, step(null))
       return 'no'
     }
-    const said = answer.reason?.trim() ?? ''
     const payload: SpaceTagPayload = {
       spaceId: target.id,
       label: target.label,
-      ...(answer.confidence === undefined
-        ? {}
-        : { confidence: answer.confidence }),
-      origin: {
-        kind: 'recheck',
-        spaceId: target.id,
-        lineId: live?.id ?? null,
-      },
+      ...confidence,
+      origin,
     }
     const proposed = yield* proposeProgram({
       entityId: subject.id,

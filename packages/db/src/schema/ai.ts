@@ -103,6 +103,9 @@ export type AiRunStatus = (typeof aiRunStatus.enumValues)[number]
  *   (a re-check); absent when the run is about one record.
  * - `skipped` marks a step that made no call because the record may not
  *   reach the lane's route; its model and tokens are null.
+ * - `question: 'still'` marks a re-check step that asked whether a record
+ *   filed in the space still belongs; absent, it asked whether one turned
+ *   down belongs now.
  */
 export type AiRunStep = {
   tool: AiLane
@@ -117,6 +120,7 @@ export type AiRunStep = {
   tokens_out: number | null
   subject?: string
   skipped?: 'sensitive'
+  question?: 'still'
 }
 
 /**

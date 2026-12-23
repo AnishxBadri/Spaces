@@ -5,7 +5,8 @@ import type { SuggestionKind } from '@spaces/core/writes/suggestions/propose'
 /**
  * The one-line title a waiting suggestion reads by on a record's rail:
  * `Founders from Apollo +3` for a patch, the proposed title for a note or a
- * task, the space's label for a space tag, else the kind's own name.
+ * task, the space's label for a space tag, `Remove from` it for a removal,
+ * else the kind's own name.
  */
 
 const KIND_TITLES: Record<SuggestionKind, string> = {
@@ -49,6 +50,10 @@ export function waitingTitle(
       return jsonString(payload.title) ?? KIND_TITLES[s.kind]
     case 'space_tag':
       return jsonString(payload.label) ?? KIND_TITLES.space_tag
+    case 'space_untag': {
+      const label = jsonString(payload.label)
+      return label === null ? KIND_TITLES.space_untag : `Remove from ${label}`
+    }
     default:
       return KIND_TITLES[s.kind]
   }

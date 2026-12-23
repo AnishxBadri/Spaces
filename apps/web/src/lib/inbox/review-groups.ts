@@ -11,7 +11,7 @@ import {
   suggestion,
 } from '@spaces/db/schema'
 import { discoverySpaceOf } from '@spaces/core/ai/discovery'
-import { readSpaceTagPayload } from '@spaces/core/ai/space-tag'
+import { spaceAnswerOf } from './space-answer'
 import { jsonRecord, jsonString } from '@spaces/core/json'
 import { isDiscoveryKind } from '@spaces/core/writes/suggestions/propose'
 
@@ -98,9 +98,9 @@ const spaceLabels = Effect.fn('spaceLabels')(function* () {
 
 /**
  * Open suggestions, one group per (source, space).
- * - A discovery card's space is its payload's, as is a space tag a
- *   space-wide question asked (a re-check); any other card's is the
- *   record's earliest live filing, or none.
+ * - A discovery card's space is its payload's, as is a space-wide
+ *   question's answer (a re-check's space tag or removal); any other
+ *   card's is the record's earliest live filing, or none.
  * - Discovery cards never share a group with other cards: a space's
  *   discovery row counts `add_record` and `file_record` only.
  * - Groups come back largest first.
@@ -123,11 +123,8 @@ export const reviewGroupsProgram = Effect.fn('reviewGroupsProgram')(
     if (open.length === 0) return []
 
     const labels = yield* spaceLabels()
-    const answerSpaceOf = (s: (typeof open)[number]): string | null => {
-      if (s.kind !== 'space_tag') return null
-      const tag = readSpaceTagPayload(s.payload)
-      return tag?.origin === undefined ? null : tag.spaceId
-    }
+    const answerSpaceOf = (s: (typeof open)[number]): string | null =>
+      spaceAnswerOf(s)?.spaceId ?? null
     const recordIds = [
       ...new Set(
         open.flatMap((s) =>

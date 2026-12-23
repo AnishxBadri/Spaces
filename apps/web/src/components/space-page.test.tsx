@@ -338,7 +338,11 @@ async function mount(
         terms={terms}
         sensitivity={opts.sensitivity ?? { sensitivity: 'normal', own: false }}
         watching={served.current}
-        recheck={{ count: 0, lineSince: null, groups: { mayNowBelong: 0 } }}
+        recheck={{
+          count: 0,
+          lineSince: null,
+          groups: { mayNowBelong: 0, mayNoLongerBelong: 0 },
+        }}
         tab={tab}
         into={opts.into ?? null}
         onTabChange={onTabChange}

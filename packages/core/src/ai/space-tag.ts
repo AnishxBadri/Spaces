@@ -32,7 +32,8 @@ import {
 
 const uuid = text({ format: 'uuid' })
 
-const originSchema = tagged('kind', {
+/** Which space-wide question asked; a removal's payload carries it too. */
+export const spaceOriginSchema = tagged('kind', {
   // A re-check of the space after its criteria changed, and the criteria
   // line it was asked against; null when the space had none.
   recheck: object(
@@ -46,7 +47,7 @@ export const spaceTagPayloadSchema = object(
     spaceId: uuid,
     label: text({ trim: true, min: 1, max: 1000 }),
     confidence: Schema.optional(number({ min: 0, max: 1 })),
-    origin: Schema.optional(originSchema),
+    origin: Schema.optional(spaceOriginSchema),
   },
   { strict: true },
 )

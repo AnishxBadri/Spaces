@@ -126,6 +126,7 @@ export function RecheckLines({
 }) {
   const rows = [
     { label: 'May now belong', count: offer.groups.mayNowBelong },
+    { label: 'May no longer belong', count: offer.groups.mayNoLongerBelong },
   ].filter((r) => r.count > 0)
   if (offer.count === 0 && rows.length === 0) return null
   return (

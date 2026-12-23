@@ -17267,6 +17267,1642 @@ exports[`space tag payload > valid 1`] = `
 }
 `;
 
+exports[`space untag payload > a __proto__ key 1`] = `
+{
+  "decoded": {
+    "data": {
+      "confidence": 0.7,
+      "label": "Energy / Storage",
+      "origin": {
+        "kind": "recheck",
+        "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+        "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+      },
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "success": true,
+  },
+  "proto": "plain",
+  "reader": {
+    "confidence": 0.7,
+    "label": "Energy / Storage",
+    "origin": {
+      "kind": "recheck",
+      "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+  },
+}
+`;
+
+exports[`space untag payload > a class instance 1`] = `
+{
+  "decoded": {
+    "data": {
+      "confidence": 0.7,
+      "label": "Energy / Storage",
+      "origin": {
+        "kind": "recheck",
+        "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+        "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+      },
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "success": true,
+  },
+  "proto": "plain",
+  "reader": {
+    "confidence": 0.7,
+    "label": "Energy / Storage",
+    "origin": {
+      "kind": "recheck",
+      "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+  },
+}
+`;
+
+exports[`space untag payload > a constructor key 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Unrecognized key: "constructor"",
+        "path": "",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > a date 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected string, received undefined",
+        "path": "spaceId",
+      },
+      {
+        "message": "Invalid input: expected string, received undefined",
+        "path": "label",
+      },
+      {
+        "message": "Invalid input: expected object, received undefined",
+        "path": "origin",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > a map 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected string, received undefined",
+        "path": "spaceId",
+      },
+      {
+        "message": "Invalid input: expected string, received undefined",
+        "path": "label",
+      },
+      {
+        "message": "Invalid input: expected object, received undefined",
+        "path": "origin",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > a null-prototype copy 1`] = `
+{
+  "decoded": {
+    "data": {
+      "confidence": 0.7,
+      "label": "Energy / Storage",
+      "origin": {
+        "kind": "recheck",
+        "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+        "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+      },
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "success": true,
+  },
+  "proto": "plain",
+  "reader": {
+    "confidence": 0.7,
+    "label": "Energy / Storage",
+    "origin": {
+      "kind": "recheck",
+      "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+  },
+}
+`;
+
+exports[`space untag payload > a number 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected object, received number",
+        "path": "",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > a string 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected object, received string",
+        "path": "",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > a symbol key 1`] = `
+{
+  "decoded": {
+    "data": {
+      "confidence": 0.7,
+      "label": "Energy / Storage",
+      "origin": {
+        "kind": "recheck",
+        "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+        "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+      },
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "success": true,
+  },
+  "proto": "plain",
+  "reader": {
+    "confidence": 0.7,
+    "label": "Energy / Storage",
+    "origin": {
+      "kind": "recheck",
+      "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+  },
+}
+`;
+
+exports[`space untag payload > an array 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected object, received array",
+        "path": "",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > an extra key 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Unrecognized key: "extra"",
+        "path": "",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > an undefined extra key 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Unrecognized key: "extra"",
+        "path": "",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > confidence -0 1`] = `
+{
+  "decoded": {
+    "data": {
+      "confidence": -0,
+      "label": "Energy / Storage",
+      "origin": {
+        "kind": "recheck",
+        "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+        "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+      },
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "success": true,
+  },
+  "proto": "plain",
+  "reader": {
+    "confidence": -0,
+    "label": "Energy / Storage",
+    "origin": {
+      "kind": "recheck",
+      "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+  },
+}
+`;
+
+exports[`space untag payload > confidence 0 1`] = `
+{
+  "decoded": {
+    "data": {
+      "confidence": 0,
+      "label": "Energy / Storage",
+      "origin": {
+        "kind": "recheck",
+        "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+        "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+      },
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "success": true,
+  },
+  "proto": "plain",
+  "reader": {
+    "confidence": 0,
+    "label": "Energy / Storage",
+    "origin": {
+      "kind": "recheck",
+      "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+  },
+}
+`;
+
+exports[`space untag payload > confidence 1 1`] = `
+{
+  "decoded": {
+    "data": {
+      "confidence": 1,
+      "label": "Energy / Storage",
+      "origin": {
+        "kind": "recheck",
+        "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+        "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+      },
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "success": true,
+  },
+  "proto": "plain",
+  "reader": {
+    "confidence": 1,
+    "label": "Energy / Storage",
+    "origin": {
+      "kind": "recheck",
+      "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+  },
+}
+`;
+
+exports[`space untag payload > confidence Infinity 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected number, received number",
+        "path": "confidence",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > confidence NaN 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected number, received NaN",
+        "path": "confidence",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > confidence a number 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Too big: expected number to be <=1",
+        "path": "confidence",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > confidence a numeric string 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected number, received string",
+        "path": "confidence",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > confidence a string 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected number, received string",
+        "path": "confidence",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > confidence an array 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected number, received array",
+        "path": "confidence",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > confidence an object 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected number, received object",
+        "path": "confidence",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > confidence just over 1 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Too big: expected number to be <=1",
+        "path": "confidence",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > confidence missing 1`] = `
+{
+  "decoded": {
+    "data": {
+      "label": "Energy / Storage",
+      "origin": {
+        "kind": "recheck",
+        "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+        "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+      },
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "success": true,
+  },
+  "proto": "plain",
+  "reader": {
+    "label": "Energy / Storage",
+    "origin": {
+      "kind": "recheck",
+      "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+  },
+}
+`;
+
+exports[`space untag payload > confidence missing, plus an extra key 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Unrecognized key: "extra"",
+        "path": "",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > confidence negative 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Too small: expected number to be >=0",
+        "path": "confidence",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > confidence null 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected number, received null",
+        "path": "confidence",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > confidence true 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected number, received boolean",
+        "path": "confidence",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > confidence undefined 1`] = `
+{
+  "decoded": {
+    "data": {
+      "confidence": undefined,
+      "label": "Energy / Storage",
+      "origin": {
+        "kind": "recheck",
+        "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+        "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+      },
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "success": true,
+  },
+  "proto": "plain",
+  "reader": {
+    "label": "Energy / Storage",
+    "origin": {
+      "kind": "recheck",
+      "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+  },
+}
+`;
+
+exports[`space untag payload > empty 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected string, received undefined",
+        "path": "spaceId",
+      },
+      {
+        "message": "Invalid input: expected string, received undefined",
+        "path": "label",
+      },
+      {
+        "message": "Invalid input: expected object, received undefined",
+        "path": "origin",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > inherited fields 1`] = `
+{
+  "decoded": {
+    "data": {
+      "confidence": 0.7,
+      "label": "Energy / Storage",
+      "origin": {
+        "kind": "recheck",
+        "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+        "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+      },
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "success": true,
+  },
+  "proto": "plain",
+  "reader": {
+    "confidence": 0.7,
+    "label": "Energy / Storage",
+    "origin": {
+      "kind": "recheck",
+      "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+  },
+}
+`;
+
+exports[`space untag payload > label a number 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected string, received number",
+        "path": "label",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > label a string 1`] = `
+{
+  "decoded": {
+    "data": {
+      "confidence": 0.7,
+      "label": "x",
+      "origin": {
+        "kind": "recheck",
+        "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+        "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+      },
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "success": true,
+  },
+  "proto": "plain",
+  "reader": {
+    "confidence": 0.7,
+    "label": "x",
+    "origin": {
+      "kind": "recheck",
+      "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+  },
+}
+`;
+
+exports[`space untag payload > label an array 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected string, received array",
+        "path": "label",
+      },
+      {
+        "message": "Too small: expected array to have >=1 items",
+        "path": "label",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > label an object 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected string, received object",
+        "path": "label",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > label blank 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Too small: expected string to have >=1 characters",
+        "path": "label",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > label empty 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Too small: expected string to have >=1 characters",
+        "path": "label",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > label missing 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected string, received undefined",
+        "path": "label",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > label missing, plus an extra key 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected string, received undefined",
+        "path": "label",
+      },
+      {
+        "message": "Unrecognized key: "extra"",
+        "path": "",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > label null 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected string, received null",
+        "path": "label",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > label of 1000 1`] = `
+{
+  "decoded": {
+    "data": {
+      "confidence": 0.7,
+      "label": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "origin": {
+        "kind": "recheck",
+        "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+        "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+      },
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "success": true,
+  },
+  "proto": "plain",
+  "reader": {
+    "confidence": 0.7,
+    "label": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "origin": {
+      "kind": "recheck",
+      "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+  },
+}
+`;
+
+exports[`space untag payload > label of 1000 padded 1`] = `
+{
+  "decoded": {
+    "data": {
+      "confidence": 0.7,
+      "label": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "origin": {
+        "kind": "recheck",
+        "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+        "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+      },
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "success": true,
+  },
+  "proto": "plain",
+  "reader": {
+    "confidence": 0.7,
+    "label": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "origin": {
+      "kind": "recheck",
+      "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+  },
+}
+`;
+
+exports[`space untag payload > label of 1001 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Too big: expected string to have <=1000 characters",
+        "path": "label",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > label padded 1`] = `
+{
+  "decoded": {
+    "data": {
+      "confidence": 0.7,
+      "label": "x",
+      "origin": {
+        "kind": "recheck",
+        "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+        "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+      },
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "success": true,
+  },
+  "proto": "plain",
+  "reader": {
+    "confidence": 0.7,
+    "label": "x",
+    "origin": {
+      "kind": "recheck",
+      "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+  },
+}
+`;
+
+exports[`space untag payload > label true 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected string, received boolean",
+        "path": "label",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > label undefined 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected string, received undefined",
+        "path": "label",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > label with inner space 1`] = `
+{
+  "decoded": {
+    "data": {
+      "confidence": 0.7,
+      "label": "a  b",
+      "origin": {
+        "kind": "recheck",
+        "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+        "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+      },
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "success": true,
+  },
+  "proto": "plain",
+  "reader": {
+    "confidence": 0.7,
+    "label": "a  b",
+    "origin": {
+      "kind": "recheck",
+      "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+  },
+}
+`;
+
+exports[`space untag payload > no confidence 1`] = `
+{
+  "decoded": {
+    "data": {
+      "label": "Energy",
+      "origin": {
+        "kind": "recheck",
+        "lineId": null,
+        "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+      },
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "success": true,
+  },
+  "proto": "plain",
+  "reader": {
+    "label": "Energy",
+    "origin": {
+      "kind": "recheck",
+      "lineId": null,
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+  },
+}
+`;
+
+exports[`space untag payload > null 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected object, received null",
+        "path": "",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > origin a number 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected object, received number",
+        "path": "origin",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > origin a re-check missing its line 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected string, received undefined",
+        "path": "origin.lineId",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > origin a re-check with a bad line 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid UUID",
+        "path": "origin.lineId",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > origin a re-check with an extra key 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Unrecognized key: "x"",
+        "path": "origin",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > origin a re-check with no line 1`] = `
+{
+  "decoded": {
+    "data": {
+      "confidence": 0.7,
+      "label": "Energy / Storage",
+      "origin": {
+        "kind": "recheck",
+        "lineId": null,
+        "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+      },
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "success": true,
+  },
+  "proto": "plain",
+  "reader": {
+    "confidence": 0.7,
+    "label": "Energy / Storage",
+    "origin": {
+      "kind": "recheck",
+      "lineId": null,
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+  },
+}
+`;
+
+exports[`space untag payload > origin a string 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected object, received string",
+        "path": "origin",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > origin an array 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected object, received array",
+        "path": "origin",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > origin an object 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid discriminator value. Expected 'recheck'",
+        "path": "origin.kind",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > origin an unknown kind 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid discriminator value. Expected 'recheck'",
+        "path": "origin.kind",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > origin missing 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected object, received undefined",
+        "path": "origin",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > origin missing, plus an extra key 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected object, received undefined",
+        "path": "origin",
+      },
+      {
+        "message": "Unrecognized key: "extra"",
+        "path": "",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > origin null 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected object, received null",
+        "path": "origin",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > origin true 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected object, received boolean",
+        "path": "origin",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > origin undefined 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected object, received undefined",
+        "path": "origin",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > spaceId a number 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected string, received number",
+        "path": "spaceId",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > spaceId a string 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid UUID",
+        "path": "spaceId",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > spaceId a version-0 uuid 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid UUID",
+        "path": "spaceId",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > spaceId an array 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected string, received array",
+        "path": "spaceId",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > spaceId an object 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected string, received object",
+        "path": "spaceId",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > spaceId empty 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid UUID",
+        "path": "spaceId",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > spaceId missing 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected string, received undefined",
+        "path": "spaceId",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > spaceId missing, plus an extra key 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected string, received undefined",
+        "path": "spaceId",
+      },
+      {
+        "message": "Unrecognized key: "extra"",
+        "path": "",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > spaceId not a uuid 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid UUID",
+        "path": "spaceId",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > spaceId null 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected string, received null",
+        "path": "spaceId",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > spaceId padded 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid UUID",
+        "path": "spaceId",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > spaceId the max uuid 1`] = `
+{
+  "decoded": {
+    "data": {
+      "confidence": 0.7,
+      "label": "Energy / Storage",
+      "origin": {
+        "kind": "recheck",
+        "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+        "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+      },
+      "spaceId": "ffffffff-ffff-ffff-ffff-ffffffffffff",
+    },
+    "success": true,
+  },
+  "proto": "plain",
+  "reader": {
+    "confidence": 0.7,
+    "label": "Energy / Storage",
+    "origin": {
+      "kind": "recheck",
+      "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "spaceId": "ffffffff-ffff-ffff-ffff-ffffffffffff",
+  },
+}
+`;
+
+exports[`space untag payload > spaceId the nil uuid 1`] = `
+{
+  "decoded": {
+    "data": {
+      "confidence": 0.7,
+      "label": "Energy / Storage",
+      "origin": {
+        "kind": "recheck",
+        "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+        "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+      },
+      "spaceId": "00000000-0000-0000-0000-000000000000",
+    },
+    "success": true,
+  },
+  "proto": "plain",
+  "reader": {
+    "confidence": 0.7,
+    "label": "Energy / Storage",
+    "origin": {
+      "kind": "recheck",
+      "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "spaceId": "00000000-0000-0000-0000-000000000000",
+  },
+}
+`;
+
+exports[`space untag payload > spaceId the upper-case max uuid 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid UUID",
+        "path": "spaceId",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > spaceId true 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected string, received boolean",
+        "path": "spaceId",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > spaceId undefined 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected string, received undefined",
+        "path": "spaceId",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > spaceId upper-case 1`] = `
+{
+  "decoded": {
+    "data": {
+      "confidence": 0.7,
+      "label": "Energy / Storage",
+      "origin": {
+        "kind": "recheck",
+        "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+        "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+      },
+      "spaceId": "0B6AD7A2-6A3E-4C4F-9A43-5D1F1D8B6C11",
+    },
+    "success": true,
+  },
+  "proto": "plain",
+  "reader": {
+    "confidence": 0.7,
+    "label": "Energy / Storage",
+    "origin": {
+      "kind": "recheck",
+      "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "spaceId": "0B6AD7A2-6A3E-4C4F-9A43-5D1F1D8B6C11",
+  },
+}
+`;
+
+exports[`space untag payload > two extra keys 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Unrecognized keys: "zz", "aa"",
+        "path": "",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > undefined 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected object, received undefined",
+        "path": "",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space untag payload > valid 1`] = `
+{
+  "decoded": {
+    "data": {
+      "confidence": 0.7,
+      "label": "Energy / Storage",
+      "origin": {
+        "kind": "recheck",
+        "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+        "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+      },
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "success": true,
+  },
+  "proto": "plain",
+  "reader": {
+    "confidence": 0.7,
+    "label": "Energy / Storage",
+    "origin": {
+      "kind": "recheck",
+      "lineId": "1c7be8b3-7b4f-4d5a-8b54-6e2a2e9c7d22",
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+  },
+}
+`;
+
 exports[`supersedes payload > a __proto__ key 1`] = `
 {
   "decoded": {

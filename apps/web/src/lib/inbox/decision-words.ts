@@ -4,7 +4,7 @@ import type { CapturedPage, SuggestionItem } from './queue'
 
 /**
  * The words a suggestion is decided with, one list for Review and Today:
- * the primary verb, and `Dismiss` for the other way. Pure, so Today's rows,
+ * the primary verb, and `Dismiss` for the other way (`Keep`, for a removal). Pure, so Today's rows,
  * Review's cards and their tests read the same spelling.
  */
 
@@ -18,9 +18,13 @@ export type DecisionWords = {
 const DISMISS_TITLE =
   'Dismiss for good: this domain is never suggested in this space again'
 
-const words = (accept: string, rejectTitle: string | null = null) => ({
+const words = (
+  accept: string,
+  rejectTitle: string | null = null,
+  reject = 'Dismiss',
+) => ({
   accept,
-  reject: 'Dismiss',
+  reject,
   rejectTitle,
 })
 
@@ -53,6 +57,8 @@ export function decisionWords(
       )
     case 'space_tag':
       return words('Add to space')
+    case 'space_untag':
+      return words('Remove from space', null, 'Keep')
     case 'note':
       return words('Add note')
     case 'task':
@@ -61,11 +67,9 @@ export function decisionWords(
       const claim = page === null ? null : readIdentityPayload(item.payload)
       return words(claim === null ? 'Accept' : `File under ${claim.name}`)
     }
-    // `space_untag` and `guidance_line` have no accept path yet; accept
-    // refuses both by name.
+    // `guidance_line` has no accept path yet; accept refuses it by name.
     case 'attribute_patch':
     case 'document_kind':
-    case 'space_untag':
     case 'guidance_line':
       return words('Accept')
   }

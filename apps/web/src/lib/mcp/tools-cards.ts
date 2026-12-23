@@ -96,6 +96,10 @@ export type ProposeCardInput = typeof proposeCardInput.Type
 /** A card as the turn holds it until the answer lands. */
 export type CardDraft = {
   kind: AskCardKind
+  /**
+   * Never `space_untag`: taking a company out of a space is proposed only
+   * by a space's re-check, never by Ask or an outside assistant.
+   */
   suggestionKind: 'task' | 'space_tag' | 'attribute_patch'
   payload: Json
   rationale: string

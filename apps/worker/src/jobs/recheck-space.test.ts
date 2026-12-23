@@ -1,6 +1,6 @@
 import { Effect } from 'effect'
 import { MockLanguageModelV4 } from 'ai/test'
-import { and, eq, isNotNull } from 'drizzle-orm'
+import { and, eq, isNotNull, sql } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@spaces/db'
 import {
@@ -14,6 +14,7 @@ import {
   workspace,
 } from '@spaces/db/schema'
 import { readSpaceTagPayload } from '@spaces/core/ai/space-tag'
+import { readSpaceUntagPayload } from '@spaces/core/ai/space-untag'
 import { QUEUES } from '@spaces/core/queue/names'
 import { setSpaceCriteriaProgram } from '@spaces/core/writes/entities/space'
 import { proposeProgram } from '@spaces/core/writes/suggestions/propose'
@@ -26,7 +27,7 @@ import {
   recheckSpaceProgram,
   recheckStatusOf,
 } from '#web/lib/ai/recheck-space'
-import { rejectProgram } from '#web/lib/ai/propose'
+import { acceptProgram, rejectProgram } from '#web/lib/ai/propose'
 import { setAiRouteProgram } from '#web/lib/ai/route'
 import { setEntitySensitiveProgram } from '#web/lib/ai/sensitivity-for'
 import { listInboxProgram } from '#web/lib/inbox/queue'
@@ -213,12 +214,13 @@ describe('re-check — the offer', () => {
     ).toBe(false)
   })
 
-  it('a filed company, or one with an open proposal, is not offered', async () => {
+  it('a filed company is asked once, the other way; one with an open proposal is not offered', async () => {
     await setCriteria(storage, 'Batteries for the grid.')
     await db
       .insert(entitySpace)
       .values({ entityId: volt, spaceId: storage, source: 'manual' })
-    expect((await offer(storage)).count).toBe(1)
+    // Volt is asked whether it still belongs, not whether it belongs now.
+    expect((await offer(storage)).count).toBe(2)
     await Effect.runPromise(
       proposeProgram({
         entityId: ledger,
@@ -229,7 +231,7 @@ describe('re-check — the offer', () => {
         proposedBy: { type: 'user', id: USER },
       }),
     )
-    expect((await offer(storage)).count).toBe(0)
+    expect((await offer(storage)).count).toBe(1)
   })
 })
 
@@ -397,5 +399,155 @@ describe('re-check — the run', () => {
       expect(exit.failure).toBeInstanceOf(JobPermanent)
       expect(exit.failure.reason).toBe('That space is gone')
     }
+  })
+})
+
+describe('re-check — what no longer belongs', () => {
+  let solar: string
+  let paper: string
+  let below: string
+
+  /** Three companies filed directly in Storage, and one filed only below it. */
+  async function fileHere() {
+    solar = await mkEntity('company', `Sunvault ${tag}`)
+    paper = await mkEntity('company', `Paperwork ${tag}`)
+    below = await mkEntity('company', `Deepcell ${tag}`)
+    const grid = await mkSpace('Grid', `en_${tag}.storage.grid`, storage)
+    await db.insert(entitySpace).values([
+      // By hand, by a model's accepted tag: every source is asked.
+      { entityId: solar, spaceId: storage, source: 'manual', createdBy: USER },
+      { entityId: paper, spaceId: storage, source: 'ai', confidence: 0.6 },
+      { entityId: below, spaceId: grid, source: 'manual', createdBy: USER },
+    ])
+  }
+
+  const openRemovals = () =>
+    db
+      .select()
+      .from(suggestion)
+      .where(
+        and(
+          eq(suggestion.kind, 'space_untag'),
+          eq(suggestion.status, 'open'),
+          sql`${suggestion.payload} ->> 'spaceId' = ${storage}`,
+        ),
+      )
+
+  const filed = async () =>
+    (
+      await db
+        .select({ entityId: entitySpace.entityId })
+        .from(entitySpace)
+        .where(eq(entitySpace.spaceId, storage))
+    )
+      .map((f) => f.entityId)
+      .sort()
+
+  /** Says no to Paperwork and yes to everyone else. */
+  const narrowed = () =>
+    answering((asked) => (asked.includes('The record: Paperwork') ? NO : YES))
+
+  it('narrowed criteria put a company that no longer fits under May no longer belong', async () => {
+    await routeClassify()
+    await fileHere()
+    await tick()
+    await setCriteria(storage, 'Batteries for the grid.')
+    // Two turned down, two filed directly; the subspace's company is not here.
+    expect((await offer(storage)).count).toBe(4)
+
+    const model = narrowed()
+    const result = await run(storage, model)
+    expect(result).toMatchObject({ asked: 4, proposed: 3, skipped: 0 })
+    const asked = JSON.stringify(model.doGenerateCalls.map((c) => c.prompt))
+    expect(asked).not.toContain('Deepcell')
+    expect(asked).toContain('The record is filed in this space now.')
+    expect(asked).toContain(`Does Paperwork ${tag} still belong in`)
+
+    // A no is a proposal, never a removal: the filings all stand.
+    expect(await filed()).toEqual([solar, paper].sort())
+    const removals = await openRemovals()
+    expect(removals.map((r) => r.entityId)).toEqual([paper])
+    const payload = readSpaceUntagPayload(removals.at(0)?.payload)
+    expect(payload).toMatchObject({
+      spaceId: storage,
+      label: 'Energy / Storage',
+      confidence: 0.7,
+      origin: { kind: 'recheck', spaceId: storage },
+    })
+    expect(payload?.origin.lineId).toEqual(expect.any(String))
+    expect(removals.at(0)?.rationale?.split('\n').at(0)).toBe('Software only.')
+
+    // Each filed company's step says which question it was asked.
+    const runRow = (
+      await db.select().from(aiRun).where(eq(aiRun.entityId, storage))
+    ).at(0)
+    const still = runRow?.steps.filter((s) => s.question === 'still')
+    expect(still?.map((s) => s.subject).sort()).toEqual([solar, paper].sort())
+
+    const rows = await Effect.runPromise(listInboxProgram({ record: null }))
+    const head = rows.find(
+      (r) => r.kind === 'space_answers' && r.space.id === storage,
+    )
+    if (head?.kind !== 'space_answers') throw new Error('no head')
+    expect(head.groups.map((g) => g.label)).toEqual([
+      'May now belong',
+      'May no longer belong',
+    ])
+    expect(head.groups.at(1)?.entries.map((e) => e.record.id)).toEqual([paper])
+    expect(await offer(storage)).toMatchObject({
+      count: 0,
+      groups: { mayNowBelong: 2, mayNoLongerBelong: 1 },
+    })
+  })
+
+  it('Remove from space removes the filing; Keep leaves it and is not asked again', async () => {
+    await routeClassify()
+    await fileHere()
+    await tick()
+    await setCriteria(storage, 'Batteries for the grid.')
+    await run(storage, narrowed())
+    const removal = (await openRemovals()).at(0)
+    if (!removal) throw new Error('no removal')
+
+    await Effect.runPromise(rejectProgram(removal.id, DECIDER))
+    expect(await filed()).toEqual([solar, paper].sort())
+    const again = narrowed()
+    expect(await run(storage, again)).toMatchObject({ runId: null, asked: 0 })
+    expect(again.doGenerateCalls).toHaveLength(0)
+    expect(await openRemovals()).toEqual([])
+
+    // The next change lifts the Keep: Paperwork is asked, and proposed, again.
+    await tick()
+    await setCriteria(storage, 'Batteries for the grid, at scale.')
+    await run(storage, narrowed())
+    const next = (await openRemovals()).at(0)
+    if (!next) throw new Error('no second removal')
+    await Effect.runPromise(acceptProgram(next.id, DECIDER))
+    expect(await filed()).toEqual([solar])
+  })
+
+  it('a yes writes nothing and is not asked again until the criteria change', async () => {
+    await routeClassify()
+    await fileHere()
+    await tick()
+    await setCriteria(storage, 'Batteries for the grid.')
+    await run(
+      storage,
+      answering(() => YES),
+    )
+    expect(await openRemovals()).toEqual([])
+    expect((await offer(storage)).count).toBe(0)
+    await tick()
+    await setCriteria(storage, 'Batteries for the grid, at scale.')
+    // The two filed companies are asked again; the two turned down are not,
+    // their yeses still wait open in Review.
+    expect((await offer(storage)).count).toBe(2)
+  })
+
+  it('a space with its criteria cleared asks nothing of its filings', async () => {
+    await fileHere()
+    await tick()
+    await setCriteria(storage, '')
+    expect((await offer(storage)).count).toBe(2)
   })
 })

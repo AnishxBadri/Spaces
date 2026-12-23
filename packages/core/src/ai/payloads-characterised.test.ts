@@ -18,6 +18,7 @@ import {
 import { notePayloadSchema, readNotePayload } from './note'
 import { readPayload } from './decode'
 import { readSpaceTagPayload, spaceTagPayloadSchema } from './space-tag'
+import { readSpaceUntagPayload, spaceUntagPayloadSchema } from './space-untag'
 import { readSupersedesPayload, supersedesPayloadSchema } from './supersedes'
 import { readTaskPayload, taskPayloadSchema } from './task'
 
@@ -277,6 +278,49 @@ table(
   ],
   (raw) => readPayload(spaceTagPayloadSchema, raw),
   readSpaceTagPayload,
+)
+
+const spaceUntag = {
+  spaceId: UUID,
+  label: 'Energy / Storage',
+  confidence: 0.7,
+  origin: { kind: 'recheck', spaceId: UUID, lineId: UUID_2 },
+}
+
+table(
+  'space untag payload',
+  [
+    ...shapeRows(spaceUntag),
+    [
+      'no confidence',
+      {
+        spaceId: UUID,
+        label: 'Energy',
+        origin: { kind: 'recheck', spaceId: UUID, lineId: null },
+      },
+    ],
+    ...fieldRows(spaceUntag, 'spaceId', UUIDS),
+    ...fieldRows(spaceUntag, 'label', trimmed(1000)),
+    ...fieldRows(spaceUntag, 'confidence', CONFIDENCES),
+    ...fieldRows(spaceUntag, 'origin', [
+      [
+        'a re-check with no line',
+        { kind: 'recheck', spaceId: UUID, lineId: null },
+      ],
+      ['a re-check missing its line', { kind: 'recheck', spaceId: UUID }],
+      [
+        'a re-check with a bad line',
+        { kind: 'recheck', spaceId: UUID, lineId: 'x' },
+      ],
+      [
+        'a re-check with an extra key',
+        { kind: 'recheck', spaceId: UUID, lineId: null, x: 1 },
+      ],
+      ['an unknown kind', { kind: 'import', spaceId: UUID }],
+    ]),
+  ],
+  (raw) => readPayload(spaceUntagPayloadSchema, raw),
+  readSpaceUntagPayload,
 )
 
 const evidence = { url: 'https://acme.io/about', title: 'About' }
