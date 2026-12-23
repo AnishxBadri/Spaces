@@ -18,8 +18,13 @@ import type { FetchLike } from './fake-drive-api.ts'
  *   every older history id.
  * - `messages.send` (the multipart upload) stores the client's bytes as
  *   sent, Message-ID and Bcc kept as Gmail keeps them in the sender's copy,
- *   and logs the parsed headers and parts; `rfc822msgid:` finds a message
- *   by its Message-ID. `failNext` makes the next request a Google error.
+ *   and logs the parsed headers and parts. `failNext` makes the next
+ *   request a Google error.
+ * - `q` is space-separated terms, all of which must hold: `after:<seconds>`,
+ *   `rfc822msgid:<id>`, `in:sent`, `newer_than:<n>d` (against `now`) and
+ *   `to:<address>`; any other term is a 400.
+ * - `messages.get` with `format=metadata` answers the headers as stored,
+ *   only those `metadataHeaders` names (every one when it names none).
  * - A URL that is not Gmail's goes to `others` when given — the host's own
  *   blob URLs an attachment is read from — and is a 404 otherwise.
  */
@@ -403,15 +408,32 @@ const splitAtBlank = (text: string): { head: string; body: string } => {
       }
 }
 
-/** Header lines, unfolded, by lower-cased name; the first of a repeated name wins. */
+/** One header as Gmail's `payload.headers` spells it: the name as written. */
+type HeaderLine = { readonly name: string; readonly value: string }
+
+/** Header lines, unfolded and decoded, in order, repeats kept. */
+const headerLines = (head: string): Array<HeaderLine> =>
+  head
+    .replace(/\r?\n[ \t]+/g, ' ')
+    .split(/\r?\n/)
+    .flatMap((line) => {
+      const colon = line.indexOf(':')
+      return colon <= 0
+        ? []
+        : [
+            {
+              name: line.slice(0, colon).trim(),
+              value: decodeWords(line.slice(colon + 1).trim()),
+            },
+          ]
+    })
+
+/** Header lines by lower-cased name; the first of a repeated name wins. */
 const headersOf = (head: string): Headers => {
   const out: { [name: string]: string } = {}
-  for (const line of head.replace(/\r?\n[ \t]+/g, ' ').split(/\r?\n/)) {
-    const colon = line.indexOf(':')
-    if (colon <= 0) continue
-    const name = line.slice(0, colon).trim().toLowerCase()
-    if (!Object.hasOwn(out, name))
-      out[name] = decodeWords(line.slice(colon + 1).trim())
+  for (const { name, value } of headerLines(head)) {
+    const key = name.toLowerCase()
+    if (!Object.hasOwn(out, key)) out[key] = value
   }
   return out
 }
@@ -493,6 +515,10 @@ const addressList = (value: string | undefined): Array<string> =>
 
 const bare = (id: string): string => id.trim().replace(/^<|>$/g, '')
 
+/** `Kim Delta <kim@delta.example>` → `kim@delta.example`, lower-cased. */
+const emailOf = (mailbox: string): string =>
+  (/<([^<>]+)>\s*$/.exec(mailbox)?.[1] ?? mailbox).trim().toLowerCase()
+
 // ---------------------------------------------------------------------------
 // The API
 // ---------------------------------------------------------------------------
@@ -535,6 +561,47 @@ type Routed = { status: number; body: JsonValue }
 
 const AFTER = /^after:(\d+)$/
 const RFC822_ID = /^rfc822msgid:\s*<?([^<>\s]+)>?$/
+const NEWER_THAN = /^newer_than:(\d+)d$/
+const TO = /^to:(\S+)$/
+
+/** A message test one `q` term makes. */
+type Term = (message: FakeGmailMessage) => boolean
+
+/**
+ * `q` as its terms, each a test every listed message passes; null when a
+ * term is one the fake does not read. `rfc822msgid: <id>` with a space
+ * reads as one term.
+ */
+const termsOf = (q: string, now: number): Array<Term> | null => {
+  const words = q
+    .trim()
+    .replace(/^(.*?\brfc822msgid:)\s+/i, '$1')
+    .split(/\s+/)
+    .filter((w) => w !== '')
+  const terms: Array<Term> = []
+  for (const word of words) {
+    const after = AFTER.exec(word)
+    const rfc822 = RFC822_ID.exec(word)
+    const newer = NEWER_THAN.exec(word)
+    const to = TO.exec(word)
+    if (after !== null) {
+      const since = Number(after[1]) * 1000
+      terms.push((m) => m.receivedAt > since)
+    } else if (rfc822 !== null) {
+      const id = rfc822[1]
+      terms.push((m) => m.messageId === id)
+    } else if (word.toLowerCase() === 'in:sent')
+      terms.push((m) => m.labelIds.includes('SENT'))
+    else if (newer !== null) {
+      const since = now - Number(newer[1]) * DAY
+      terms.push((m) => m.receivedAt > since)
+    } else if (to !== null) {
+      const address = emailOf(to[1])
+      terms.push((m) => m.to.some((r) => emailOf(r) === address))
+    } else return null
+  }
+  return terms
+}
 const MESSAGE = /^\/users\/me\/messages\/([^/]+)$/
 const PAGE_TOKEN = /^page-(\d+)$/
 
@@ -561,8 +628,13 @@ export const makeFakeGmailApi = (
   ].sort((a, b) => a.receivedAt - b.receivedAt))
     deliver(message)
 
-  const resource = (s: Stored, format: string): JsonValue => {
+  const resource = (
+    s: Stored,
+    format: string,
+    metadataHeaders: ReadonlyArray<string>,
+  ): JsonValue => {
     const raw = s.raw ?? renderMessage(s.message)
+    const named = new Set(metadataHeaders.map((n) => n.toLowerCase()))
     return {
       id: s.message.id,
       threadId: s.message.threadId ?? s.message.id,
@@ -572,15 +644,28 @@ export const makeFakeGmailApi = (
       internalDate: String(s.message.receivedAt),
       sizeEstimate: raw.length,
       ...(format === 'raw' ? { raw: base64Url(raw) } : {}),
+      ...(format === 'metadata'
+        ? {
+            payload: {
+              headers: headerLines(splitAtBlank(raw).head)
+                .filter(
+                  (h) => named.size === 0 || named.has(h.name.toLowerCase()),
+                )
+                .map((h) => ({ name: h.name, value: h.value })),
+            },
+          }
+        : {}),
     }
   }
 
   const offsetOf = (token: string | undefined): number =>
     token === undefined ? 0 : Number(PAGE_TOKEN.exec(token)?.[1] ?? Number.NaN)
 
+  /** `query` holds the last of a repeated parameter; `params` holds them all. */
   const route = (
     path: string,
     query: { readonly [name: string]: string | undefined },
+    params: URLSearchParams,
   ): Routed => {
     if (path === '/users/me/profile')
       return {
@@ -597,29 +682,22 @@ export const makeFakeGmailApi = (
         body: { labels: labels.map((l) => ({ ...l })) },
       }
     if (path === '/users/me/messages') {
-      let after: number | null = null
-      let byId: string | null = null
-      if (query.q !== undefined) {
-        const parsed = AFTER.exec(query.q.trim())
-        const rfc822 = RFC822_ID.exec(query.q.trim())
-        if (parsed === null && rfc822 === null)
-          return {
-            status: 400,
-            body: {
-              error: {
-                code: 400,
-                message:
-                  'The fake reads after:<seconds> and rfc822msgid:<id> only.',
-              },
+      const terms =
+        query.q === undefined ? [] : termsOf(query.q, options.now ?? Date.now())
+      if (terms === null)
+        return {
+          status: 400,
+          body: {
+            error: {
+              code: 400,
+              message:
+                'The fake reads after:<seconds>, rfc822msgid:<id>, in:sent, newer_than:<n>d and to:<address> only.',
             },
-          }
-        if (parsed !== null) after = Number(parsed[1]) * 1000
-        if (rfc822 !== null) byId = rfc822[1]
-      }
+          },
+        }
       const bins = query.includeSpamTrash === 'true' ? [] : ['SPAM', 'TRASH']
       const matching = [...stored.values()]
-        .filter((s) => after === null || s.message.receivedAt > after)
-        .filter((s) => byId === null || s.message.messageId === byId)
+        .filter((s) => terms.every((term) => term(s.message)))
         .filter((s) => !s.message.labelIds.some((id) => bins.includes(id)))
         .sort((a, b) => b.message.receivedAt - a.message.receivedAt)
       const offset = offsetOf(query.pageToken)
@@ -658,7 +736,14 @@ export const makeFakeGmailApi = (
               error: { code: 404, message: 'Requested entity was not found.' },
             },
           }
-        : { status: 200, body: resource(held, query.format ?? 'full') }
+        : {
+            status: 200,
+            body: resource(
+              held,
+              query.format ?? 'full',
+              params.getAll('metadataHeaders'),
+            ),
+          }
     }
     if (path === '/users/me/history') {
       const start = Number(query.startHistoryId)
@@ -716,7 +801,7 @@ export const makeFakeGmailApi = (
       ? url.pathname.slice('/gmail/v1'.length)
       : url.pathname
     requests.push({ method, path, query, batched })
-    return { path, query }
+    return { path, query, params: url.searchParams }
   }
 
   /** One batch: each part an `application/http` GET, answered in kind. */
@@ -761,7 +846,7 @@ export const makeFakeGmailApi = (
                   new URL(line[2], 'https://gmail.googleapis.com'),
                   true,
                 )
-                return route(inner.path, inner.query)
+                return route(inner.path, inner.query, inner.params)
               })()
       return [
         `--${out}`,
@@ -947,7 +1032,11 @@ export const makeFakeGmailApi = (
         gmailError(404, 'notFound', `${init.method} is not served`),
       )
     const last = requests.at(-1)
-    const routed = route(last?.path ?? '', last?.query ?? {})
+    const routed = route(
+      last?.path ?? '',
+      last?.query ?? {},
+      parsed.searchParams,
+    )
     return Promise.resolve(json(routed.status, routed.body))
   }
 

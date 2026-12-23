@@ -26,8 +26,10 @@ import {
   ReadTest,
   SecretsTest,
   SpacesTest,
+  FAKE_GMAIL_OWNER,
   GMAIL_API,
   GMAIL_BATCH,
+  GMAIL_UPLOAD,
   base64Url,
   fromBase64Url,
   makeFakeCalendarApi,
@@ -692,5 +694,138 @@ describe('makeFakeGmailApi', () => {
     ])
     api.revoke()
     expect((await get(api, '/users/me/profile')).status).toBe(401)
+  })
+
+  const listed = Schema.decodeUnknownSync(
+    Schema.Struct({
+      messages: Schema.optional(
+        Schema.Array(Schema.Struct({ id: Schema.String })),
+      ),
+    }),
+  )
+  const ids = async (api: ReturnType<typeof makeFakeGmailApi>, q: string) => {
+    const res = await get(api, `/users/me/messages?q=${encodeURIComponent(q)}`)
+    expect(res.status).toBe(200)
+    return (listed(res.body).messages ?? []).map((m) => m.id)
+  }
+
+  it('reads in:sent, newer_than:, to: and rfc822msgid: as terms that all hold', async () => {
+    const api = makeFakeGmailApi({ now })
+    expect(await ids(api, 'in:sent')).toEqual(['m-sent'])
+    const recent = await ids(api, 'newer_than:1d')
+    expect(recent).toContain('m-acme-update')
+    expect(recent).toContain('m-old-hours')
+    expect(recent).not.toContain('m-old-gamma')
+    expect(await ids(api, 'newer_than:31d')).toContain('m-old-gamma')
+    expect(await ids(api, 'to:KIM@delta.example')).toEqual(['m-sent'])
+    expect(
+      await ids(api, 'in:sent newer_than:30d to:kim@delta.example'),
+    ).toEqual(['m-sent'])
+    expect(await ids(api, 'in:sent to:jane@acme-robotics.example')).toEqual([])
+    expect(
+      await ids(api, 'in:sent rfc822msgid:gamma-intro@gamma.example'),
+    ).toEqual([])
+    expect(await ids(api, 'rfc822msgid: <gamma-intro@gamma.example>')).toEqual([
+      'm-gamma-intro',
+    ])
+    const after = Math.floor((now - 3_600_000) / 1000)
+    expect(await ids(api, `after:${after} in:sent`)).toEqual(['m-sent'])
+  })
+
+  it('answers 400 to a q term it does not read', async () => {
+    const api = makeFakeGmailApi({ now })
+    for (const q of [
+      'from:lee@gamma.example',
+      'in:sent is:unread',
+      'newer_than:2m',
+    ])
+      expect(
+        (await get(api, `/users/me/messages?q=${encodeURIComponent(q)}`))
+          .status,
+      ).toBe(400)
+  })
+
+  const headersOf = Schema.decodeUnknownSync(
+    Schema.Struct({
+      payload: Schema.Struct({
+        headers: Schema.Array(
+          Schema.Struct({ name: Schema.String, value: Schema.String }),
+        ),
+      }),
+    }),
+  )
+
+  it('answers format=metadata with only the named headers, and no raw', async () => {
+    const api = makeFakeGmailApi({ now })
+    const named = await get(
+      api,
+      '/users/me/messages/m-newsletter?format=metadata&metadataHeaders=subject&metadataHeaders=List-Unsubscribe',
+    )
+    expect(named.body).not.toHaveProperty('raw')
+    expect(headersOf(named.body).payload.headers).toEqual([
+      { name: 'Subject', value: 'Issue 42' },
+      {
+        name: 'List-Unsubscribe',
+        value: '<mailto:leave@newsletter.example>',
+      },
+    ])
+    const every = await get(
+      api,
+      '/users/me/messages/m-newsletter?format=metadata',
+    )
+    expect(headersOf(every.body).payload.headers.map((h) => h.name)).toEqual(
+      expect.arrayContaining(['Message-ID', 'From', 'To', 'Subject', 'Date']),
+    )
+  })
+
+  it('keeps a sent message’s own headers, readable as metadata', async () => {
+    const api = makeFakeGmailApi({ now })
+    const raw = [
+      'Message-ID: <spaces-1@fund.example>',
+      'X-Spaces-Message-Id: <spaces-1@fund.example>',
+      `From: Anish <${FAKE_GMAIL_OWNER}>`,
+      'To: Jane Founder <jane@acme-robotics.example>',
+      'Subject: Hello',
+      'MIME-Version: 1.0',
+      'Content-Type: text/plain; charset=UTF-8',
+      '',
+      'Hi Jane.',
+      '',
+    ].join('\r\n')
+    const res = await api.fetch(
+      `${GMAIL_UPLOAD}/users/me/messages/send?uploadType=multipart`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${api.accessToken}`,
+          'Content-Type': 'multipart/related; boundary=up',
+        },
+        body: [
+          '--up',
+          'Content-Type: application/json; charset=UTF-8',
+          '',
+          '{}',
+          '--up',
+          'Content-Type: message/rfc822',
+          '',
+          raw,
+          '--up--',
+          '',
+        ].join('\r\n'),
+      },
+    )
+    const { id } = Schema.decodeUnknownSync(
+      Schema.Struct({ id: Schema.String }),
+    )(await res.json())
+    expect(
+      await ids(api, 'in:sent newer_than:30d to:jane@acme-robotics.example'),
+    ).toEqual([id])
+    const kept = await get(
+      api,
+      `/users/me/messages/${id}?format=metadata&metadataHeaders=X-Spaces-Message-Id`,
+    )
+    expect(headersOf(kept.body).payload.headers).toEqual([
+      { name: 'X-Spaces-Message-Id', value: '<spaces-1@fund.example>' },
+    ])
   })
 })
