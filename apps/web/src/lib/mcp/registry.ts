@@ -117,7 +117,6 @@ type ToolSpec<TInput, TOut> = {
    * one source of the schema either client is shown.
    */
   decoder: Schema.Decoder<TInput>
-  annotations: ToolAnnotations
   run: (caller: ToolCaller, input: TInput) => Effect.Effect<TOut, ToolFailure>
   touches: (out: TOut) => ReadonlyArray<string>
   refs?: (out: TOut) => ReadonlyArray<string>
@@ -128,10 +127,17 @@ type ToolSpec<TInput, TOut> = {
   /**
    * What a call writes or proposes, and the written row's id; null for a
    * tool that only reads. Required, so a new tool declares it: a read-only
-   * token neither lists nor calls a tool that writes, and each write counts
-   * toward the token's daily limit.
+   * token neither lists nor calls a tool that writes, each write counts
+   * toward the token's daily limit, and the tool's annotations follow it.
    */
-  writes: { kind: McpWriteKind; id: (out: TOut) => string } | null
+  writes: {
+    kind: McpWriteKind
+    id: (out: TOut) => string
+    /** Whether a call may overwrite or remove what is there, not only add. */
+    destructive: boolean
+    /** Whether a repeat of the same call adds nothing further. */
+    idempotent: boolean
+  } | null
   /** What the model is handed; default the whole output. */
   value?: (out: TOut) => unknown
 }
@@ -142,6 +148,7 @@ export type RegisteredTool = {
   readonly description: string
   /** The input as a client is shown it: `toolInputSchema` of `decoder`. */
   readonly inputSchema: ToolInputSchema
+  /** The protocol's behaviour hints, derived from `writes` by `annotationsFor`. */
   readonly annotations: ToolAnnotations
   /** What a call writes or proposes; null for a tool that only reads. */
   readonly writes: McpWriteKind | null
@@ -154,6 +161,34 @@ export type RegisteredTool = {
   ) => Effect.Effect<ToolAnswer, ToolFailure>
 }
 
+/**
+ * Every hint the protocol defines, set rather than left to its defaults
+ * (a missing `destructiveHint` reads as true). Read-only follows `writes`
+ * alone, so a tool that writes can never be listed as read-only. Every
+ * tool's world is the workspace, so none is open-world. The title is
+ * repeated for clients older than the tool's own `title` field.
+ */
+function annotationsFor(
+  title: string,
+  writes: { destructive: boolean; idempotent: boolean } | null,
+): ToolAnnotations {
+  return writes === null
+    ? {
+        title,
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      }
+    : {
+        title,
+        readOnlyHint: false,
+        destructiveHint: writes.destructive,
+        idempotentHint: writes.idempotent,
+        openWorldHint: false,
+      }
+}
+
 /** Close a tool's types over its own schema; the table holds the erased shape. */
 function defineTool<TInput, TOut>(
   spec: ToolSpec<TInput, TOut>,
@@ -164,7 +199,7 @@ function defineTool<TInput, TOut>(
     title: spec.title,
     description: spec.description,
     inputSchema: toolInputSchema(spec.decoder),
-    annotations: spec.annotations,
+    annotations: annotationsFor(spec.title, spec.writes),
     writes: spec.writes === null ? null : spec.writes.kind,
     decoder: spec.decoder,
     decode: read,
@@ -201,8 +236,6 @@ const proposerOf = (caller: ToolCaller): ProposeCaller =>
   caller.proposer.kind === 'token'
     ? { id: caller.userId, tokenId: caller.proposer.tokenId }
     : { id: caller.userId, runId: caller.proposer.runId }
-
-const readOnly: ToolAnnotations = { readOnlyHint: true, openWorldHint: false }
 
 const nonEmpty = Schema.String.check(Schema.isMinLength(1))
 
@@ -257,7 +290,6 @@ const getContext = defineTool({
       }),
     ),
   }),
-  annotations: readOnly,
   writes: null,
   run: (caller, { entity, task, budget, space }) =>
     Effect.gen(function* () {
@@ -306,7 +338,6 @@ const getRecord = defineTool({
   description:
     'One record, shaped by its object’s attribute registry: every attribute with its stored value and a readable rendering (the inverse half of a relationship marked derived, its value read from the other side), then its links in both directions and the spaces it is tagged into. Its url is its page in Spaces.',
   decoder: Schema.Struct({ id: recordRef }),
-  annotations: readOnly,
   writes: null,
   run: (caller, { id }) =>
     Effect.gen(function* () {
@@ -361,12 +392,6 @@ const proposeSuggestion = defineTool({
       }),
     ),
   }),
-  annotations: {
-    readOnlyHint: false,
-    destructiveHint: false,
-    idempotentHint: false,
-    openWorldHint: false,
-  },
   run: (caller, { entity, patch, rationale, refs }) =>
     proposeSuggestionProgram(proposerOf(caller), {
       entity,
@@ -387,7 +412,14 @@ const proposeSuggestion = defineTool({
   found: () => 1,
   input: ({ entity }) => entity,
   proposal: true,
-  writes: { kind: 'proposal', id: (out) => out.suggestionId },
+  // Each call files a new proposal beside any earlier one; nothing in the
+  // record changes until a person accepts it.
+  writes: {
+    kind: 'proposal',
+    id: (out) => out.suggestionId,
+    destructive: false,
+    idempotent: false,
+  },
 })
 
 // Ask's action card: a proposal shown beside the answer, never applied by
@@ -398,12 +430,6 @@ const proposeCard = defineTool({
   description:
     'Offer the reader one action beside your answer: create a task on a record, move a deal to another stage, or file a record into a space. Nothing is written: the reader applies or skips the card, and an undecided card waits in Review. Cite the evidence the card rests on as refs this turn retrieved. One card per action and record; never use a card for attribute values (propose_suggestion does that).',
   decoder: proposeCardInput,
-  annotations: {
-    readOnlyHint: true,
-    destructiveHint: false,
-    idempotentHint: true,
-    openWorldHint: false,
-  },
   run: (caller, input) => proposeCardProgram(proposerOf(caller), input),
   touches: (out) => [out.record.id],
   found: () => 1,
@@ -444,7 +470,6 @@ const searchRecords = defineTool({
       }),
     ),
   }),
-  annotations: readOnly,
   writes: null,
   run: (caller, { query, object, space }) =>
     searchRecordsProgram({ id: caller.userId }, { query, object, space }),
@@ -464,7 +489,6 @@ const queryRecords = defineTool({
   title: 'Query records',
   description: `Records of one object that meet conditions, sorted, with the total that match — computed in the database by the same compiler as the list pages’ filters and view counts, never estimated and never summarised. Conditions are keyed by attribute slug (see list_registry) with ops is, is_not, contains, empty, not_empty, gt, lt; a bare value means "is". A space condition {id, includeDescendants} keeps records filed in that space and, by default, any space below it. The interaction columns last_interaction, first_email, last_email and next_meeting filter as days and sort by time. Each row carries its id (pass it to get_record or get_context), name, url (its page in Spaces), stored values and sort value; at most ${QUERY_RECORDS_MAX} rows, and total counts them all. An unknown attribute or space is refused by name.`,
   decoder: queryRecordsInput,
-  annotations: readOnly,
   writes: null,
   run: (caller, input) => queryRecordsProgram({ id: caller.userId }, input),
   touches: (out) => out.rows.map((r) => r.id),
@@ -479,7 +503,6 @@ const portfolioSummary = defineTool({
   description:
     'The portfolio as the Portfolio page reads it, computed from the event ledger rather than estimated: per holding and for the whole book, invested (cost basis), value (what is still held — the latest mark, or cost when never marked), distributions (cash returned), TVPI, DPI and gross IRR (annualized; 0.15 is 15%). Money is plain numbers in the named currency: each holding in its own currency when all its events share one, else base; the total always in base. A holding missing an exchange rate has null figures, names the rates it needs, and is left out of the total. Each holding carries its id for holding_detail and its url, its page in Spaces.',
   decoder: portfolioSummaryInput,
-  annotations: readOnly,
   writes: null,
   run: (_caller, { asOf }) => portfolioSummaryProgram({ asOf }),
   touches: (out) => out.holdings.map((h) => h.companyId),
@@ -493,7 +516,6 @@ const holdingDetail = defineTool({
   description:
     'One holding’s figures (as portfolio_summary), ownership, and its ledger — investments, marks and distributions — as it stood on the as-of day: entries dated after it are left out, a voided entry is gone once its void had happened, and correction rows never appear. An entry voided after the as-of day is shown, with reversedAt naming when it was voided. Money is plain numbers with each entry’s currency. Its url is the holding’s page in Spaces.',
   decoder: holdingDetailInput,
-  annotations: readOnly,
   writes: null,
   run: (caller, { holdingId, asOf }) =>
     holdingDetailProgram({ id: caller.userId }, { holdingId, asOf }),
@@ -515,7 +537,6 @@ const listRegistry = defineTool({
       }),
     ),
   }),
-  annotations: readOnly,
   writes: null,
   run: (_caller, { object }) => listRegistryProgram({ object }),
   touches: () => [],
@@ -547,7 +568,6 @@ const listSpaces = defineTool({
       }),
     ),
   }),
-  annotations: readOnly,
   writes: null,
   run: (_caller, { under, depth, budget }) =>
     spaceMapProgram({
@@ -597,7 +617,6 @@ const listTasks = defineTool({
       }),
     ),
   }),
-  annotations: readOnly,
   writes: null,
   run: (caller, input) => listTasksToolProgram({ id: caller.userId }, input),
   touches: (out) => out.tasks.flatMap((t) => t.about.map((r) => r.id)),
@@ -639,7 +658,6 @@ const listMeetings = defineTool({
       }),
     ),
   }),
-  annotations: readOnly,
   writes: null,
   run: (caller, input) => listMeetingsToolProgram({ id: caller.userId }, input),
   touches: (out) =>
@@ -681,7 +699,6 @@ const listChanges = defineTool({
       }),
     ),
   }),
-  annotations: readOnly,
   writes: null,
   run: (caller, input) => listChangesProgram({ id: caller.userId }, input),
   touches: (out) =>
@@ -715,7 +732,6 @@ const listReview = defineTool({
       }),
     ),
   }),
-  annotations: readOnly,
   writes: null,
   run: (caller, input) => listReviewProgram({ id: caller.userId }, input),
   touches: (out) =>
@@ -745,7 +761,6 @@ const listProposals = defineTool({
       }),
     ),
   }),
-  annotations: readOnly,
   writes: null,
   run: (caller, input) =>
     listProposalsProgram({ id: caller.userId }, caller.proposer, input),

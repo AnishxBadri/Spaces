@@ -1169,7 +1169,10 @@ const TOOLS_LIST = {
         additionalProperties: false,
       },
       annotations: {
+        title: 'Record context',
         readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
         openWorldHint: false,
       },
       execution: {
@@ -1195,7 +1198,10 @@ const TOOLS_LIST = {
         additionalProperties: false,
       },
       annotations: {
+        title: 'Record',
         readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
         openWorldHint: false,
       },
       execution: {
@@ -1239,6 +1245,7 @@ const TOOLS_LIST = {
         additionalProperties: false,
       },
       annotations: {
+        title: 'Propose a suggestion',
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: false,
@@ -1290,7 +1297,10 @@ const TOOLS_LIST = {
         additionalProperties: false,
       },
       annotations: {
+        title: 'Search records',
         readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
         openWorldHint: false,
       },
       execution: {
@@ -1496,7 +1506,10 @@ const TOOLS_LIST = {
         additionalProperties: false,
       },
       annotations: {
+        title: 'Query records',
         readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
         openWorldHint: false,
       },
       execution: {
@@ -1522,7 +1535,10 @@ const TOOLS_LIST = {
         additionalProperties: false,
       },
       annotations: {
+        title: 'Portfolio summary',
         readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
         openWorldHint: false,
       },
       execution: {
@@ -1555,7 +1571,10 @@ const TOOLS_LIST = {
         additionalProperties: false,
       },
       annotations: {
+        title: 'Holding detail',
         readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
         openWorldHint: false,
       },
       execution: {
@@ -1581,7 +1600,10 @@ const TOOLS_LIST = {
         additionalProperties: false,
       },
       annotations: {
+        title: 'Object registry',
         readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
         openWorldHint: false,
       },
       execution: {
@@ -1619,7 +1641,10 @@ const TOOLS_LIST = {
         additionalProperties: false,
       },
       annotations: {
+        title: 'Spaces',
         readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
         openWorldHint: false,
       },
       execution: {
@@ -1681,7 +1706,10 @@ const TOOLS_LIST = {
         additionalProperties: false,
       },
       annotations: {
+        title: 'Tasks',
         readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
         openWorldHint: false,
       },
       execution: {
@@ -1724,7 +1752,10 @@ const TOOLS_LIST = {
         additionalProperties: false,
       },
       annotations: {
+        title: 'Meetings',
         readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
         openWorldHint: false,
       },
       execution: {
@@ -1772,7 +1803,10 @@ const TOOLS_LIST = {
         additionalProperties: false,
       },
       annotations: {
+        title: 'Changes',
         readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
         openWorldHint: false,
       },
       execution: {
@@ -1804,7 +1838,10 @@ const TOOLS_LIST = {
         additionalProperties: false,
       },
       annotations: {
+        title: 'Review',
         readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
         openWorldHint: false,
       },
       execution: {
@@ -1829,7 +1866,10 @@ const TOOLS_LIST = {
         additionalProperties: false,
       },
       annotations: {
+        title: 'My proposals',
         readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
         openWorldHint: false,
       },
       execution: {

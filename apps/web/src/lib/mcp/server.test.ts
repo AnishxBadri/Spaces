@@ -5,6 +5,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js'
+import { SUPPORTED_PROTOCOL_VERSIONS } from '@modelcontextprotocol/sdk/types.js'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { db } from '@spaces/db'
 import {
@@ -1084,5 +1085,128 @@ describe('the note sent with initialize', () => {
     // The listing and the call each built a server; neither read the note.
     expect(spy).toHaveBeenCalledTimes(1)
     spy.mockRestore()
+  })
+})
+
+describe('the protocol revision it speaks', () => {
+  /** One JSON-RPC request over the wire, as a client of `version` sends it. */
+  const post = (token: string, version: string | null, message: object) =>
+    handleMcpRequest(
+      new Request(ENDPOINT, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${token}`,
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+          ...(version === null ? {} : { 'mcp-protocol-version': version }),
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, ...message }),
+      }),
+    )
+
+  const initialize = (token: string, protocolVersion: string) =>
+    post(token, null, {
+      method: 'initialize',
+      params: {
+        protocolVersion,
+        capabilities: {},
+        clientInfo: { name: 'version-probe', version: '0.0.0' },
+      },
+    })
+
+  const Answer = Schema.Struct({
+    result: Schema.Struct({ protocolVersion: Schema.String }),
+  })
+  const Listed = Schema.Struct({
+    result: Schema.Struct({
+      tools: Schema.Array(Schema.Struct({ name: Schema.String })),
+    }),
+  })
+  const Refused = Schema.Struct({
+    error: Schema.Struct({ code: Schema.Number, message: Schema.String }),
+  })
+
+  /** The initialize-era versions, newest first; an SDK bump moves this on purpose. */
+  const LEGACY = [
+    '2025-11-25',
+    '2025-06-18',
+    '2025-03-26',
+    '2024-11-05',
+    '2024-10-07',
+  ]
+
+  it('speaks exactly the versions its SDK supports', () => {
+    expect([...SUPPORTED_PROTOCOL_VERSIONS]).toEqual(LEGACY)
+  })
+
+  it.each(LEGACY)(
+    '%s: initialize is answered with it, and a tools/list under it answers',
+    async (version) => {
+      const { token } = await mint(FIXTURE_ACTOR.id, `client ${version}`)
+      const hello = await initialize(token, version)
+      expect(hello.status).toBe(200)
+      expect(read(Answer, await hello.json()).result.protocolVersion).toBe(
+        version,
+      )
+      const listed = await post(token, version, {
+        method: 'tools/list',
+        params: {},
+      })
+      expect(listed.status).toBe(200)
+      expect(
+        read(Listed, await listed.json()).result.tools.map((t) => t.name),
+      ).toEqual(toolRegistry.tools.map((t) => t.name))
+    },
+  )
+
+  it('2026-07-28: initialize is answered with 2025-11-25, the newest the SDK speaks', async () => {
+    const { token } = await mint(FIXTURE_ACTOR.id, 'client 2026-07-28')
+    const hello = await initialize(token, '2026-07-28')
+    expect(hello.status).toBe(200)
+    expect(read(Answer, await hello.json()).result.protocolVersion).toBe(
+      '2025-11-25',
+    )
+  })
+
+  it('2026-07-28: a request without initialize is a 400 a dual-era client reads as a server that needs initialize', async () => {
+    const { token } = await mint(FIXTURE_ACTOR.id, 'modern client')
+    const res = await post(token, '2026-07-28', {
+      method: 'tools/list',
+      params: {
+        _meta: {
+          'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+          'io.modelcontextprotocol/clientCapabilities': {},
+        },
+      },
+    })
+    expect(res.status).toBe(400)
+    const { error } = read(Refused, await res.json())
+    // Not a modern error (unsupported version -32022, header mismatch
+    // -32020), which would claim the revision and stop the fallback.
+    expect([-32022, -32020, -32021]).not.toContain(error.code)
+    expect(error.message).toContain('2025-11-25')
+  })
+
+  it('marks every tool with every hint, read-only exactly when it writes nothing', async () => {
+    const { token } = await mint(FIXTURE_ACTOR.id, 'annotations')
+    const client = await connect(token)
+    const { tools } = await client.listTools()
+    await client.close()
+    expect(tools.length).toBe(toolRegistry.tools.length)
+    for (const listed of tools) {
+      const entry = toolRegistry.tools.find((t) => t.name === listed.name)
+      expect(listed.title).toBe(entry?.title)
+      expect(listed.annotations).toEqual({
+        title: entry?.title,
+        readOnlyHint: entry?.writes === null,
+        destructiveHint: false,
+        idempotentHint: entry?.writes === null,
+        openWorldHint: false,
+      })
+    }
+    expect(
+      tools.find((t) => t.name === 'propose_suggestion')?.annotations
+        ?.readOnlyHint,
+    ).toBe(false)
   })
 })

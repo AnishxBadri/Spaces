@@ -230,6 +230,15 @@ The tier where an investing CRM stops being a pipeline tracker: pure graph, regi
 - Context for a model comes from the context assembler, which walks the graph from a record through `ENTITY_REFS` context roles and applies `canRead`; one code list of entity-referencing tables serves both merge and the assembler, so a new edge table cannot be missed by either.
 - Ask answers through an in-process client of the MCP tool surface, the same tools external agents use (D70). Reading a deck is a manual "Read deck"; reading on upload waits for an opt-in toggle.
 
+### The MCP server
+
+`/api/mcp` (`lib/mcp/server.ts`) is stateless Streamable HTTP, POST only, JSON responses, tools only, behind a per-user bearer token (D101).
+
+- **Revision.** It speaks the `initialize`-era revisions `@modelcontextprotocol/sdk` 1.x supports: `2025-11-25` (newest), `2025-06-18`, `2025-03-26`, `2024-11-05`, `2024-10-07`. A client that asks for one is answered with it; a client that asks for `2026-07-28` is answered with `2025-11-25`. No 1.x SDK speaks `2026-07-28`.
+- **Left out of `2026-07-28`.** The handshake-free requests (version and capabilities in each request's `_meta`), `server/discover`, the `Mcp-Method`/`Mcp-Name` headers and their `-32020` check, `-32022` for an unsupported version, `resultType` on every result, `ttlMs`/`cacheScope` on `tools/list`, and `serverInfo` in each result's `_meta`. A request in that shape is a 400 without a modern error code, which a dual-era client reads as "send `initialize`"; a client that speaks only `2026-07-28` cannot connect.
+- **Left out on purpose.** Resources, prompts, sampling, elicitation, tasks, logging, sessions and the GET stream (GET and DELETE are 405). OAuth sign-in and Protected Resource Metadata wait on D101.
+- **Annotations.** Every tool carries the revision's five hints, derived from its table entry's `writes` (`annotationsFor` in `lib/mcp/registry.ts`): a tool that writes nothing is read-only, idempotent and non-destructive; a tool that writes is never read-only and declares whether it is destructive or idempotent. No tool is open-world.
+
 ### Arrival: mail, calendar, recorders
 
 - **Forward-only.** Sync starts at the connection (`connectedAt`); nothing older is written. That turns three years of mail into a trickle and makes "create all, visible" the right participant policy (D34).
