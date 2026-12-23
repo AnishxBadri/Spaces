@@ -24,8 +24,9 @@ import type * as ComposeModule from '#/lib/email/compose'
 /**
  * The chassis, mounted under a memory router: the folding groups, the starred
  * spaces under Spaces, the pinned views under their object, Drafts under
- * Library while there are some, the foot (Ask above the one account trigger),
- * the two menus, the phone drawer's missing keys and the current row's tab.
+ * Library while there are some, the foot (Ask above the account row: the
+ * account trigger, then the Settings gear), the two menus, the phone drawer's
+ * missing keys and the current row's tab.
  *
  * The DOM is a happy-dom `Window` on this file's globals, so the per-file
  * database setup stays on node.
@@ -336,15 +337,19 @@ describe('the chassis', () => {
     expect(rows()).not.toContain('Property ops')
   })
 
-  it('draws the foot as one account trigger: no Settings link, no email line, no Upload', async () => {
+  it('draws the account row as the account trigger then the Settings gear: no email line, no Upload', async () => {
     await mount('/today')
     const account = one('[data-account-row]')
-    const controls = account.querySelectorAll('a, button')
-    expect(controls).toHaveLength(1)
-    expect(controls[0].textContent).toBe('ABAnish Badri')
+    const controls = Array.from(account.querySelectorAll('a, button'))
+    expect(controls.map((c) => c.tagName)).toEqual(['BUTTON', 'A'])
+    const [trigger, gear] = controls
+    expect(trigger.textContent).toBe('ABAnish Badri')
+    expect(gear.getAttribute('href')).toBe('/settings')
+    expect(gear.getAttribute('aria-label')).toBe('Settings')
+    expect(gear.textContent).toBe('')
+    // The account menu is closed at mount, so the gear is the only way in.
+    expect(document.querySelectorAll('a[href="/settings"]')).toHaveLength(1)
     expect(account.textContent).not.toContain(user.email)
-    expect(document.querySelector('a[href="/settings"]')).toBeNull()
-    expect(document.querySelector('[aria-label="Settings"]')).toBeNull()
     expect(document.querySelector('[aria-label="Upload"]')).toBeNull()
   })
 
