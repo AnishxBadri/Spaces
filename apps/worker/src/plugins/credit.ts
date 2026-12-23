@@ -15,6 +15,7 @@ import { JobPermanent, JobRetryable } from '@spaces/sdk'
 import type { CostHook, CostInput } from '@spaces/sdk'
 import { nonNegative } from '../job-data'
 import { JobSkipped } from '../run-job'
+import { causeText } from '../cause-text'
 import { messageOf } from './loader'
 
 /**
@@ -48,7 +49,7 @@ export const costOf = (exported: unknown): CostHook | null => {
 }
 
 const unreadable = (what: string) => (error: unknown) =>
-  new JobRetryable({ reason: `could not read ${what}: ${messageOf(error)}` })
+  new JobRetryable({ reason: `could not read ${what}: ${causeText(error)}` })
 
 /** Credits this integration's receipts used since UTC midnight, by Effect's `Clock`. */
 export const spendToday = (
@@ -135,6 +136,7 @@ export const guardAction = Effect.fn('guardAction')(function* (
   const hook = guard.cost
   const estimate = yield* Effect.try({
     try: () => hook({ entityIds: [guard.entityId] }).credits,
+    // The plugin's own error, shown on its page: its words, whole.
     catch: (error) =>
       new JobPermanent({
         reason: `the cost hook did not return { credits }: ${messageOf(error)}`,

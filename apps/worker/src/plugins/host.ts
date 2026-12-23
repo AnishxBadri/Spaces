@@ -60,6 +60,7 @@ import type { JobBreaker } from '../run-job'
 import type { FakeProviders } from './fakes/switch'
 import { grantLayer } from './grant'
 import type { GrantOptions } from './grant'
+import { causeText } from '../cause-text'
 import { messageOf, truncate } from './loader'
 import type { LoadedHook, LoadedPlugin } from './loader'
 import { ModelCallLive } from './model-call'
@@ -261,6 +262,8 @@ const isJobError = (error: unknown): error is JobError =>
   error instanceof JobRetryable ||
   error instanceof JobRateLimited
 
+// A job's failure is the plugin's own error, shown on its page: its words,
+// whole, then cut to length by `describeCause`.
 const reasonOf = (error: unknown): string =>
   Predicate.hasProperty(error, 'reason') && Predicate.isString(error.reason)
     ? error.reason
@@ -707,7 +710,7 @@ export const makePluginHost = (options: PluginHostOptions): PluginHost => {
           Effect.mapError(
             (error) =>
               new JobPermanent({
-                reason: `${plugin.id}.${jobName}: ${messageOf(error)}`,
+                reason: `${plugin.id}.${jobName}: ${causeText(error)}`,
               }),
           ),
           Effect.flatMap((built) =>
@@ -772,6 +775,7 @@ export const makePluginHost = (options: PluginHostOptions): PluginHost => {
         ),
         Effect.catchDefect((defect) => {
           const port = notGranted(defect)
+          // What the plugin did, shown on its page: the defect's own words.
           return port === null
             ? Effect.die(defect)
             : Effect.fail(

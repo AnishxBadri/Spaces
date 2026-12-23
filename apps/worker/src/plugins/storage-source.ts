@@ -9,6 +9,7 @@ import type { LogSink } from '@spaces/core/writes/ports/log'
 import type { FakeProviders } from './fakes/switch'
 import { grantLayer } from './grant'
 import type { PluginHost } from './host'
+import { causeText } from '../cause-text'
 import { messageOf } from './loader'
 import {
   StorageSourceUnavailable,
@@ -91,7 +92,7 @@ export const storageSourceFor = Effect.fn('storageSourceFor')(function* (
     Effect.mapError(
       (error) =>
         new StorageSourceUnavailable({
-          reason: `${plugin.manifest.id}: ${messageOf(error)}`,
+          reason: `${plugin.manifest.id}: ${causeText(error)}`,
         }),
     ),
   )
@@ -103,6 +104,7 @@ export const storageSourceFor = Effect.fn('storageSourceFor')(function* (
   )(context)
   const built = yield* provider.pipe(
     Effect.provideContext(ambient),
+    // The plugin's own error, shown on its page: its words, whole.
     Effect.mapError(
       (error) =>
         new StorageSourceUnavailable({
@@ -135,7 +137,7 @@ export const storageSourcesLayer = (
           Effect.mapError(
             (error) =>
               new StorageSourceUnavailable({
-                reason: `could not read the installed plugins: ${messageOf(error.cause)}`,
+                reason: `could not read the installed plugins: ${causeText(error.cause)}`,
               }),
           ),
         )

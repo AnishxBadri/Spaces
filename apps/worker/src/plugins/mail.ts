@@ -2,7 +2,7 @@ import { Effect, Layer } from 'effect'
 import { JobRetryable } from '@spaces/sdk'
 import { EmailLane } from '@spaces/core/writes/interactions/email-lane'
 import { logSyncedEmailProgram } from '#web/lib/arrival/synced'
-import { messageOf } from './loader'
+import { causeText } from '../cause-text'
 
 /**
  * The worker's `EmailLane`: the synced mailbox's arrival lane, on the
@@ -18,7 +18,7 @@ export const mailLaneLive: Layer.Layer<EmailLane> = Layer.succeed(
         Effect.mapError(
           (error) =>
             new JobRetryable({
-              reason: `Content.logEmail failed: ${messageOf(error.cause)}`,
+              reason: `Content.logEmail failed: ${causeText(error.cause)}`,
             }),
         ),
       ),

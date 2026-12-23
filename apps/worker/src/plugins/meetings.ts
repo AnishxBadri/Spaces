@@ -5,7 +5,7 @@ import {
   logMeetingProgram,
   resolveAttendeesProgram,
 } from '#web/lib/arrival/meeting'
-import { messageOf } from './loader'
+import { causeText } from '../cause-text'
 
 /**
  * The worker's `MeetingLane`: the calendar's arrival lane, which keeps the
@@ -21,7 +21,7 @@ export const meetingLaneLive: Layer.Layer<MeetingLane> = Layer.succeed(
         Effect.mapError(
           (error) =>
             new JobRetryable({
-              reason: `Content.logMeeting failed: ${messageOf(error.cause)}`,
+              reason: `Content.logMeeting failed: ${causeText(error.cause)}`,
             }),
         ),
       ),
@@ -30,7 +30,7 @@ export const meetingLaneLive: Layer.Layer<MeetingLane> = Layer.succeed(
         Effect.mapError(
           (error) =>
             new JobRetryable({
-              reason: `Content.logInteraction failed: ${messageOf(error.cause)}`,
+              reason: `Content.logInteraction failed: ${causeText(error.cause)}`,
             }),
         ),
       ),

@@ -1,7 +1,7 @@
 import { Cause, Effect, Exit } from 'effect'
 import { Client } from 'pg'
 import type { Notification } from 'pg'
-import { messageOf } from './loader'
+import { causeText } from '../cause-text'
 
 /**
  * The worker's `LISTEN plugin_changed` connection: a dedicated `pg.Client`,
@@ -102,7 +102,7 @@ export const listenPluginChanged = (
     for (;;) {
       const exit = yield* Effect.exit(session(options, onListening))
       const reason = Exit.isFailure(exit)
-        ? messageOf(Cause.squash(exit.cause))
+        ? causeText(Cause.squash(exit.cause))
         : 'closed'
       failures += 1
       const delay = Math.min(maxMs, initialMs * 2 ** Math.min(failures - 1, 20))
