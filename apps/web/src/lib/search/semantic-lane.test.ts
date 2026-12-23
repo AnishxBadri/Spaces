@@ -505,7 +505,16 @@ describe('the semantic lane, pinned', () => {
     // The index walks in distance order from the query vector, handed over
     // as an init-plan constant; the model filter applies above its limit.
     expect(plan).toMatch(/Index Scan using chunk_embedding_hnsw_idx on chunk/)
-    expect(plan).toMatch(/Order By: \(embedding <=> \(InitPlan \d+\)\.col1\)/)
+    // EXPLAIN prints that constant either as `(InitPlan N).col1` or as a
+    // `$N` parameter, which must then be what an InitPlan returns.
+    const orderBy = plan.match(
+      /Order By: \(embedding <=> (?:\(InitPlan \d+\)\.col1|(\$\d+))\)/,
+    )
+    expect(orderBy).not.toBeNull()
+    const param = orderBy?.[1]
+    if (param !== undefined) {
+      expect(plan).toMatch(new RegExp(`InitPlan \\d+ \\(returns \\${param}\\)`))
+    }
     expect(plan).toMatch(/Filter: \(c\.embedding_model = /)
   })
 })
