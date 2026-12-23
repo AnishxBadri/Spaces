@@ -7,6 +7,11 @@ import type { Page, Request } from '@playwright/test'
  * commit. It is also the image smoke, because the app under test is the
  * composed container.
  *
+ * A file's row names it as a link to its page, `/files/<id>`; a plain
+ * click opens the same view as the file's window over the record, in the
+ * record's own address (`?modal=file&id=`). Either way the preview is an
+ * app route that fetches the bytes, never the browser sent to the blob.
+ *
  * It leans on a property the preview surface already has:
  *
  *   DOCX  the preview shows the text the *worker* extracted, so one upload
@@ -69,20 +74,47 @@ async function openCompany(page: Page, imageUrl: string) {
   }
 }
 
+/** A filed row's name: a link to the file's page, not to its bytes. */
+const fileLink = (page: Page, file: string) =>
+  page.getByRole('link', { name: file, exact: true })
+
+/**
+ * Opens a filed row in the file's window and returns the window. The click
+ * stays on the record's path: only the search names the window.
+ */
+async function openFile(page: Page, file: string) {
+  const here = new URL(page.url()).pathname
+  await fileLink(page, file).click()
+  await expect(page).toHaveURL(/[?&]modal=file&id=[0-9a-f-]{36}/)
+  expect(new URL(page.url()).pathname).toBe(here)
+  return page.getByRole('dialog')
+}
+
 /**
  * The Files tab's own input. The add row holds the Upload button and the
  * tab's root the hidden input beside it (`RecordFiles`), so the input is
  * found through the tab, not as the button's sibling.
  */
 async function upload(page: Page, file: string) {
-  await page.getByRole('tab', { name: /^Files/ }).click()
+  // A click that lands before hydration hits server-rendered markup and does
+  // nothing, so click until the tab is the selected one.
+  const tab = page.getByRole('tab', { name: /^Files/ })
+  await expect(async () => {
+    await tab.click()
+    await expect(tab).toHaveAttribute('aria-selected', 'true', {
+      timeout: 1_000,
+    })
+  }).toPass()
   await page
     .getByRole('button', { name: 'Upload', exact: true })
     .locator('xpath=ancestor::div[2]//input[@type="file"]')
     .setInputFiles(fixture(file))
-  await expect(
-    page.getByRole('button', { name: file, exact: true }),
-  ).toBeVisible()
+  // Filed: the row's name links to the file's page in the app, never to
+  // the blob route.
+  await expect(fileLink(page, file)).toHaveAttribute(
+    'href',
+    /^\/files\/[0-9a-f-]{36}$/,
+  )
 }
 
 test('a DOCX previews the text the worker extracted from it', async ({
@@ -97,8 +129,7 @@ test('a DOCX previews the text the worker extracted from it', async ({
   await expect(page.getByText('reading text.')).toHaveCount(0, {
     timeout: 60_000,
   })
-  await page.getByRole('button', { name: DOCX.file, exact: true }).click()
-  const dialog = page.getByRole('dialog')
+  const dialog = await openFile(page, DOCX.file)
   await expect(dialog.getByText(DOCX.marker)).toBeVisible()
   expect(external).toEqual([])
 })
@@ -120,9 +151,11 @@ test('a PDF previews on a canvas, never as a navigation, and downloads as an opa
   })
 
   await upload(page, PDF.file)
-  await page.getByRole('button', { name: PDF.file, exact: true }).click()
-  const dialog = page.getByRole('dialog')
-  const canvas = dialog.getByLabel(`${PDF.file}, page 1`)
+  const dialog = await openFile(page, PDF.file)
+  // The page's slot carries the name; pdf.js draws on the canvas inside it.
+  const canvas = dialog
+    .getByRole('img', { name: `${PDF.file}, page 1`, exact: true })
+    .locator('canvas')
   await expect(canvas).toBeVisible()
   // Drawn, not just mounted: pdf.js sizes the backing store when it renders.
   await expect
@@ -132,6 +165,7 @@ test('a PDF previews on a canvas, never as a navigation, and downloads as an opa
   expect(blobRequests.length).toBeGreaterThan(0)
   expect(blobRequests.filter((r) => r.isNavigationRequest())).toEqual([])
   await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
 
   // The row's Download goes through the signed blob route. The browser gets
   // a download, not a page, and the headers are the rule.
