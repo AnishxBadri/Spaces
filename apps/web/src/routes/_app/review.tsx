@@ -9,6 +9,7 @@ import { SuggestionCard } from '#/components/inbox/suggestion-card'
 import { ColumnRunGroup } from '#/components/inbox/column-run-group'
 import { DiscoveryGroup } from '#/components/inbox/discovery-group'
 import { AskThreadGroup } from '#/components/inbox/ask-thread-group'
+import { SpaceAnswersGroup } from '#/components/inbox/space-answers-group'
 import { Card, PageBody, PageHeader } from '#/components/page-header'
 import { PluginStatusSection } from '#/components/plugin-status-section'
 import { Button } from '#/components/ui/button'
@@ -29,6 +30,7 @@ import type {
   InboxKind,
   InboxLane,
   InboxSide,
+  SpaceAnswersRow,
   SuggestionRow,
 } from '#/lib/server-fns'
 import { defaultKeeper } from '#/lib/inbox/keeper'
@@ -111,6 +113,15 @@ function isAskCardsRow(row: QueueRow): row is AskCardsRow {
   )
 }
 
+function isSpaceAnswersRow(row: QueueRow): row is SpaceAnswersRow {
+  return (
+    row.kind === 'space_answers' &&
+    'space' in row &&
+    'groups' in row &&
+    Array.isArray(row.groups)
+  )
+}
+
 function isSuggestionRow(row: QueueRow): row is SuggestionRow {
   return (
     row.kind === 'suggestion' &&
@@ -156,6 +167,12 @@ const RENDERERS: Record<InboxKind, InboxRenderer> = {
   ask_cards: ({ row }) =>
     isAskCardsRow(row) ? (
       <AskThreadGroup group={row} />
+    ) : (
+      <PayloadFallback row={row} />
+    ),
+  space_answers: ({ row }) =>
+    isSpaceAnswersRow(row) ? (
+      <SpaceAnswersGroup row={row} />
     ) : (
       <PayloadFallback row={row} />
     ),

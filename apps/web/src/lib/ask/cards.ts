@@ -89,6 +89,8 @@ export function heldOutcome(card: AskCardView, verb: HeldVerb): AskCardView {
     case 'dismiss':
       return { ...card, outcome: 'skipped', by: 'you' }
     case 'accept-column':
+    case 'accept-group':
+    case 'dismiss-group':
     case 'dismiss-duplicate':
     case 'add-option':
     case 'remove-import-filings':

@@ -24,6 +24,7 @@ import { pollStorageChanges } from './poll-storage-changes'
 import { pruneIngress } from './prune-ingress'
 import { readDeck } from './read-deck'
 import { rebindStorageFolder } from './rebind-storage-folder'
+import { recheckSpace } from './recheck-space'
 import { recordedNoteTasks } from './recorded-note-tasks'
 import { restampSensitivity } from './restamp-sensitivity'
 import { fetchRemoteBytes } from './restore-bytes'
@@ -696,6 +697,7 @@ const table: ReadonlyArray<
       ],
     ],
   ],
+  ['recheckSpaceData', recheckSpace.schema, documentAndUser('spaceId')],
   [
     'recordedNoteTasksData',
     recordedNoteTasks.schema,

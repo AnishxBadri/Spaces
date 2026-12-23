@@ -75,6 +75,7 @@ import {
 import { classifyDocument } from './jobs/classify-document'
 import { proposeLedgerEvent } from './jobs/ledger-event'
 import { suggestSpaces } from './jobs/suggest-spaces'
+import { RECHECK_EXPIRE_SECONDS, recheckSpace } from './jobs/recheck-space'
 import { extractKeyTerms } from './jobs/extract-key-terms'
 import { visionDocument } from './jobs/vision-document'
 import { attributeRun } from './jobs/attribute-run'
@@ -493,6 +494,29 @@ async function main() {
     QUEUES.suggestSpaces,
     { batchSize: 1, includeMetadata: true },
     runJob(suggestSpaces, { host, layer: Layer.empty }),
+  )
+  // Re-check: every company once turned down for one space, asked again
+  // after its criteria changed, with `singletonKey = spaceId` — `exclusive`,
+  // so a second press while one is queued or active adds nothing. Created
+  // before the plain create loop for the deck reader's reason. One long job,
+  // a batch of one, never retried (`recheckSpace.retry`): a retry would
+  // re-spend on every company already asked. Hours before an active run
+  // expires: it is one lane call per company. No Layer.
+  await createQueue(boss, QUEUES.recheckSpace, {
+    policy: 'exclusive',
+    expireInSeconds: RECHECK_EXPIRE_SECONDS,
+  })
+  if (recheckSpace.retry)
+    await updateQueue(boss, QUEUES.recheckSpace, {
+      retryLimit: recheckSpace.retry.limit,
+      retryDelay: recheckSpace.retry.delaySeconds,
+      retryBackoff: recheckSpace.retry.backoff,
+      expireInSeconds: RECHECK_EXPIRE_SECONDS,
+    })
+  await boss.work(
+    QUEUES.recheckSpace,
+    { batchSize: 1, includeMetadata: true },
+    runJob(recheckSpace, { host, layer: Layer.empty }),
   )
   // Key terms: the deck reader's shape — `exclusive` with
   // `singletonKey = documentId`, so pg-boss refuses a second press while one

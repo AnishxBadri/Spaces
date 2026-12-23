@@ -23,6 +23,7 @@ const modules = {
   aiSettings: () => import('./ai-settings'),
   attributeAi: () => import('./attribute-ai'),
   suggestSpaces: () => import('./suggest-spaces'),
+  recheck: () => import('./recheck'),
   ask: () => import('./ask'),
 }
 
@@ -399,6 +400,13 @@ table('suggestSpaces', [
     { entityId: ID, x: 1 },
     { entityId: ID },
   ],
+])
+
+table('recheck', [
+  ['recheckSpace', 'a space', { spaceId: ID }, { spaceId: ID }],
+  ['recheckSpace', 'a bad space', { spaceId: 'energy' }, REFUSED],
+  ['recheckSpaceStatus', 'a stray key', { spaceId: ID, x: 1 }, { spaceId: ID }],
+  ['getSpaceRecheck', 'no space', {}, REFUSED],
 ])
 
 const chip = { kind: 'record', id: ID, name: 'Acme', href: '/companies/acme' }

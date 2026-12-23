@@ -32,6 +32,22 @@ const heldDecisionSchema = Schema.Union([
     suggestionId: uuid,
     label: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(60)),
   }),
+  // A space head's `Accept all` or `Dismiss all`: every row of one group,
+  // each decided on its own when the hold runs out.
+  Schema.Struct({
+    verb: Schema.Literal('accept-group'),
+    ids: Schema.Array(uuid).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(500),
+    ),
+  }),
+  Schema.Struct({
+    verb: Schema.Literal('dismiss-group'),
+    ids: Schema.Array(uuid).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(500),
+    ),
+  }),
   // An import batch's `Remove these filings`, for one space.
   Schema.Struct({
     verb: Schema.Literal('remove-import-filings'),
@@ -100,6 +116,10 @@ export function heldView(decisions: Iterable<HeldDecision>): HeldView {
       case 'skip-card':
       case 'add-option':
         ids.add(d.suggestionId)
+        break
+      case 'accept-group':
+      case 'dismiss-group':
+        for (const id of d.ids) ids.add(id)
         break
       case 'accept-column':
         columns.push({ slug: d.attributeSlug, runId: d.runId })
@@ -196,6 +216,13 @@ export function withoutHeld(
             suggestions: row.suggestions.filter((s) => !isHeld(view, s.id)),
           },
         ]
+      case 'space_answers': {
+        const groups = row.groups.flatMap((g) => {
+          const entries = g.entries.filter((e) => !isHeld(view, e.item.id))
+          return entries.length === 0 ? [] : [{ ...g, entries }]
+        })
+        return groups.length === 0 ? [] : [{ ...row, groups }]
+      }
     }
   })
 }

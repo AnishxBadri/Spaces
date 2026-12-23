@@ -46,6 +46,10 @@ export type RunStepInput = {
   tokensOut: number | null
   /** The key the call resolved; the run keeps the first one it sees. */
   credentialId: string | null
+  /** The record this step asked about, in a run that walks many. */
+  subject?: string
+  /** No call was made: the record may not reach the lane's route. */
+  skipped?: 'sensitive'
 }
 
 /** What any lane call answered, as far as a step needs to know. */
@@ -136,6 +140,8 @@ export const addStepProgram = Effect.fn('addStep')(function* (
     model: input.model,
     tokens_in: input.tokensIn,
     tokens_out: input.tokensOut,
+    ...(input.subject === undefined ? {} : { subject: input.subject }),
+    ...(input.skipped === undefined ? {} : { skipped: input.skipped }),
   }
   yield* write(() =>
     db

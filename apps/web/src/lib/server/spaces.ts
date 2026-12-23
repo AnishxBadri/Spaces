@@ -73,7 +73,9 @@ export const renameSpace = createServerFn({ method: 'POST' })
 
 /**
  * What belongs here, edited in place on the space page. A blank save
- * clears it; each change is one `space.criteria_changed` line.
+ * clears it; each change is one `space.criteria_changed` line. A change
+ * answers with `recheck`, the companies a re-check would now ask — the
+ * save's toast offers it; an unchanged save answers zero.
  */
 export const setSpaceCriteria = createServerFn({ method: 'POST' })
   .validator(
@@ -88,12 +90,21 @@ export const setSpaceCriteria = createServerFn({ method: 'POST' })
     const u = await requireUser()
     const { setSpaceCriteriaProgram, spaceWriteMessage } =
       await import('@spaces/core/writes/entities/space')
+    const { recheckOfferProgram } = await import('../ai/recheck-space')
     const { effectFn } = await import('./effect')
-    try {
-      return await effectFn(setSpaceCriteriaProgram)(u.id, data)
-    } catch (failure) {
-      throw new Error(spaceWriteMessage(failure))
-    }
+    const saved = await effectFn(setSpaceCriteriaProgram)(u.id, data).catch(
+      (failure: unknown) => {
+        throw new Error(spaceWriteMessage(failure))
+      },
+    )
+    // The save stands even when the count cannot be read: no offer, then.
+    const recheck = saved.changed
+      ? await effectFn(recheckOfferProgram)(data.id).then(
+          (offer) => offer.count,
+          () => 0,
+        )
+      : 0
+    return { ...saved, recheck }
   })
 
 /** Archive asks nothing — Restore undoes it. */

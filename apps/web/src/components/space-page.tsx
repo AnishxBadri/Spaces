@@ -16,6 +16,7 @@ import {
 } from './record/record-parts'
 import { BAR_HEAD_TITLE, ListPage } from './page-header'
 import { SpaceCriteria } from './space-criteria'
+import { useRecheck } from './space-recheck'
 import { SpaceGlossary } from './space-glossary'
 import { SpaceMoveDialog } from './space-move-dialog'
 import { SpaceTabs } from './space-tabs'
@@ -38,7 +39,7 @@ import {
   restoreSpace,
   saveSpaceAsTemplate,
 } from '#/lib/server-fns'
-import type { SpaceWatching, listTerms } from '#/lib/server-fns'
+import type { RecheckOffer, SpaceWatching, listTerms } from '#/lib/server-fns'
 import {
   syncStarredSpaceName,
   toggleStarredSpace,
@@ -68,6 +69,7 @@ export function SpacePageView({
   terms,
   sensitivity,
   watching,
+  recheck,
   tab,
   into,
   markedWatch = null,
@@ -77,6 +79,8 @@ export function SpacePageView({
   terms: Array<Term>
   sensitivity: SensitivityState
   watching: SpaceWatching
+  /** The re-check offer: who a press would ask, the answers waiting. */
+  recheck: RecheckOffer
   tab: SpaceTab
   into: string | null
   /** A watch to mark in the Watching lane. */
@@ -94,6 +98,7 @@ export function SpacePageView({
   const [addingWatch, setAddingWatch] = useState(false)
   const [glossary, setGlossary] = useState(false)
   const saveWatch = useAddWatch(spc.id)
+  const rechecking = useRecheck(spc.id)
   const archived = spc.archive !== null || spc.archivedUnder !== null
 
   /** Archive asks nothing: Restore, on the notice it leaves, undoes it. */
@@ -211,6 +216,8 @@ export function SpacePageView({
             onGlossary={() => setGlossary(true)}
             onArchive={() => void archive()}
             onRestore={() => void restore()}
+            recheckCount={rechecking.running ? 0 : recheck.count}
+            onRecheck={() => void rechecking.press()}
           />
         }
         mark={
@@ -270,7 +277,13 @@ export function SpacePageView({
         details={
           <>
             {/* What belongs here — the membership rule a watch reads. */}
-            <SpaceCriteria spaceId={spc.id} criteria={spc.criteria} />
+            <SpaceCriteria
+              spaceId={spc.id}
+              criteria={spc.criteria}
+              offer={recheck}
+              running={rechecking.running}
+              onRecheck={() => void rechecking.press()}
+            />
 
             <WatchingLane
               spaceId={spc.id}
@@ -360,7 +373,8 @@ function stampOf(
  * The head's `···`, the space head's one control: Find companies · Star
  * (kept per browser, which puts this space under Spaces on the chassis) ·
  * Rename · Move to… · Split into a subspace… · Save as template… ·
- * Glossary…, then Sensitive, then Archive.
+ * Glossary…, then Re-check companies while a re-check would ask anyone,
+ * then Sensitive, then Archive.
  * A star follows a rename here, the one place the name is read.
  */
 export function SpaceMenu({
@@ -376,6 +390,8 @@ export function SpaceMenu({
   onGlossary,
   onArchive,
   onRestore,
+  recheckCount = 0,
+  onRecheck,
 }: {
   id: string
   name: string
@@ -389,6 +405,9 @@ export function SpaceMenu({
   onGlossary: () => void
   onArchive: () => void
   onRestore: () => void
+  /** Companies a re-check would ask; the item shows only above zero. */
+  recheckCount?: number
+  onRecheck?: () => void
 }) {
   const starred = useStarredSpaces().some((s) => s.id === id)
   const navigate = useNavigate()
@@ -450,6 +469,15 @@ export function SpaceMenu({
           onSelect: onGlossary,
           opens: true,
         },
+        ...(recheckCount > 0 && onRecheck !== undefined
+          ? [
+              {
+                label: 'Re-check companies',
+                icon: <icon.update className="size-4" />,
+                onSelect: onRecheck,
+              },
+            ]
+          : []),
         MENU_RULE,
         sensitive,
         MENU_RULE,

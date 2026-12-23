@@ -8,6 +8,7 @@ import {
   eq,
   inArray,
   ne,
+  not,
   notInArray,
   or,
   sql,
@@ -38,6 +39,7 @@ import {
   isDiscoveryKind,
 } from '@spaces/core/writes/suggestions/propose'
 import { discoverySpaceOf } from '@spaces/core/ai/discovery'
+import { readSpaceTagPayload } from '@spaces/core/ai/space-tag'
 import { isColumnRunTask } from '#/lib/ai/column-run'
 import { captureReadSlug } from '@spaces/core/writes/ai/capture-read'
 import { resolveRefsProgram } from '@spaces/core/writes/context/names'
@@ -247,6 +249,48 @@ export type DiscoveryRow = {
 }
 
 /**
+ * A group under a space's head; the label is what the reader sees. A
+ * re-check's yes stands in `may_now_belong`; nothing proposes a removal
+ * yet, so `may_no_longer_belong` holds no rows.
+ */
+export type SpaceAnswerGroupKey = 'may_now_belong' | 'may_no_longer_belong'
+
+export const SPACE_ANSWER_LABELS: Record<SpaceAnswerGroupKey, string> = {
+  may_now_belong: 'May now belong',
+  may_no_longer_belong: 'May no longer belong',
+}
+
+/** One record's open proposal in a space's group. */
+export type SpaceAnswerEntry = {
+  record: SuggestionRecord
+  item: SuggestionItem
+}
+
+export type SpaceAnswerGroup = {
+  key: SpaceAnswerGroupKey
+  label: string
+  /** Newest first. */
+  entries: Array<SpaceAnswerEntry>
+}
+
+/**
+ * The answers a space-wide question left (a re-check after the space's
+ * criteria changed), standing together under one head for the space: its
+ * path, what asked, the count, and one group per answer. A group is
+ * decided a row at a time, or at once by its head's verbs.
+ */
+export type SpaceAnswersRow = {
+  kind: 'space_answers'
+  /** `<origin>:<spaceId>` — one head per space and origin. */
+  id: string
+  space: DiscoverySpace
+  /** What asked: `Re-check`. */
+  origin: string
+  groups: Array<SpaceAnswerGroup>
+  latestAt: string
+}
+
+/**
  * Action cards an Ask thread left undecided, under a head naming the thread.
  * Shown so only to the thread's author, since threads are private;
  * anyone else sees them as ordinary record cards.
@@ -272,6 +316,7 @@ export type InboxRow =
   | ColumnRunRow
   | DiscoveryRow
   | AskCardsRow
+  | SpaceAnswersRow
 
 export type InboxKind = InboxRow['kind']
 
@@ -286,9 +331,9 @@ export type InboxLane = 'suggestion' | 'duplicate_candidate'
  * - `record`: only rows about that entity — its suggestion card, and every
  *   open pair it is either side of (the record rail's "Waiting" chips).
  * - `source` and `space`: Today's Review rows. `source` is a proposer id or
- *   `judgment`; `space` takes a discovery card by its payload and any other
- *   card by its record's earliest live filing, as `reviewGroupsProgram`
- *   counts them. Either one leaves the duplicate lane out.
+ *   `judgment`; `space` takes a discovery card and a space-wide question's
+ *   space tag by their payload, and any other card by its record's earliest
+ *   live filing, as `reviewGroupsProgram` counts them. Either one leaves the duplicate lane out.
  */
 export type InboxScope = {
   record: string | null
@@ -333,14 +378,21 @@ const sourceIs = (source: string) =>
         eq(suggestion.proposedById, source),
       )
 
+/**
+ * A space tag a space-wide question asked (it carries an `origin`): it
+ * stands under the space it proposes, not its record's filing.
+ */
+const isSpaceAnswer = sql`(${suggestion.kind} = 'space_tag' and (${suggestion.payload} -> 'origin') is not null)`
+
 const spaceIs = (spaceId: string) =>
   or(
     and(
-      inArray(suggestion.kind, [...DISCOVERY_KINDS]),
+      or(inArray(suggestion.kind, [...DISCOVERY_KINDS]), isSpaceAnswer),
       sql`${suggestion.payload} ->> 'spaceId' = ${spaceId}`,
     ),
     and(
       notInArray(suggestion.kind, [...DISCOVERY_KINDS]),
+      not(isSpaceAnswer),
       firstFiledIn(spaceId),
     ),
   )
@@ -421,10 +473,28 @@ function patchFields(
   return fields.length > 0 ? fields : null
 }
 
+/** File an answer under its group in a space's head, opening the group. */
+function addAnswer(
+  row: SpaceAnswersRow,
+  key: SpaceAnswerGroupKey,
+  entry: SpaceAnswerEntry,
+): void {
+  const group = row.groups.find((g) => g.key === key)
+  if (group) group.entries.push(entry)
+  else
+    row.groups.push({
+      key,
+      label: SPACE_ANSWER_LABELS[key],
+      entries: [entry],
+    })
+}
+
 const listSuggestionLane = Effect.fn('listSuggestionLane')(function* (
   scope: InboxScope,
 ): Effect.fn.Return<
-  Array<SuggestionRow | ColumnRunRow | DiscoveryRow | AskCardsRow>,
+  Array<
+    SuggestionRow | ColumnRunRow | DiscoveryRow | AskCardsRow | SpaceAnswersRow
+  >,
   InboxReadFailed
 > {
   const isOpen = eq(suggestion.status, 'open')
@@ -586,16 +656,24 @@ const listSuggestionLane = Effect.fn('listSuggestionLane')(function* (
           jsonString(jsonRecord(i.manifest).name) ?? i.capabilityId,
         ]),
   )
-  const discoverySpaceIds = [
+  // A space-wide question's space tag stands under the space it proposes.
+  const answerSpaceOf = (s: (typeof open)[number]): string | null => {
+    if (s.kind !== 'space_tag') return null
+    const tag = readSpaceTagPayload(s.payload)
+    return tag?.origin === undefined ? null : tag.spaceId
+  }
+  const headSpaceIds = [
     ...new Set(
       open.flatMap((s) => {
-        const id = isDiscoveryKind(s.kind) ? discoverySpaceOf(s.payload) : null
+        const id = isDiscoveryKind(s.kind)
+          ? discoverySpaceOf(s.payload)
+          : answerSpaceOf(s)
         return id === null ? [] : [id]
       }),
     ),
   ]
   const spacePath = new Map(
-    discoverySpaceIds.length === 0
+    headSpaceIds.length === 0
       ? []
       : (yield* query(() =>
           db.execute<{ id: string; path: string }>(sql`
@@ -605,7 +683,7 @@ const listSuggestionLane = Effect.fn('listSuggestionLane')(function* (
             join space a on a.path @> s.path
             join entity e on e.id = a.entity_id
             where s.entity_id in (${sql.join(
-              discoverySpaceIds.map((id) => sql`${id}::uuid`),
+              headSpaceIds.map((id) => sql`${id}::uuid`),
               sql`, `,
             )})
             group by s.entity_id
@@ -722,6 +800,7 @@ const listSuggestionLane = Effect.fn('listSuggestionLane')(function* (
   // newest and Map insertion order is already the queue's order.
   const cards = new Map<string, SuggestionRow>()
   const discoveries = new Map<string, DiscoveryRow>()
+  const answers = new Map<string, SpaceAnswersRow>()
   for (const s of open) {
     const anchor = anchorOf(s)
     const head = anchor === null ? undefined : headOf.get(anchor)
@@ -760,6 +839,47 @@ const listSuggestionLane = Effect.fn('listSuggestionLane')(function* (
           suggestions: [item],
           latestAt: item.createdAt,
         })
+      continue
+    }
+    const answerSpace = answerSpaceOf(s)
+    if (answerSpace !== null) {
+      const item: SuggestionItem = {
+        id: s.id,
+        kind: s.kind,
+        payload: s.payload,
+        rationale: s.rationale,
+        citations: citationsOf.get(s.id) ?? [],
+        fields: null,
+        origin: originOf(s),
+        source: sourceOf(s),
+        createdAt: s.createdAt.toISOString(),
+        runId: s.runId,
+      }
+      const entry: SpaceAnswerEntry = {
+        record: {
+          id: head.id,
+          name: head.name,
+          kind: head.kind,
+          objectSlug: head.objectSlug,
+          objectSingular: head.objectSingular,
+        },
+        item,
+      }
+      const path = spacePath.get(answerSpace) ?? 'A space'
+      const row: SpaceAnswersRow = answers.get(answerSpace) ?? {
+        kind: 'space_answers',
+        id: `recheck:${answerSpace}`,
+        space: {
+          id: answerSpace,
+          name: path.split(' / ').at(-1) ?? path,
+          path,
+        },
+        origin: 'Re-check',
+        groups: [],
+        latestAt: item.createdAt,
+      }
+      answers.set(answerSpace, row)
+      addAnswer(row, 'may_now_belong', entry)
       continue
     }
     const pageObjectId = head.kind === 'document' ? pageObjectOf(s) : null
@@ -858,7 +978,13 @@ const listSuggestionLane = Effect.fn('listSuggestionLane')(function* (
           ]
     },
   )
-  return [...cards.values(), ...runRows, ...discoveries.values(), ...askRows]
+  return [
+    ...cards.values(),
+    ...runRows,
+    ...discoveries.values(),
+    ...askRows,
+    ...answers.values(),
+  ]
 })
 
 /**

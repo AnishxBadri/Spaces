@@ -63,6 +63,8 @@ vi.mock('#/lib/server-fns', () => {
     'moveSpace',
     'prepareDocumentUpload',
     'previewFeed',
+    'recheckSpace',
+    'recheckSpaceStatus',
     'removeFeed',
     'renameSpace',
     'restoreSpace',
@@ -76,6 +78,7 @@ vi.mock('#/lib/server-fns', () => {
     'untagFromSpace',
     'updateTerm',
   ]
+  fns.get('recheckSpaceStatus').mockResolvedValue({ state: 'idle' })
   // The Tasks section's read: none open.
   fns
     .get('listEntityTasks')
@@ -335,6 +338,7 @@ async function mount(
         terms={terms}
         sensitivity={opts.sensitivity ?? { sensitivity: 'normal', own: false }}
         watching={served.current}
+        recheck={{ count: 0, lineSince: null, groups: { mayNowBelong: 0 } }}
         tab={tab}
         into={opts.into ?? null}
         onTabChange={onTabChange}

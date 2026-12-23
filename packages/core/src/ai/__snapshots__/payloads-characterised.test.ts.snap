@@ -16757,6 +16757,180 @@ exports[`space tag payload > null 1`] = `
 }
 `;
 
+exports[`space tag payload > origin a re-check 1`] = `
+{
+  "decoded": {
+    "data": {
+      "confidence": 0.7,
+      "label": "Energy / Storage",
+      "origin": {
+        "kind": "recheck",
+        "lineId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+        "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+      },
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "success": true,
+  },
+  "proto": "plain",
+  "reader": {
+    "confidence": 0.7,
+    "label": "Energy / Storage",
+    "origin": {
+      "kind": "recheck",
+      "lineId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+  },
+}
+`;
+
+exports[`space tag payload > origin a re-check missing its line 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected string, received undefined",
+        "path": "origin.lineId",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space tag payload > origin a re-check with a bad line 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid UUID",
+        "path": "origin.lineId",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space tag payload > origin a re-check with an extra key 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Unrecognized key: "x"",
+        "path": "origin",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space tag payload > origin a re-check with no line 1`] = `
+{
+  "decoded": {
+    "data": {
+      "confidence": 0.7,
+      "label": "Energy / Storage",
+      "origin": {
+        "kind": "recheck",
+        "lineId": null,
+        "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+      },
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "success": true,
+  },
+  "proto": "plain",
+  "reader": {
+    "confidence": 0.7,
+    "label": "Energy / Storage",
+    "origin": {
+      "kind": "recheck",
+      "lineId": null,
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+  },
+}
+`;
+
+exports[`space tag payload > origin a string 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected object, received string",
+        "path": "origin",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space tag payload > origin an unknown kind 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid discriminator value. Expected 'recheck'",
+        "path": "origin.kind",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space tag payload > origin null 1`] = `
+{
+  "decoded": {
+    "issues": [
+      {
+        "message": "Invalid input: expected object, received null",
+        "path": "origin",
+      },
+    ],
+    "success": false,
+  },
+  "proto": "object",
+  "reader": null,
+}
+`;
+
+exports[`space tag payload > origin undefined 1`] = `
+{
+  "decoded": {
+    "data": {
+      "confidence": 0.7,
+      "label": "Energy / Storage",
+      "origin": undefined,
+      "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+    },
+    "success": true,
+  },
+  "proto": "plain",
+  "reader": {
+    "confidence": 0.7,
+    "label": "Energy / Storage",
+    "spaceId": "0b6ad7a2-6a3e-4c4f-9a43-5d1f1d8b6c11",
+  },
+}
+`;
+
 exports[`space tag payload > spaceId a number 1`] = `
 {
   "decoded": {

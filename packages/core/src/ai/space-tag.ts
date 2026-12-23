@@ -1,5 +1,13 @@
 import { Schema } from 'effect'
-import { number, object, readFirst, text } from './decode'
+import {
+  nullable,
+  number,
+  object,
+  oneOf,
+  readFirst,
+  tagged,
+  text,
+} from './decode'
 
 /**
  * The `suggestion(kind: 'space_tag')` payload: one space a record
@@ -12,18 +20,43 @@ import { number, object, readFirst, text } from './decode'
  * is display only: the accept reads `spaceId`, and refuses a space that has
  * gone since.
  *
+ * `origin` says which space-wide question asked it. Absent, the proposal is
+ * a record's own (its `Suggest spaces`) and stays on that record's card; a
+ * proposal with an origin stands under its space in Review. Discriminated
+ * on `kind`, so a second origin is a new member, not a new field.
+ *
  * One decoder, three readers, as the identity and document-kind payloads:
  * `proposeProgram` holds a new row to it, the accept path reads it back
  * before tagging, and the inbox card draws it.
  */
+
+const uuid = text({ format: 'uuid' })
+
+const originSchema = tagged('kind', {
+  // A re-check of the space after its criteria changed, and the criteria
+  // line it was asked against; null when the space had none.
+  recheck: object(
+    { kind: oneOf(['recheck']), spaceId: uuid, lineId: nullable(uuid) },
+    { strict: true },
+  ),
+})
+
 export const spaceTagPayloadSchema = object(
   {
-    spaceId: text({ format: 'uuid' }),
+    spaceId: uuid,
     label: text({ trim: true, min: 1, max: 1000 }),
     confidence: Schema.optional(number({ min: 0, max: 1 })),
+    origin: Schema.optional(originSchema),
   },
   { strict: true },
 )
+
+/** Where a space-wide proposal came from. */
+export type SpaceTagOrigin = {
+  kind: 'recheck'
+  spaceId: string
+  lineId: string | null
+}
 
 /**
  * Spelled out rather than the schema's type: an absent key is absent, so
@@ -33,14 +66,26 @@ export type SpaceTagPayload = {
   spaceId: string
   label: string
   confidence?: number
+  origin?: SpaceTagOrigin
 }
 
 /** A stored payload read as a space tag, or null when it is not one. */
 export function readSpaceTagPayload(raw: unknown): SpaceTagPayload | null {
   const parsed = readFirst(spaceTagPayloadSchema, raw)
   if (!parsed.success) return null
-  const { spaceId, label, confidence } = parsed.data
-  return confidence === undefined
-    ? { spaceId, label }
-    : { spaceId, label, confidence }
+  const { spaceId, label, confidence, origin } = parsed.data
+  return {
+    spaceId,
+    label,
+    ...(confidence === undefined ? {} : { confidence }),
+    ...(origin === undefined
+      ? {}
+      : {
+          origin: {
+            kind: origin.kind,
+            spaceId: origin.spaceId,
+            lineId: origin.lineId,
+          },
+        }),
+  }
 }

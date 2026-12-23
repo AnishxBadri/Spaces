@@ -254,6 +254,26 @@ table(
     ...fieldRows(spaceTag, 'spaceId', UUIDS),
     ...fieldRows(spaceTag, 'label', trimmed(1000)),
     ...fieldRows(spaceTag, 'confidence', CONFIDENCES),
+    ...fieldRows(spaceTag, 'origin', [
+      ['a re-check', { kind: 'recheck', spaceId: UUID, lineId: UUID }],
+      [
+        'a re-check with no line',
+        { kind: 'recheck', spaceId: UUID, lineId: null },
+      ],
+      ['a re-check missing its line', { kind: 'recheck', spaceId: UUID }],
+      [
+        'a re-check with a bad line',
+        { kind: 'recheck', spaceId: UUID, lineId: 'x' },
+      ],
+      [
+        'a re-check with an extra key',
+        { kind: 'recheck', spaceId: UUID, lineId: null, x: 1 },
+      ],
+      ['an unknown kind', { kind: 'import', spaceId: UUID }],
+      ['undefined', undefined],
+      ['null', null],
+      ['a string', 'recheck'],
+    ]),
   ],
   (raw) => readPayload(spaceTagPayloadSchema, raw),
   readSpaceTagPayload,

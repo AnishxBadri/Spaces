@@ -89,6 +89,7 @@ export type ProposalGroupOf =
       taken: number
     }
   | { kind: 'ask_cards'; threadId: string }
+  | { kind: 'space_answers'; spaceId: string }
 
 /** A group of proposals: one row, its children under ▸/▾. */
 export type ProposalGroup = {
@@ -502,8 +503,8 @@ export type FlattenContext = {
 /**
  * The queue as Today's rows, in the queue's order:
  * - a record card gives one row per suggestion, and a pair one row;
- * - a watch's space, a column run and an Ask thread each give one group
- *   row over a row per child.
+ * - a watch's space, a re-check's space, a column run and an Ask thread
+ *   each give one group row over a row per child.
  * A group with no children left gives nothing.
  */
 export function flattenInbox(
@@ -545,6 +546,30 @@ export function flattenInbox(
       case 'column_run': {
         const group = runGroup(row, today)
         return group.children.length === 0 ? [] : [group]
+      }
+      case 'space_answers': {
+        const children = row.groups.flatMap((g) =>
+          g.entries.map((e) =>
+            recordLeaf(e.item, e.record, null, row.origin, today),
+          ),
+        )
+        if (children.length === 0) return []
+        return [
+          {
+            kind: 'group',
+            key: `space_answers:${row.id}`,
+            subject: row.space.path,
+            line: join(
+              row.groups.map(
+                (g) => `${String(g.entries.length)} ${g.label.toLowerCase()}`,
+              ),
+            ),
+            who: row.origin,
+            at: oldest(children, row.latestAt),
+            of: { kind: 'space_answers', spaceId: row.space.id },
+            children,
+          },
+        ]
       }
       case 'ask_cards': {
         const children = row.cards.flatMap((c) =>

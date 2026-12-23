@@ -1,8 +1,12 @@
 import { useRouter } from '@tanstack/react-router'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { formatDay } from '@spaces/core/format'
+import { useClock } from '#/components/clock'
 import { setSpaceCriteria } from '#/lib/server-fns'
+import type { RecheckOffer } from '#/lib/server-fns'
 import { cn } from '#/lib/utils'
+import { RecheckLines, criteriaSavedToast } from './space-recheck'
 
 /** The longest criteria the server keeps: a few sentences, not a memo. */
 const CRITERIA_MAX = 1000
@@ -12,15 +16,24 @@ const CRITERIA_MAX = 1000
  * field, as the title does on rename. ↵ or leaving the field saves, ⇧↵
  * breaks a line, esc keeps what was there.
  * - Blank saves as cleared; the prompt shown in its place is never stored.
+ * - Under the line: its date, then the re-check offer and the answers it
+ *   left (`RecheckLines`). A save that changes the text toasts the offer.
  */
 export function SpaceCriteria({
   spaceId,
   criteria,
+  offer,
+  running,
+  onRecheck,
 }: {
   spaceId: string
   criteria: string | null
+  offer: RecheckOffer
+  running: boolean
+  onRecheck: () => void
 }) {
   const router = useRouter()
+  const { today } = useClock()
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(criteria ?? '')
   // ↵ and the blur that follows must not save twice.
@@ -38,7 +51,10 @@ export function SpaceCriteria({
     const next = draft.trim()
     if (next === (criteria ?? '')) return setEditing(false)
     try {
-      await setSpaceCriteria({ data: { id: spaceId, criteria: next } })
+      const saved = await setSpaceCriteria({
+        data: { id: spaceId, criteria: next },
+      })
+      if (saved.changed) criteriaSavedToast(saved.recheck, onRecheck)
       void router.invalidate()
     } catch (err) {
       toast.error(
@@ -89,6 +105,17 @@ export function SpaceCriteria({
           {criteria ?? 'What belongs here, in a sentence or three…'}
         </button>
       )}
+      {criteria !== null && offer.lineSince !== null && !editing ? (
+        <span className="mono text-micro text-graphite">
+          {formatDay(offer.lineSince, today)}
+        </span>
+      ) : null}
+      <RecheckLines
+        spaceId={spaceId}
+        offer={offer}
+        running={running}
+        onPress={onRecheck}
+      />
     </section>
   )
 }

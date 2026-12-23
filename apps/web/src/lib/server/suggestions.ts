@@ -119,3 +119,32 @@ export const rejectSuggestion = createServerFn({ method: 'POST' })
     }
     return { ok: true }
   })
+
+/**
+ * A space head's `Accept all` or `Dismiss all`, once its hold runs out:
+ * each row through the one accept or reject on its own. A row decided
+ * elsewhere first is passed over; any other refusal throws its sentence.
+ */
+export const decideSuggestionGroup = createServerFn({ method: 'POST' })
+  .validator(
+    input(
+      Schema.Struct({
+        verb: Schema.Literals(['accept-group', 'dismiss-group']),
+        ids: Schema.Array(uuid).check(
+          Schema.isMinLength(1),
+          Schema.isMaxLength(500),
+        ),
+      }),
+    ),
+  )
+  .handler(async ({ data }) => {
+    const u = await requireUser()
+    const { runHeldDecisionProgram } = await import('../inbox/held-commit')
+    const { effectFn } = await import('./effect')
+    const outcome = await effectFn(runHeldDecisionProgram)(
+      { verb: data.verb, ids: [...data.ids] },
+      { id: u.id, admin: u.role === 'admin' },
+    )
+    if (!outcome.ok) throw new Error(outcome.message)
+    return { ok: true }
+  })

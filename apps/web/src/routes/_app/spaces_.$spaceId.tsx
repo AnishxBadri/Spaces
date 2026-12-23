@@ -8,6 +8,7 @@ import { SpacePageView } from '#/components/space-page'
 import {
   getEntitySensitivity,
   getSpace,
+  getSpaceRecheck,
   getSpaceWatching,
   listTerms,
 } from '#/lib/server-fns'
@@ -22,13 +23,14 @@ import type { SpaceTab } from '#/lib/spaces/page'
 export const Route = createFileRoute('/_app/spaces_/$spaceId')({
   validateSearch: spaceSearch,
   loader: async ({ params }) => {
-    const [spc, terms, sensitivity, watching] = await Promise.all([
+    const [spc, terms, sensitivity, watching, recheck] = await Promise.all([
       getSpace({ data: { id: params.spaceId } }),
       listTerms({ data: { spaceId: params.spaceId } }),
       getEntitySensitivity({ data: { entityId: params.spaceId } }),
       getSpaceWatching({ data: { spaceId: params.spaceId } }),
+      getSpaceRecheck({ data: { spaceId: params.spaceId } }),
     ])
-    return { spc, terms, sensitivity, watching }
+    return { spc, terms, sensitivity, watching, recheck }
   },
   component: SpacePage,
   pendingComponent: () => <RecordHeadPending kind="Space" />,
@@ -41,7 +43,7 @@ export const Route = createFileRoute('/_app/spaces_/$spaceId')({
 })
 
 function SpacePage() {
-  const { spc, terms, sensitivity, watching } = Route.useLoaderData()
+  const { spc, terms, sensitivity, watching, recheck } = Route.useLoaderData()
   const search = Route.useSearch()
   const navigate = useNavigate()
   const tab = search.tab ?? DEFAULT_SPACE_TAB
@@ -62,6 +64,7 @@ function SpacePage() {
       terms={terms}
       sensitivity={sensitivity}
       watching={watching}
+      recheck={recheck}
       tab={tab}
       into={search.into ?? null}
       markedWatch={search.watch ?? null}

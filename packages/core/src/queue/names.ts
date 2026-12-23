@@ -118,6 +118,13 @@ export const QUEUES = {
    * press while one is queued or active.
    */
   suggestSpaces: 'entity.suggest-spaces',
+  /**
+   * Re-check: after a space's criteria change, each company once turned
+   * down for it asked again → a `space_tag` suggestion per yes, all one
+   * `ai_run`, stopped by the daily cap. Enqueued only by `Re-check`.
+   * `exclusive` with `singletonKey = spaceId`; never retried.
+   */
+  recheckSpace: 'space.recheck',
   /** Nightly pg_trgm sweep → duplicate_candidate rows. */
   dedupeSweep: 'entity.dedupe-sweep',
   /**

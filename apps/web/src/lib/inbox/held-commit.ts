@@ -123,6 +123,30 @@ export const runHeldDecisionProgram = Effect.fn('runHeldDecisionProgram')(
           ? done(false)
           : yield* failed(r.failure, suggestionMessage(r.failure))
       }
+      case 'accept-group':
+      case 'dismiss-group': {
+        // Each row on its own, never one transaction: one refused row
+        // neither rolls back nor stops the others.
+        const results = yield* Effect.forEach(decision.ids, (id) =>
+          Effect.result(
+            decision.verb === 'accept-group'
+              ? Effect.asVoid(acceptProgram(id, actor))
+              : Effect.asVoid(rejectProgram(id, actor)),
+          ),
+        )
+        const refusals = results.flatMap((r) =>
+          r._tag === 'Failure' && !(r.failure instanceof SuggestionNotOpen)
+            ? [r.failure]
+            : [],
+        )
+        const first = refusals.at(0)
+        if (first === undefined)
+          return done(results.every((r) => r._tag === 'Failure'))
+        return yield* failed(
+          first,
+          `${String(refusals.length)} of ${String(results.length)} could not be ${decision.verb === 'accept-group' ? 'accepted' : 'dismissed'}: ${suggestionMessage(first)}`,
+        )
+      }
       case 'dismiss-duplicate': {
         const r = yield* Effect.result(
           dismissDuplicateProgram(decision.candidateId, actorId),

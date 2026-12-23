@@ -99,6 +99,10 @@ export type AiRunStatus = (typeof aiRunStatus.enumValues)[number]
  * - `model` and the token pair are what the call reported, the same numbers
  *   its `ai_usage` row carries; a `cached` step made no call, so its tokens
  *   are null and it has no `ai_usage` row.
+ * - `subject` is the record the step asked about, for a run that walks many
+ *   (a re-check); absent when the run is about one record.
+ * - `skipped` marks a step that made no call because the record may not
+ *   reach the lane's route; its model and tokens are null.
  */
 export type AiRunStep = {
   tool: AiLane
@@ -111,6 +115,8 @@ export type AiRunStep = {
   model: string | null
   tokens_in: number | null
   tokens_out: number | null
+  subject?: string
+  skipped?: 'sensitive'
 }
 
 /**

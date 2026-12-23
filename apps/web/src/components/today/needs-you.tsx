@@ -371,6 +371,7 @@ function GroupVerbs({
   const of = group.of
   switch (of.kind) {
     case 'discovery':
+    case 'space_answers':
       return (
         <Link to="/review" search={{ space: of.spaceId }} className={verbLink}>
           Open in Review ›
