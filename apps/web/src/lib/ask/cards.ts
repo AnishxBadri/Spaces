@@ -94,6 +94,7 @@ export function heldOutcome(card: AskCardView, verb: HeldVerb): AskCardView {
     case 'dismiss-duplicate':
     case 'add-option':
     case 'remove-import-filings':
+    case 'remember':
       return card
   }
 }

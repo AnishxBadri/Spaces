@@ -16,6 +16,7 @@ import {
 } from '#/lib/ai/attribute-run'
 import { applyCardProgram, skipCardProgram } from '#/lib/ask/card-store'
 import { askMessage } from '#/lib/ask/threads'
+import { rememberForMeProgram } from '#/lib/ask/remember'
 import {
   filingsMessage,
   removeImportFilingsProgram,
@@ -188,6 +189,17 @@ export const runHeldDecisionProgram = Effect.fn('runHeldDecisionProgram')(
         return r._tag === 'Success'
           ? done(r.success.removed === 0)
           : yield* failed(r.failure, filingsMessage(r.failure))
+      }
+      case 'remember': {
+        const r = yield* Effect.result(
+          rememberForMeProgram(actorId, {
+            sentence: decision.sentence,
+            replaces: decision.replaces,
+          }),
+        )
+        return r._tag === 'Success'
+          ? done(!r.success.written)
+          : yield* failed(r.failure, r.failure.message)
       }
     }
   },

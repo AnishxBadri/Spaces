@@ -116,3 +116,23 @@ export const shareMemory = createServerFn({ method: 'POST' })
     })
     return { id: line.id, text: line.text, written }
   })
+
+/**
+ * What Ask remembered for the member, once its `Undo` runs out: a sentence
+ * for them alone, or a change to one of their own. Any other memory named
+ * as replaced is `Not found`.
+ */
+export const rememberForMe = createServerFn({ method: 'POST' })
+  .validator(input(Schema.Struct({ sentence, replaces: Schema.NullOr(uuid) })))
+  .handler(async ({ data }): Promise<MemorySaved> => {
+    const u = await requireUser()
+    const { rememberForMeProgram } = await import('../ask/remember')
+    const { effectFn } = await import('./effect')
+    const { line, written } = await effectFn(rememberForMeProgram)(u.id, {
+      sentence: data.sentence,
+      replaces: data.replaces,
+    }).catch((err: unknown) => {
+      throw new Error(sentenceOf(err))
+    })
+    return { id: line.id, text: line.text, written }
+  })

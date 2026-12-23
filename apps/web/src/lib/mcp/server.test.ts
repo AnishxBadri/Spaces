@@ -345,6 +345,14 @@ describe('an MCP client with a per-user token', () => {
     expect(rec?.inputSchema.required).toEqual(['id'])
   })
 
+  it('never lists Ask’s remember: a token cannot write anyone’s memory', async () => {
+    const created = await mint(FIXTURE_ACTOR.id, 'no-remember')
+    const client = await connect(created.token)
+    const { tools } = await client.listTools()
+    await client.close()
+    expect(tools.map((t) => t.name)).not.toContain('remember')
+  })
+
   it('lists the registry table and calls every tool through toolRegistry.call, the door Ask uses too', async () => {
     const created = await mint(FIXTURE_ACTOR.id, 'registry')
     const client = await connect(created.token)

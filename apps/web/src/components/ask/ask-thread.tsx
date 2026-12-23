@@ -7,6 +7,7 @@ import { Button } from '#/components/ui/button'
 import {
   askQuestion,
   getAskThread,
+  rememberForMe,
   saveAskAnswerAsNote,
 } from '#/lib/server-fns'
 import type {
@@ -18,6 +19,8 @@ import type {
   AskTurnView,
 } from '#/lib/server-fns'
 import { SCOPE_DROPPED } from '#/lib/ask/scope'
+import { heldDecisions } from '#/lib/held-decisions'
+import { rememberHold, rememberKey } from '#/lib/ask/remember-hold'
 import { scopeKey, scopeWords } from '#/lib/ask/types'
 import {
   CALL_WORD,
@@ -94,6 +97,8 @@ export function applyAskEvent(live: LiveTurn, event: AskEvent): LiveTurn {
     }
     case 'text':
       return { ...live, text: live.text + event.text }
+    // Held by the shell's Undo store, not drawn in the turn.
+    case 'remember':
     case 'end':
       return live
   }
@@ -656,6 +661,15 @@ export function useAskThread(
             setLive(null)
             return
           }
+          if (event.type === 'remember')
+            heldDecisions.hold(
+              rememberKey(current.answerId, event.sentence),
+              rememberHold(event, () =>
+                rememberForMe({
+                  data: { sentence: event.sentence, replaces: event.replaces },
+                }),
+              ),
+            )
           current = applyAskEvent(current, event)
           setLive(current)
         }

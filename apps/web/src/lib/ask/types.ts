@@ -90,6 +90,12 @@ export type AskEvent =
   /** A card proposed, not yet stored: it is stored with an answered turn. */
   | { type: 'card'; card: AskCardView }
   | { type: 'text'; text: string }
+  /**
+   * A memory for the reader alone, not yet written: the thread holds it
+   * with `Undo` and writes it when the hold runs out. `replaces` is the id
+   * of the reader's own memory it changes.
+   */
+  | { type: 'remember'; sentence: string; replaces: string | null }
   /** The answer as stored: final state, refs and foot. */
   | { type: 'end'; turn: AskTurnView }
 

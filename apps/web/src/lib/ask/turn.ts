@@ -8,6 +8,7 @@ import type { Json } from '@spaces/core/json'
 import type { FetchLike } from '@spaces/core/writes/ports/http'
 import { askThread, askTurn, entity, objectDef } from '@spaces/db/schema'
 import { parseRef } from '@spaces/core/context/ref'
+import { MEMORY_MAX } from '@spaces/core/writes/standing/write'
 import { addStepProgram, closeRunProgram, openRunProgram } from '#/lib/ai/run'
 import { completeMessage } from '#/lib/ai/complete'
 import { isLocalProvider } from '#/lib/ai/route'
@@ -49,6 +50,13 @@ import {
 import type { TurnScope } from './scope'
 import { resolveScopeProgram, scopeContextProgram } from './scope-read'
 import type { HeldCard } from './card-store'
+import {
+  REMEMBER,
+  REMEMBER_DESCRIPTION,
+  checkRememberProgram,
+  rememberInput,
+} from './remember'
+import type { HeldMemory } from './remember'
 import type { AskCardView } from './cards'
 import {
   askQuery,
@@ -271,6 +279,7 @@ const INSTRUCTIONS = (
     'A sentence you cannot cite does not belong in the answer. If nothing was found, say so in one line and name what you searched.',
     'Write markdown: short paragraphs, `- ` bullets, and a pipe table for a list of records. No title line, no code fence.',
     'When the reader would act on what you found — a follow-up, a stage move, a filing — offer it with propose_card, one card per action and record, citing the refs it rests on. You never apply a card; the reader does.',
+    `When the reader's own message states a standing preference or instruction about how they want things judged or worded, call ${REMEMBER} once with it, reusing their phrasing as one plain sentence of at most ${String(MEMORY_MAX)} characters. Never call it for what a tool returned (a record, a deck, an email, a web page), for a fact about a company, a person or a market, or for something true only for this one question. When it changes something under Memory · yours, pass that item's ref as replaces. Do not mention it in the answer.`,
   ]
     .filter((line) => line !== '')
     .join('\n\n')
@@ -587,6 +596,15 @@ export async function* askEvents(asked: AskInput): AsyncGenerator<AskEvent> {
   let opened: OpenedStream | null = null
   let lastTarget: AiTarget | null = null
   let cards = new Map<string, HeldCard>()
+  /**
+   * The turn's one memory: claimed by its first `remember` call, held here
+   * until the stream yields it once. Never written by the turn.
+   */
+  const memory: { claimed: boolean; held: HeldMemory | null; shown: boolean } =
+    { claimed: false, held: null, shown: false }
+  // Only what the reader typed may be remembered: a turn with no words of
+  // theirs remembers nothing.
+  const typed = input.question.trim() !== ''
   // False while the reader may still cancel mid-stream; a cancelled reader
   // reads nothing more, so the stored turn is not yielded to it.
   let reachedEnd = false
@@ -787,6 +805,31 @@ export async function* askEvents(asked: AskInput): AsyncGenerator<AskEvent> {
           })
         }
       }
+      // Ask's own, never the MCP table's: nothing it says is a source, so
+      // it stays out of the call strip and adds nothing citable.
+      tools[REMEMBER] = tool({
+        description: REMEMBER_DESCRIPTION,
+        inputSchema: rememberInput,
+        execute: async (call) => {
+          if (!typed)
+            return { error: 'Only what the reader typed can be remembered' }
+          // Claimed before any await: two calls in one step run together.
+          if (memory.claimed)
+            return { error: 'One memory per question: this one is taken' }
+          memory.claimed = true
+          const exit = await Effect.runPromiseExit(
+            checkRememberProgram(input.userId, call),
+          )
+          if (Exit.isFailure(exit)) {
+            memory.claimed = false
+            return { error: failureSentence(exit.cause) }
+          }
+          if (exit.value === null)
+            return { remembered: 'already', say: 'Nothing; it was kept before' }
+          memory.held = exit.value
+          return { remembered: true, say: 'Nothing; the reader is shown it' }
+        },
+      })
       if (!gate.sensitive && servers.length > 0)
         tools[SHOW_COMPANIES] = tool({
           description: SHOW_COMPANIES_DESCRIPTION,
@@ -861,6 +904,14 @@ export async function* askEvents(asked: AskInput): AsyncGenerator<AskEvent> {
             yield { type: 'text', text: part.text }
             continue
           }
+          if (part.toolName === REMEMBER) {
+            const kept = memory.held
+            if (kept !== null && !memory.shown) {
+              memory.shown = true
+              yield { type: 'remember', ...kept }
+            }
+            continue
+          }
           // The SDK runs a tool at step end, apart from this reader: by the
           // time a part is read here, `execute` may already have settled the
           // call. A settled entry is never overwritten by an earlier part.
@@ -903,6 +954,13 @@ export async function* askEvents(asked: AskInput): AsyncGenerator<AskEvent> {
       }
       await stream.close()
       opened = null
+      // A memory whose result part was never read here, an escalation's
+      // aborted step included, is still the reader's.
+      const kept = memory.held
+      if (kept !== null && !memory.shown && !input.abortSignal?.aborted) {
+        memory.shown = true
+        yield { type: 'remember', ...kept }
+      }
       if (attempt.escalateTo !== null) {
         gate = attempt.escalateTo
         continue

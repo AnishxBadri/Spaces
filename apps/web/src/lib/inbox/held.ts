@@ -89,6 +89,16 @@ const heldDecisionSchema = Schema.Union([
     batchId: uuid,
     spaceId: uuid,
   }),
+  // What Ask remembers for the reader alone, and the memory of theirs it
+  // replaces; the writer refuses past its own length.
+  Schema.Struct({
+    verb: Schema.Literal('remember'),
+    sentence: Schema.String.check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(4000),
+    ),
+    replaces: Schema.NullOr(uuid),
+  }),
 ])
 
 export type HeldDecision = typeof heldDecisionSchema.Type
@@ -159,8 +169,10 @@ export function heldView(decisions: Iterable<HeldDecision>): HeldView {
       case 'accept-column':
         columns.push({ slug: d.attributeSlug, runId: d.runId })
         break
-      // The batch report draws its own held line; no queue row hides.
+      // The batch report draws its own held line, and a memory has no row:
+      // no queue row hides.
       case 'remove-import-filings':
+      case 'remember':
         break
     }
   }
