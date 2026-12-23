@@ -92,9 +92,10 @@ export type AssembleOptions = {
   taskText?: string | undefined
   /**
    * The judgment-memory mode: add the `similar` lane — the nearest
-   * close_reasons and terminal-stage notes of *other* records (the
-   * `SimilarLane` service). Off unless asked for, so a default assembly runs
-   * no extra statements and returns no extra items.
+   * close_reasons and terminal-stage notes of *other* companies (the
+   * `SimilarLane` service). Off unless asked for, and for any subject but a
+   * deal or a company, so a default assembly runs no extra statements and
+   * returns no extra items.
    */
   similar?: boolean | undefined
   /**
@@ -837,13 +838,31 @@ export const assembleProgram = Effect.fn('assembleProgram')(function* (
   )
 
   // ---------- sideways: judgment memory (mode `similar` only) ----------
-  if (opts.similar === true) {
+  // Only a deal or a company has judgments to compare; any other subject
+  // runs no lane statement at all.
+  if (
+    opts.similar === true &&
+    (seed.kind === 'company' || seed.kind === 'deal')
+  ) {
     // A company's deals are where its judgments live, so they anchor with
     // it — and, being this record's own history, never rank as "similar".
+    // A deal anchors with its company, so the lane only ever answers with
+    // another company's judgment.
     const anchorIds =
       seed.kind === 'company'
         ? [seedId, ...otherIds.filter((id) => others.get(id)?.kind === 'deal')]
-        : [seedId]
+        : [
+            seedId,
+            ...links
+              .filter(
+                (l) =>
+                  l.fromEntityId === seedId &&
+                  l.relation === 'references' &&
+                  l.attrSlug === 'company' &&
+                  others.get(l.toEntityId)?.kind === 'company',
+              )
+              .map((l) => l.toEntityId),
+          ]
     const present = new Set(candidates.map((c) => c.ref))
     const lane = yield* SimilarLane
     let taken = 0

@@ -304,7 +304,7 @@ describe('the similar lane', () => {
     )
     expect(reason?.kind).toBe('attribute')
     expect(reason?.text).toBe(
-      'Similar judgment — close reason on Frostbyte seed (Passed): Passed: founders could not sell to hyperscalers.',
+      'Another company’s decision, not this one’s — Frostbyte seed: close reason on Frostbyte seed (Passed): Passed: founders could not sell to hyperscalers.',
     )
 
     const resolved = await Effect.runPromise(resolveRefsProgram(refs))
@@ -342,7 +342,7 @@ describe('the similar lane', () => {
       on.items.find((i) => i.ref === ref.attr(ids.invested, 'close_reason'))
         ?.text,
     ).toBe(
-      'Similar judgment — close reason on Invested deal (Invested): Invested: led the seed.',
+      'Another company’s decision, not this one’s — Invested deal: close reason on Invested deal (Invested): Invested: led the seed.',
     )
   })
 

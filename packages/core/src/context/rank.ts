@@ -437,5 +437,6 @@ function strip(c: Candidate): ContextItem {
     text: c.text,
     entityIds: c.entityIds,
     at: c.at,
+    ...(c.otherCompany === undefined ? {} : { otherCompany: c.otherCompany }),
   }
 }

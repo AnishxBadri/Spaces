@@ -31,8 +31,10 @@ export type RecordContextItem = {
   cite: string
   /** `asOf − at`, for `formatSince`; null for a timeless fact. */
   sinceMs: number | null
-  /** From the judgment-memory lane: another record's, not this one's. */
+  /** From the judgment-memory lane: another company's, not this one's. */
   similar: boolean
+  /** The company a `similar` item's judgment was about; absent otherwise. */
+  otherCompany?: { id: string; name: string }
 }
 
 export type RecordContext = {
@@ -58,7 +60,11 @@ export type RecordContextInput = {
   /** ISO 8601 — the only clock. */
   asOf: string
   budgetChars: number
-  /** The judgment-memory mode — `AssembleOptions.similar`. */
+  /**
+   * The judgment-memory mode — `AssembleOptions.similar`, which runs only for
+   * a deal or a company. Asked for with no embedding model pinned, it is off:
+   * no lane statement runs and the context is the one without it.
+   */
   similar?: boolean | undefined
   /**
    * Task text — `AssembleOptions.taskText`, the lexical lane. The MCP
@@ -113,6 +119,12 @@ export const recordContextProgram = Effect.fn('recordContextProgram')(
         id: input.entityId,
         message: 'Record not found',
       })
+    // A pin that cannot be read reads as none: the toggle hides and the mode
+    // stays off rather than failing the whole context.
+    const lane = yield* SimilarLane
+    const similarAvailable = yield* lane
+      .pinned()
+      .pipe(Effect.orElseSucceed(() => false))
     const result = yield* assembleProgram(
       { entityId: input.entityId },
       {
@@ -120,18 +132,12 @@ export const recordContextProgram = Effect.fn('recordContextProgram')(
         audience: input.audience,
         asOf: input.asOf,
         budgetChars: input.budgetChars,
-        similar: input.similar,
+        similar: input.similar === true && similarAvailable,
         taskText: input.taskText,
         excludeSensitive: input.excludeSensitive,
         space: input.space,
       },
     )
-    // A pin that cannot be read only hides the toggle; the mode itself,
-    // asked for, still fails loudly through the assembler.
-    const lane = yield* SimilarLane
-    const similarAvailable = yield* lane
-      .pinned()
-      .pipe(Effect.orElseSucceed(() => false))
     const resolved = yield* resolveRefsProgram(result.items.map((i) => i.ref))
     const asOfMs = Date.parse(input.asOf)
     return {
@@ -150,6 +156,9 @@ export const recordContextProgram = Effect.fn('recordContextProgram')(
           cite: resolved[n].label,
           sinceMs: Number.isNaN(atMs) ? null : Math.max(0, asOfMs - atMs),
           similar: i.hop === 'similar',
+          ...(i.otherCompany === undefined
+            ? {}
+            : { otherCompany: i.otherCompany }),
         }
       }),
     }

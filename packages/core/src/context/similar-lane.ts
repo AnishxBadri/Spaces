@@ -26,7 +26,10 @@ export const SIMILAR_TOP_N = 5
 
 export type SimilarInput = {
   userId: string
-  /** The seed and, for a company, the deals linked to it. */
+  /**
+   * The seed and, for a company, the deals linked to it; for a deal, its
+   * company. A judgment on any anchor's company is this company's own.
+   */
   anchorIds: ReadonlyArray<string>
   /** Leave out chunks stamped sensitive — `AssembleOptions.excludeSensitive`. */
   excludeSensitive?: boolean

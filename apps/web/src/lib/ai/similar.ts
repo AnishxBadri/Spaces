@@ -22,7 +22,9 @@ import type {
  *   holds: a private note must not steer the anchor, or it leaks via ranking.
  * - Candidates: other records' deal `close_reason` chunks (any stage) and
  *   notes filed on deals passed or lost, keyed on `PASS_LOST_STAGES` option
- *   ids, never labels. `invested` is left out. The anchor set is excluded.
+ *   ids, never labels. `invested` is left out. The anchor set is excluded,
+ *   and so is any deal whose company is an anchor: every item is another
+ *   company's judgment, and says so in its text and its `otherCompany`.
  * - `canReadNoteSql` in SQL; stale-model rows skipped; sensitive chunks
  *   skipped when the assembly asks (`excludeSensitive`).
  * - No pin, no lane, and no lexical fallback: a word-overlap neighbour would
@@ -54,6 +56,8 @@ type SimilarRow = {
   text: string
   deal_id: string
   deal_name: string
+  company_id: string | null
+  company_name: string | null
   stage_label: string | null
   note_title: string | null
   note_visibility: string | null
@@ -103,6 +107,21 @@ const terminalStageLabel = (deal: string, passLostOnly = false) => sql`(
           )})`
         : sql``
     }
+  limit 1
+)`
+
+/**
+ * The company a deal's `company` attribute names, as `id`/`name` columns;
+ * nulls for a deal filed against none.
+ */
+const companyOf = (deal: string) => sql`(
+  select co.id
+  from link lc
+  join entity co on co.id = lc.to_entity_id
+    and co.kind = 'company' and co.merged_into_id is null
+  where lc.from_entity_id = ${sql.raw(deal)}.id
+    and lc.relation = 'references' and lc.attr_slug = 'company'
+  order by co.id
   limit 1
 )`
 
@@ -163,9 +182,10 @@ const neighboursStatement = (
     limit ${INNER_LIMIT}
   ),
   hits as (
-    -- a close_reason on another deal
+    -- a close_reason on another company's deal
     select c.entity_id, c.source_kind, c.idx, c.text, c.distance,
            e.id as deal_id, e.canonical_name as deal_name,
+           ${companyOf('e')} as company_id,
            ${terminalStageLabel('e')} as stage_label,
            null::text as note_title, null::text as note_visibility,
            null::text as note_author_id, null::timestamptz as note_updated_at,
@@ -178,9 +198,10 @@ const neighboursStatement = (
       and c.distance <= ${SIMILAR_MAX_DISTANCE}
       and not (e.id = any(${uuidArray(anchorIds)}))
     union all
-    -- a readable note filed on another deal that was passed or lost
+    -- a readable note filed on another company's deal, passed or lost
     select c.entity_id, c.source_kind, c.idx, c.text, c.distance,
-           d.id, d.canonical_name, ${terminalStageLabel('d', true)},
+           d.id, d.canonical_name, ${companyOf('d')},
+           ${terminalStageLabel('d', true)},
            n.title, n.visibility::text, n.author_id, n.updated_at,
            ${noteWidenedSql(userId, 'n')}
     from near c
@@ -207,12 +228,17 @@ const neighboursStatement = (
           and la.to_entity_id = any(${uuidArray(anchorIds)})
       )
   )
-  select distinct on (entity_id, source_kind)
-         entity_id, source_kind, distance, text, deal_id, deal_name,
-         stage_label, note_title, note_visibility, note_author_id,
-         note_updated_at, note_widened
-  from hits
-  order by entity_id, source_kind, distance, idx
+  select distinct on (h.entity_id, h.source_kind)
+         h.entity_id, h.source_kind, h.distance, h.text, h.deal_id,
+         h.deal_name, h.company_id, co.canonical_name as company_name,
+         h.stage_label, h.note_title, h.note_visibility, h.note_author_id,
+         h.note_updated_at, h.note_widened
+  from hits h
+  left join entity co on co.id = h.company_id
+  -- a judgment on an anchor's own company is its history, not a precedent
+  where h.company_id is null
+     or not (h.company_id = any(${uuidArray(anchorIds)}))
+  order by h.entity_id, h.source_kind, h.distance, h.idx
 `
 
 /** Nearest first; equal distances by id, so the lane is deterministic. */
@@ -223,17 +249,33 @@ const byDistance = (a: SimilarRow, b: SimilarRow) =>
 const iso = (v: string | null): string | null =>
   v === null ? null : new Date(v).toISOString()
 
+/**
+ * The prefix every lane item's text opens with, naming the other company,
+ * so a model reading the text alone cannot take it for a fact about the
+ * record it asked about.
+ */
+const otherCompanyMark = (name: string) =>
+  `Another company’s decision, not this one’s — ${name}`
+
 function toCandidate(r: SimilarRow): SimilarCandidate {
   const stage = r.stage_label ? ` (${r.stage_label})` : ''
   const similarity = 1 - Number(r.distance)
   const text = r.text.replace(/\s+/g, ' ').trim()
+  // A deal filed against no company stands for its own company.
+  const otherCompany =
+    r.company_id !== null && r.company_name !== null
+      ? { id: r.company_id, name: r.company_name }
+      : { id: r.deal_id, name: r.deal_name }
+  const mark = otherCompanyMark(otherCompany.name)
+  const about = otherCompany.id === r.deal_id ? [] : [otherCompany.id]
   if (r.source_kind === 'attribute')
     return {
       ref: ref.attr(r.deal_id, 'close_reason'),
       kind: 'attribute',
-      text: `Similar judgment — close reason on ${r.deal_name}${stage}: ${text}`,
-      entityIds: [r.deal_id],
+      text: `${mark}: close reason on ${r.deal_name}${stage}: ${text}`,
+      entityIds: [r.deal_id, ...about],
       at: null,
+      otherCompany,
       hop: 'similar',
       similarity,
       noteRow: null,
@@ -241,9 +283,10 @@ function toCandidate(r: SimilarRow): SimilarCandidate {
   return {
     ref: ref.note(r.entity_id),
     kind: 'note',
-    text: `Similar judgment — note on ${r.deal_name}${stage}: ${r.note_title ?? ''}\n${truncate(text, CHUNK_TEXT_MAX)}`,
-    entityIds: [r.entity_id, r.deal_id],
+    text: `${mark}: note on ${r.deal_name}${stage}: ${r.note_title ?? ''}\n${truncate(text, CHUNK_TEXT_MAX)}`,
+    entityIds: [r.entity_id, r.deal_id, ...about],
     at: iso(r.note_updated_at),
+    otherCompany,
     hop: 'similar',
     similarity,
     noteRow:

@@ -236,7 +236,7 @@ const getContext = defineTool({
   name: 'get_context',
   title: 'Record context',
   description:
-    'What Spaces knows about one record — its attributes, history, notes, memos, documents, the full path of every space it is filed in, the other companies in its leaf space, tasks, and the criteria, guidance and terms of the spaces on its paths — ranked and trimmed to a character budget, each item with a citation. Pass `space` to ask from a space: the criteria, guidance and terms then come from that space’s path alone, whether or not the record is filed there. A space answers as a market: its path, subspace tree with counts, companies by stage, memos and terms. A document answers with its own pages first. The seed carries its url, its page in Spaces. Pass an id, or an exact name.',
+    'What Spaces knows about one record — its attributes, history, notes, memos, documents, the full path of every space it is filed in, the other companies in its leaf space, tasks, and the criteria, guidance and terms of the spaces on its paths — ranked and trimmed to a character budget, each item with a citation. Pass `space` to ask from a space: the criteria, guidance and terms then come from that space’s path alone, whether or not the record is filed there. A space answers as a market: its path, subspace tree with counts, companies by stage, memos and terms. A document answers with its own pages first. For a deal or a company, past decisions on other, similar companies may be included — their close reasons and pass notes: each such item has `similar: true` and `otherCompany` (that company’s id and name), and its text opens “Another company’s decision, not this one’s — <company>”; it is never a fact about this record. The seed carries its url, its page in Spaces. Pass an id, or an exact name.',
   decoder: Schema.Struct({
     entity: recordRef,
     task: Schema.optional(
@@ -272,7 +272,9 @@ const getContext = defineTool({
         audience: 'asker',
         asOf: new Date().toISOString(),
         budgetChars: budget ?? DEFAULT_BUDGET_CHARS,
-        similar: false,
+        // Past decisions on similar companies: the lane runs only for a deal
+        // or a company with an embedding model pinned, and is off otherwise.
+        similar: true,
         taskText: task?.trim() ? task.trim() : undefined,
         excludeSensitive: caller.excludeSensitive === true,
         space: from?.id,

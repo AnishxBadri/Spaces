@@ -39,4 +39,9 @@ export type ContextItem = {
   entityIds: ReadonlyArray<string>
   /** When it was true (ISO 8601), null for timeless facts. */
   at: string | null
+  /**
+   * The company a `similar` item's judgment was about — never the seed's.
+   * Absent on every other item.
+   */
+  otherCompany?: { id: string; name: string } | undefined
 }
