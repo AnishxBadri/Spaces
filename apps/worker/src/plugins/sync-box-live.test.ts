@@ -132,7 +132,7 @@ const boundBoxRoom = async () => {
         capabilityId: 'box',
         version: '0.1.0',
         enabled: true,
-        config: { folderId: '1001' },
+        config: {},
       })
       .returning({ id: integration.id })
   ).at(0)

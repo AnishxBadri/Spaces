@@ -23,16 +23,6 @@ import { REPO_PLUGINS } from './fakes/enrichers'
  *   renders from; a plugin with no build fails rather than passing empty.
  */
 
-/**
- * Settings no page edits yet, each by name: the list job's folder on the
- * two storage sources, a demo job's input. A key here that a page does edit
- * fails too, so the list only shrinks.
- */
-const NO_PAGE_YET: { readonly [pluginId: string]: ReadonlyArray<string> } = {
-  'google-drive': ['folderId'],
-  box: ['folderId'],
-}
-
 const readKeys = Schema.decodeUnknownOption(
   Schema.Struct({
     properties: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
@@ -95,7 +85,7 @@ describe('every installed plugin setting has a settings page', () => {
 
   it.each(installed)('%s: each declared setting is edited somewhere', (id) => {
     const manifest = manifestAt(id)
-    expect(uncovered(manifest, setupStepsOf)).toEqual(NO_PAGE_YET[id] ?? [])
+    expect(uncovered(manifest, setupStepsOf)).toEqual([])
   })
 
   it('a plugin page draws every setting it does not leave to another page', () => {
@@ -107,7 +97,6 @@ describe('every installed plugin setting has a settings page', () => {
 
   it('fails when the Drive file picker step is gone', () => {
     expect(uncovered(manifestAt('google-drive'), () => [])).toEqual([
-      'folderId',
       'pickerApiKey',
       'pickerAppId',
     ])

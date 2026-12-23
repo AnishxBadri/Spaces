@@ -145,14 +145,13 @@ type Wired = {
 const wire = async (
   pluginId: 'google-drive' | 'box',
   standIn: { fetch: FakeDriveApi['fetch']; accessToken: string },
-  config: { folderId: string },
 ): Promise<Wired> => {
   const root = pluginsRootWith(`export-${pluginId}`, [pluginId])
   await db.insert(integration).values({
     capabilityId: pluginId,
     version: '0.1.0',
     enabled: true,
-    config,
+    config: {},
   })
   const fakes: FakeProviders = {
     standIn: (id) =>
@@ -209,7 +208,7 @@ const wire = async (
 
 const wiredDrive = async () => {
   const api = makeFakeDriveApi()
-  const wired = await wire('google-drive', api, { folderId: 'dataroom' })
+  const wired = await wire('google-drive', api)
   return { api, ...wired }
 }
 
@@ -671,7 +670,7 @@ describe('storage.export: write-through (§6)', () => {
 
   it('an upload on a Box-bound record with direction push lands in the bound folder and the next poll creates no duplicate', async () => {
     const api = makeFakeBoxApi()
-    const box = await wire('box', api, { folderId: '1001' })
+    const box = await wire('box', api)
     const connectionId = await aConnection('box')
     const deal = await aRecord('deal', 'Acme Series B')
     const bindingId = await bind(

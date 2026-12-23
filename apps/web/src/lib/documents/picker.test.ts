@@ -45,7 +45,7 @@ const aDriveRow = async (config: { [key: string]: string } = {}) => {
         version: '0.1.0',
         enabled: true,
         manifest: MANIFEST,
-        config: { folderId: 'dataroom', ...config },
+        config,
       })
       .returning({ id: integration.id })
   ).at(0)

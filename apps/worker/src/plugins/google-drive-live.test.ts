@@ -1,14 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import {
-  Cause,
-  Context,
-  Effect,
-  Exit,
-  Layer,
-  Option,
-  Redacted,
-  Schema,
-} from 'effect'
+import { Context, Effect, Exit, Layer, Option, Redacted, Schema } from 'effect'
 import { isNotNull } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { db } from '@spaces/db'
@@ -22,12 +13,13 @@ import { grantLayer } from './grant'
 import { makePluginHost } from './host'
 import type { PluginHost } from './host'
 import { reconcilePlugins } from './loader'
+import { storageSourceFor } from './storage-source'
 
 /**
  * Google Drive under `SPACES_FAKE_PROVIDERS=1`: the real bundle, loaded as
  * boot loads it, with no connection on its row — the stand-in hands it the
- * fake Drive API as its transport and a fake access token — and its list
- * job walking the seeded data room. Off, the same row degrades with
+ * fake Drive API as its transport and a fake access token — and its storage
+ * source reading the seeded data room. Off, the same row degrades with
  * "missing connection" and Secrets has no token to give.
  */
 
@@ -49,7 +41,7 @@ afterEach(async () => {
   for (const host of hosts.splice(0)) await Effect.runPromise(host.releaseAll())
 })
 
-const insertRow = async (config: { folderId: string }) => {
+const insertRow = async () => {
   const row = (
     await db
       .insert(integration)
@@ -57,7 +49,7 @@ const insertRow = async (config: { folderId: string }) => {
         capabilityId: 'google-drive',
         version: '0.1.0',
         enabled: true,
-        config,
+        config: {},
       })
       .returning()
   ).at(0)
@@ -66,9 +58,9 @@ const insertRow = async (config: { folderId: string }) => {
 }
 
 describe('google-drive with the fakes on', () => {
-  it('loads with no connection and lists the seeded data room with paths', async () => {
+  it('loads with no connection and reads the seeded data room', async () => {
     const root = pluginsRootWith('google-drive', ['google-drive'])
-    const row = await insertRow({ folderId: 'dataroom' })
+    const row = await insertRow()
     const fakes = cassetteProviders()
     const { loaded, verdicts } = await Effect.runPromise(
       reconcilePlugins({ pluginsRoot: root, only: 'google-drive', fakes }),
@@ -76,31 +68,29 @@ describe('google-drive with the fakes on', () => {
     expect(verdicts.map((v) => [v.id, v.status, v.reason])).toEqual([
       ['google-drive', 'enabled', null],
     ])
-    const lines: Array<string> = []
-    const host = makePluginHost({
-      enqueue: NoEnqueue,
-      fakes,
-      sink: (_, line) => void lines.push(line),
-    })
+    const host = makePluginHost({ enqueue: NoEnqueue, fakes })
     hosts.push(host)
     await Effect.runPromise(host.wire(loaded))
-    const exit = await Effect.runPromiseExit(
-      host.invoke(row.id, 'list', { cursor: null }),
+    // Any connection id: the stand-in's token answers whatever Secrets is bound to.
+    const listed = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { source } = yield* storageSourceFor(
+            host,
+            { integrationId: row.id, connectionId: randomUUID() },
+            { fakes },
+          )
+          const room = yield* source.getFolder('dataroom')
+          const page = yield* source.listFolder('dataroom')
+          return {
+            path: [...room.parents.map((p) => p.name), room.name].join('/'),
+            names: page.entries.map((e) => e.name),
+          }
+        }),
+      ),
     )
-    if (Exit.isFailure(exit)) throw new Error(Cause.pretty(exit.cause))
-    expect(exit.value).toEqual({ nextCursor: null })
-    const paths = lines
-      .filter((l) => l.startsWith('[plugin:google-drive] entry '))
-      .map(
-        (l) =>
-          Schema.decodeUnknownSync(Schema.Struct({ path: Schema.String }))(
-            JSON.parse(l.slice('[plugin:google-drive] entry '.length)),
-          ).path,
-      )
-    expect(paths).toContain(
-      'My Drive/Acme Data Room/02 Finance/Board/Minutes Q3.pdf',
-    )
-    expect(paths).toHaveLength(17)
+    expect(listed.path).toBe('My Drive/Acme Data Room')
+    expect(listed.names).toContain('02 Finance')
     // Every request went to the fake, with the fake's token.
     const api = fakes.api('google-drive')
     expect(api?.requests.length).toBeGreaterThan(0)
@@ -159,7 +149,7 @@ describe('google-drive with the fakes on', () => {
 describe('google-drive with the fakes off', () => {
   it('degrades with “missing connection”', async () => {
     const root = pluginsRootWith('google-drive-off', ['google-drive'])
-    await insertRow({ folderId: 'dataroom' })
+    await insertRow()
     const { verdicts } = await Effect.runPromise(
       reconcilePlugins({
         pluginsRoot: root,

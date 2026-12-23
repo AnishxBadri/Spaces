@@ -149,7 +149,7 @@ const wiredDrive = async (
         capabilityId: 'google-drive',
         version: '0.1.0',
         enabled: true,
-        config: { folderId: 'dataroom' },
+        config: {},
         connectionId: options.rowConnectionId ?? null,
       })
       .returning({ id: integration.id })

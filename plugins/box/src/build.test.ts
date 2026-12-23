@@ -73,7 +73,7 @@ describe('the box bundle', () => {
 })
 
 describe('the box manifest.json', () => {
-  it('provides a storage source over a root_readonly connection, with one schedule job', () => {
+  it('provides a storage source over a root_readonly connection, with no jobs', () => {
     const parsed = Schema.decodeUnknownSync(manifestSchema)(emitted)
     expect(parsed.id).toBe('box')
     expect(parsed.roles).toEqual(['files'])
@@ -82,35 +82,16 @@ describe('the box manifest.json', () => {
     expect(parsed.requires).toEqual({
       connection: { provider: 'box', scopes: ['root_readonly'] },
     })
-    expect(parsed.jobs).toEqual({
-      list: {
-        trigger: 'schedule',
-        schedule: '0 6 * * *',
-        uses: ['Config', 'Http', 'Secrets', 'Log'],
-      },
-    })
+    expect(parsed.jobs).toEqual({})
   })
 
-  it('carries the folder as one scalar setting', () => {
+  it('declares no settings: a folder is linked per record', () => {
+    const settings = Schema.decodeUnknownSync(manifestSchema)(emitted).settings
+    expect(settings).toMatchObject({ type: 'object' })
+    expect(settings).not.toHaveProperty('properties.folderId')
     expect(
-      Schema.decodeUnknownSync(manifestSchema)(emitted).settings,
-    ).toMatchObject({
-      type: 'object',
-      properties: {
-        folderId: { type: 'string', pattern: '^\\d+$', title: 'Folder id' },
-      },
-      required: ['folderId'],
-    })
-    expect(
-      Option.isSome(
-        Schema.decodeUnknownOption(manifest.settings)({ folderId: '1001' }),
-      ),
+      Option.isSome(Schema.decodeUnknownOption(manifest.settings)({})),
     ).toBe(true)
-    expect(
-      Option.isSome(
-        Schema.decodeUnknownOption(manifest.settings)({ folderId: 'abc' }),
-      ),
-    ).toBe(false)
   })
 
   it('has the version the package declares', () => {

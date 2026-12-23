@@ -73,7 +73,7 @@ describe('the google-drive bundle', () => {
 })
 
 describe('the google-drive manifest.json', () => {
-  it('provides a storage source over a drive.file connection, with one schedule job', () => {
+  it('provides a storage source over a drive.file connection, with no jobs', () => {
     const parsed = Schema.decodeUnknownSync(manifestSchema)(emitted)
     expect(parsed.id).toBe('google-drive')
     expect(parsed.roles).toEqual(['files'])
@@ -82,35 +82,22 @@ describe('the google-drive manifest.json', () => {
     expect(parsed.requires).toEqual({
       connection: { provider: 'google', scopes: ['drive.file'] },
     })
-    expect(parsed.jobs).toEqual({
-      list: {
-        trigger: 'schedule',
-        schedule: '0 6 * * *',
-        uses: ['Config', 'Http', 'Secrets', 'Log'],
-      },
-    })
+    expect(parsed.jobs).toEqual({})
   })
 
-  it('carries the folder as one scalar setting', () => {
-    expect(
-      Schema.decodeUnknownSync(manifestSchema)(emitted).settings,
-    ).toMatchObject({
+  it('declares the picker settings only: a folder is linked per record', () => {
+    const settings = Schema.decodeUnknownSync(manifestSchema)(emitted).settings
+    expect(settings).toMatchObject({
       type: 'object',
       properties: {
-        folderId: { type: 'string', pattern: '^[\\w-]+$', title: 'Folder id' },
+        pickerApiKey: { type: 'string' },
+        pickerAppId: { type: 'string' },
       },
-      required: ['folderId'],
     })
+    expect(settings).not.toHaveProperty('properties.folderId')
     expect(
-      Option.isSome(
-        Schema.decodeUnknownOption(manifest.settings)({ folderId: '0B-x_1' }),
-      ),
+      Option.isSome(Schema.decodeUnknownOption(manifest.settings)({})),
     ).toBe(true)
-    expect(
-      Option.isSome(
-        Schema.decodeUnknownOption(manifest.settings)({ folderId: "a'b" }),
-      ),
-    ).toBe(false)
   })
 
   it('has the version the package declares', () => {

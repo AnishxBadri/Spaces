@@ -52,7 +52,6 @@ MCP server (project 47, D127, D130, D131, D135): every `tools/call` a token make
 - `SPA-501` `files-phone` — the file window and the file's page at 390px: a head that clips, the rail over the body, a page that scrolls sideways. Project 40; `hitl` (where the rail goes on a phone). Parked: phones are not a focus now.
 - `SPA-508` — the Meetings page runs sideways on a phone: its bar's Filter and search overflow at 390px (Tasks shows only the tabs and `Mine · Everyone` under `md`). Project 40; `afk`. Parked: phones are not a focus now.
 - `SPA-513` — a record's folded head on a phone has no room for the record's name. Project 40; `hitl` (what the folded bar keeps on a phone). Parked: phones are not a focus now.
-- `SPA-520` — the Drive and Box plugins declare a `folderId` setting that no page edits; the settings guard carries it as its one exception. Project 40; `hitl` (whether the setting stays, and on which page).
 - `SPA-521` — a custom object's status cannot be changed after the record is created, and its chip's tooltip names a key the record lacks. Project 40; `hitl` (where it is changed).
 - `SPA-524` — a company cannot be renamed from its head, as a space can. Project 40; `hitl` (whether it should be).
 - `SPA-188` `ship-10` — install, upgrade and rollback docs. Project 16, In Progress. `docs/install.md` and `docs/upgrade.md` exist; check what is left.

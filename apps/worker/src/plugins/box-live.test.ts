@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { Cause, Effect, Exit, Layer, Schema } from 'effect'
+import { Cause, Effect, Exit, Layer } from 'effect'
 import { eq, isNotNull, sql } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { db } from '@spaces/db'
@@ -23,7 +23,7 @@ import type { FakeProviders } from './fakes/switch'
 import { makePluginHost } from './host'
 import type { PluginHost } from './host'
 import { reconcilePlugins } from './loader'
-import { storageSourcesLayer } from './storage-source'
+import { storageSourceFor, storageSourcesLayer } from './storage-source'
 import { JobContext } from '../run-job'
 import type { JobFailure, JobResult } from '../run-job'
 import { pollStorageChanges } from '../jobs/poll-storage-changes'
@@ -31,7 +31,7 @@ import { pollStorageChanges } from '../jobs/poll-storage-changes'
 /**
  * Box, the second storage source, on its real bundle: under
  * `SPACES_FAKE_PROVIDERS=1` the stand-in hands it the fake Box as its
- * transport, its list job walks the seeded data room, and core's change
+ * transport, its storage source reads the seeded data room, and core's change
  * poll — unchanged, and naming no provider — files a new file from Box's
  * events stream and re-syncs the binding when Box forgets the position.
  */
@@ -55,11 +55,16 @@ afterEach(async () => {
   for (const host of hosts.splice(0)) await Effect.runPromise(host.releaseAll())
 })
 
-const insertRow = async (config: { folderId: string }) => {
+const insertRow = async () => {
   const row = (
     await db
       .insert(integration)
-      .values({ capabilityId: 'box', version: '0.1.0', enabled: true, config })
+      .values({
+        capabilityId: 'box',
+        version: '0.1.0',
+        enabled: true,
+        config: {},
+      })
       .returning()
   ).at(0)
   if (!row) throw new Error('no row')
@@ -72,9 +77,9 @@ const succeeded = (exit: Exit.Exit<JobResult, JobFailure>): JobResult => {
 }
 
 describe('box with the fakes on', () => {
-  it('loads with no connection and lists the seeded data room with paths', async () => {
+  it('loads with no connection and reads the seeded data room', async () => {
     const root = pluginsRootWith('box', ['box'])
-    const row = await insertRow({ folderId: '1001' })
+    const row = await insertRow()
     const fakes = cassetteProviders()
     const { loaded, verdicts } = await Effect.runPromise(
       reconcilePlugins({ pluginsRoot: root, only: 'box', fakes }),
@@ -82,33 +87,30 @@ describe('box with the fakes on', () => {
     expect(verdicts.map((v) => [v.id, v.status, v.reason])).toEqual([
       ['box', 'enabled', null],
     ])
-    const lines: Array<string> = []
-    const host = makePluginHost({
-      enqueue: NoEnqueue,
-      fakes,
-      sink: (_, line) => void lines.push(line),
-    })
+    const host = makePluginHost({ enqueue: NoEnqueue, fakes })
     hosts.push(host)
     await Effect.runPromise(host.wire(loaded))
-    const exit = await Effect.runPromiseExit(
-      host.invoke(row.id, 'list', { cursor: null }),
+    // Any connection id: the stand-in's token answers whatever Secrets is bound to.
+    const listed = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { source } = yield* storageSourceFor(
+            host,
+            { integrationId: row.id, connectionId: randomUUID() },
+            { fakes },
+          )
+          const room = yield* source.getFolder('1001')
+          const page = yield* source.listFolder('1001')
+          return {
+            path: [...room.parents.map((p) => p.name), room.name].join('/'),
+            names: page.entries.map((e) => e.name),
+          }
+        }),
+      ),
     )
-    if (Exit.isFailure(exit)) throw new Error(Cause.pretty(exit.cause))
-    expect(exit.value).toEqual({ nextCursor: null })
-    const paths = lines
-      .filter((l) => l.startsWith('[plugin:box] entry '))
-      .map(
-        (l) =>
-          Schema.decodeUnknownSync(Schema.Struct({ path: Schema.String }))(
-            JSON.parse(l.slice('[plugin:box] entry '.length)),
-          ).path,
-      )
-    expect(paths).toContain(
-      'All Files/Acme Data Room/02 Finance/Board/Minutes Q3.pdf',
-    )
-    expect(paths).toContain('All Files/Acme Data Room/Investment memo.boxnote')
-    // Seventeen files and folders; the web link is not one.
-    expect(paths).toHaveLength(17)
+    expect(listed.path).toBe('All Files/Acme Data Room')
+    expect(listed.names).toContain('02 Finance')
+    expect(listed.names).toContain('Investment memo.boxnote')
     const api = fakes.box('box')
     expect(api?.requests.length).toBeGreaterThan(0)
     expect(api?.requests.every((r) => r.url.startsWith(BOX_API))).toBe(true)
@@ -118,7 +120,7 @@ describe('box with the fakes on', () => {
 describe('box with the fakes off', () => {
   it('degrades with “missing connection”', async () => {
     const root = pluginsRootWith('box-off', ['box'])
-    await insertRow({ folderId: '1001' })
+    await insertRow()
     const { verdicts } = await Effect.runPromise(
       reconcilePlugins({ pluginsRoot: root, only: 'box', fakes: null }),
     )
@@ -136,7 +138,7 @@ describe('box with the fakes off', () => {
 const wiredBox = async () => {
   const api = makeFakeBoxApi()
   const root = pluginsRootWith('poll-box', ['box'])
-  await insertRow({ folderId: '1001' })
+  await insertRow()
   const fakes: FakeProviders = {
     standIn: (pluginId) =>
       pluginId === 'box'

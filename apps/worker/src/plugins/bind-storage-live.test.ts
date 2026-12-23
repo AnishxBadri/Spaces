@@ -123,7 +123,7 @@ const wiredDrive = async (api: FakeDriveApi) => {
     capabilityId: 'google-drive',
     version: '0.1.0',
     enabled: true,
-    config: { folderId: 'dataroom' },
+    config: {},
   })
   const fakes = standInWith(api)
   const { loaded } = await Effect.runPromise(

@@ -114,7 +114,7 @@ async function wiredDrive(): Promise<{
     capabilityId: 'google-drive',
     version: '0.1.0',
     enabled: true,
-    config: { folderId: 'dataroom' },
+    config: {},
   })
   const fakes: FakeProviders = {
     standIn: (pluginId) =>

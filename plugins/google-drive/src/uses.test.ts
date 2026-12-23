@@ -1,4 +1,4 @@
-import { STORAGE_SOURCE_WITHHELD, definePlugin } from '@spaces/sdk'
+import { definePlugin } from '@spaces/sdk'
 import type {
   Ai,
   Config,
@@ -11,28 +11,25 @@ import type {
 } from '@spaces/sdk'
 import type { Effect } from 'effect'
 import { describe, expect, expectTypeOf, it } from 'vitest'
+import type { driveSource } from './drive.ts'
 import plugin, { jobs } from './index.ts'
 import { manifest } from './manifest.ts'
 
 /**
- * A storage source's ports: Config, Http, Secrets and Log, never Facts or
- * Ai — it delivers bytes and never decides filing. Typecheck checks the type
- * half.
+ * A storage source's ports: at most Config, Http, Secrets and Log, never
+ * Facts or Ai — it delivers bytes and never decides filing. Typecheck checks
+ * the type half.
  */
 type Services<T> =
   T extends Effect.Effect<unknown, unknown, infer R> ? R : never
 
-type List = Services<ReturnType<typeof jobs.list>>
+type Provider = Services<typeof driveSource>
 
 describe('the ports Google Drive is granted', () => {
-  it('are exactly the four ambient ones, for the job and the provider', () => {
-    expectTypeOf<List>().toEqualTypeOf<Config | Http | Secrets | Log>()
-    expectTypeOf<Extract<List, Facts | Ai>>().toBeNever()
-    expect([...manifest.jobs.list.uses].sort()).toEqual(
-      ['Config', 'Http', 'Log', 'Secrets'].sort(),
-    )
-    for (const withheld of STORAGE_SOURCE_WITHHELD)
-      expect(manifest.jobs.list.uses).not.toContain(withheld)
+  it('are ambient ones only, and no job asks for more', () => {
+    expectTypeOf<Provider>().toExtend<Config | Http | Secrets | Log>()
+    expectTypeOf<Extract<Provider, Facts | Ai>>().toBeNever()
+    expect(manifest.jobs).toEqual({})
   })
 
   it('hands core its provider, as a loaded bundle carries it', () => {

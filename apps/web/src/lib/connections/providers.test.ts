@@ -237,7 +237,7 @@ describe('Settings → Connections', () => {
 
 describe('the Drive file picker step', () => {
   // Google Drive's stored manifest as the loader writes it: a storage source
-  // whose `folderId` is required and set on no page.
+  // whose only settings are the picker's.
   const MANIFEST = {
     manifestVersion: 1,
     id: 'google-drive',
@@ -251,7 +251,6 @@ describe('the Drive file picker step', () => {
     settings: toJson(
       settingsJsonSchema(
         Schema.Struct({
-          folderId: Schema.String,
           pickerApiKey: Schema.optionalKey(
             Schema.String.check(Schema.isMinLength(1)),
           ),

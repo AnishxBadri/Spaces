@@ -1,4 +1,4 @@
-import { Effect, Exit, Layer } from 'effect'
+import { Effect, Layer } from 'effect'
 import {
   ConfigTest,
   DOCX_MIME,
@@ -8,7 +8,6 @@ import {
   FAKE_DRIVE_SCAN,
   FAKE_DRIVE_WRITE_FIXTURE,
   HttpFetchTest,
-  LogTest,
   SecretsTest,
   makeFakeDriveApi,
   sha256Hex,
@@ -20,7 +19,6 @@ import type { DriveApiRequest, FakeDriveApi } from '@spaces/sdk/testing'
 import type { StorageSource } from '@spaces/sdk'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { UPLOAD_CHUNK_BYTES, driveSource } from './drive.ts'
-import { jobs } from './index.ts'
 
 /**
  * The plugin's real HTTP code against the SDK's fake Drive API: the fake
@@ -510,7 +508,6 @@ describe('pickerConfig', () => {
         Layer.mergeAll(
           portsFor(api),
           ConfigTest({
-            folderId: 'dataroom',
             pickerApiKey: 'AIza-picker',
             pickerAppId: '123456789012',
           }).layer,
@@ -520,71 +517,6 @@ describe('pickerConfig', () => {
     expect(await run(configured.pickerConfig())).toMatchObject({
       developerKey: 'AIza-picker',
       appId: '123456789012',
-    })
-  })
-})
-
-describe('the list job', () => {
-  it('walks the configured folder and logs every entry with its path', async () => {
-    const api = makeFakeDriveApi()
-    const log = LogTest()
-    const exit = await Effect.runPromiseExit(
-      jobs
-        .list({ cursor: null })
-        .pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              portsFor(api),
-              ConfigTest({ folderId: 'dataroom' }).layer,
-              log.layer,
-            ),
-          ),
-        ),
-    )
-    expect(exit).toEqual(Exit.succeed({ nextCursor: null }))
-    const paths = log.lines
-      .filter((l) => l.message === 'entry')
-      .map((l) => l.fields.path)
-    expect(paths).toEqual([
-      'My Drive/Acme Data Room/01 Legal',
-      'My Drive/Acme Data Room/02 Finance',
-      'My Drive/Acme Data Room/Acme deck.pdf',
-      'My Drive/Acme Data Room/Cap table.xlsx',
-      'My Drive/Acme Data Room/Investment memo',
-      'My Drive/Acme Data Room/01 Legal/Articles of association.pdf',
-      'My Drive/Acme Data Room/01 Legal/Share purchase agreement.pdf',
-      'My Drive/Acme Data Room/01 Legal/Shareholders agreement.pdf',
-      'My Drive/Acme Data Room/01 Legal/Term sheet.pdf',
-      'My Drive/Acme Data Room/02 Finance/Board',
-      'My Drive/Acme Data Room/02 Finance/Budget 2026.xlsx',
-      'My Drive/Acme Data Room/02 Finance/Financial model.xlsx',
-      'My Drive/Acme Data Room/02 Finance/FY2025 accounts.pdf',
-      'My Drive/Acme Data Room/02 Finance/Board/Board pack Q3.pdf',
-      'My Drive/Acme Data Room/02 Finance/Board/Minutes Q1.pdf',
-      'My Drive/Acme Data Room/02 Finance/Board/Minutes Q2.pdf',
-      'My Drive/Acme Data Room/02 Finance/Board/Minutes Q3.pdf',
-    ])
-    expect(log.lines.at(-1)).toMatchObject({
-      message: 'listed',
-      fields: { entries: 17 },
-    })
-  })
-
-  it('fails permanently on a folder the connection cannot see', async () => {
-    const api = makeFakeDriveApi()
-    const job = jobs
-      .list({ cursor: null })
-      .pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            portsFor(api),
-            ConfigTest({ folderId: 'never-seeded' }).layer,
-            LogTest().layer,
-          ),
-        ),
-      )
-    expect(await failureTag(job)).toMatchObject({
-      _tag: 'JobPermanent',
     })
   })
 })
