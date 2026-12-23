@@ -32,13 +32,14 @@ import { setTermDefinitionLine } from '@spaces/core/writes/standing/write'
  * notes written there.
  */
 
-const SPACE_TREE = [
+/** The demo's spaces, parent first; the eval's demo set reads its facts here. */
+export const SPACE_TREE = [
   { slug: 'data_centers', name: 'Data centers', parent: null },
   { slug: 'cooling', name: 'Cooling', parent: 'data_centers' },
   { slug: 'immersion', name: 'Immersion cooling', parent: 'cooling' },
 ]
 
-const COMPANIES: Array<{
+export const COMPANIES: Array<{
   name: string
   domain: string
   space: string
@@ -74,7 +75,7 @@ const COMPANIES: Array<{
   },
 ]
 
-const TERMS = [
+export const TERMS = [
   {
     name: 'PUE',
     aliases: ['power usage effectiveness'],
@@ -97,6 +98,30 @@ const TERMS = [
     space: 'immersion',
   },
 ]
+
+/** The one person, at the company named. */
+export const DEMO_PERSON = {
+  name: 'Ana Ruiz',
+  email: 'ana@submer.com',
+  jobTitle: 'Co-founder & CTO',
+  company: 'Submer',
+}
+
+/** The one memo, filed in the space named. */
+export const DEMO_MEMO = {
+  title: 'Why liquid cooling, and why now',
+  space: 'cooling',
+  body:
+    'Air cooling runs out of road somewhere past 30kW of rack density, and ' +
+    'accelerator racks are already past it. That makes liquid cooling a ' +
+    'when-not-if market.\n\n' +
+    'The interesting question is which approach wins. Two-phase has the best ' +
+    'heat transfer and the worst regulatory story. Single-phase immersion is ' +
+    'duller and probably right. Direct-to-chip is the incumbents’ answer and ' +
+    'ships today.\n\n' +
+    'Watch PUE claims carefully — everyone quotes the number from their best ' +
+    'installation.',
+}
 
 /** True when there is nothing but the starter taxonomy — safe to seed. */
 export async function canSeedDemo(): Promise<boolean> {
@@ -198,8 +223,8 @@ export async function seedDemoData(
   // --- a person at a company ---------------------------------------------
   const personResult = await resolveEntity({
     kind: 'person',
-    name: 'Ana Ruiz',
-    keys: { email: 'ana@submer.com' },
+    name: DEMO_PERSON.name,
+    keys: { email: DEMO_PERSON.email },
     source: { class: 'import' },
     createdBy: userId,
   })
@@ -212,10 +237,10 @@ export async function seedDemoData(
     .update(entity)
     // Merged, so the name parts and emails the birth wrote stay.
     .set({
-      values: sql`${entity.values} || ${JSON.stringify({ job_title: 'Co-founder & CTO' })}::jsonb`,
+      values: sql`${entity.values} || ${JSON.stringify({ job_title: DEMO_PERSON.jobTitle })}::jsonb`,
     })
     .where(eq(entity.id, personResult.entityId))
-  const submerId = companyIds.get('Submer')
+  const submerId = companyIds.get(DEMO_PERSON.company)
   if (submerId) {
     await setValues({
       entityId: personResult.entityId,
@@ -253,25 +278,16 @@ export async function seedDemoData(
     .insert(entity)
     .values({
       kind: 'note',
-      canonicalName: 'Why liquid cooling, and why now',
+      canonicalName: DEMO_MEMO.title,
       sourceClass: 'import',
       createdBy: userId,
     })
     .returning({ id: entity.id })
   born.push(memoEnt.id)
-  const memoBody =
-    'Air cooling runs out of road somewhere past 30kW of rack density, and ' +
-    'accelerator racks are already past it. That makes liquid cooling a ' +
-    'when-not-if market.\n\n' +
-    'The interesting question is which approach wins. Two-phase has the best ' +
-    'heat transfer and the worst regulatory story. Single-phase immersion is ' +
-    'duller and probably right. Direct-to-chip is the incumbents’ answer and ' +
-    'ships today.\n\n' +
-    'Watch PUE claims carefully — everyone quotes the number from their best ' +
-    'installation.'
+  const memoBody = DEMO_MEMO.body
   await db.insert(note).values({
     entityId: memoEnt.id,
-    title: 'Why liquid cooling, and why now',
+    title: DEMO_MEMO.title,
     bodyMd: memoBody,
     bodyJson: memoBody.split('\n\n').map((para) => ({
       type: 'paragraph',
@@ -280,7 +296,7 @@ export async function seedDemoData(
     kind: 'memo',
     authorId: userId,
   })
-  const coolingId = spaceIds.get('cooling')
+  const coolingId = spaceIds.get(DEMO_MEMO.space)
   if (coolingId) {
     await db
       .insert(entitySpace)

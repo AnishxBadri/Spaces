@@ -19,6 +19,7 @@
     "typecheck:root": "tsc --noEmit",
     "test:root": "vitest run --config scripts/vitest.config.ts",
     "worker": "pnpm --filter @spaces/worker worker",
+    "eval:mcp": "pnpm --filter @spaces/web eval:mcp",
     "preview": "pnpm --filter @spaces/web preview",
     "bundle-plugins": "turbo run build --filter=./plugins/gmail --filter=./plugins/google-calendar --filter=./plugins/google-drive --filter=./plugins/box && pnpm --filter ./plugins/gmail --filter ./plugins/google-calendar --filter ./plugins/google-drive --filter ./plugins/box exec spaces-plugin-pack . --out ../../bundled-plugins",
     "db:migrate:run": "pnpm --filter @spaces/web db:migrate:run",
