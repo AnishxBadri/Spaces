@@ -19,9 +19,14 @@ import {
 } from '@spaces/core/import/mapping'
 import { summarizeReferences } from '@spaces/core/import/references'
 import {
+  countSpaceLabels,
+  labelKey,
+  pickSpaceLabel,
   summarizeSpaceColumn,
+  withLabelPicks,
   withSpaceLabels,
 } from '@spaces/core/import/spaces'
+import type { SpaceLabelCount } from '@spaces/core/import/spaces'
 import { createAttributeProgram } from '@spaces/core/writes/attributes/create'
 import {
   lookupReferences,
@@ -29,6 +34,7 @@ import {
   referenceLabelsOf,
 } from './references'
 import { liveImportSpaces } from './filings'
+import { labelPicksProgram } from './label-picks'
 import {
   ImportFailed,
   ImportNotFound,
@@ -55,6 +61,7 @@ import type {
 import type { ColumnSummary } from '@spaces/core/import/coerce'
 import type { ImportFailure } from './stage'
 import type { ReferenceLabel } from './references'
+import type { LanguageModel } from 'ai'
 
 /**
  * Column mapping, the wizard's second step: each source column takes one
@@ -159,24 +166,46 @@ const allCells = (batchId: string) =>
   )
 
 /**
+ * Who chose a `spaces` target, so the AI may pick for its labels; without
+ * one the labels are only matched by name.
+ */
+export type LabelAsker = {
+  userId: string
+  /** The test seam: an injected model replaces the vault lookup. */
+  model?: LanguageModel
+}
+
+/**
  * The mapping with its `spaces` columns' label maps filled against the live
- * spaces — every one, or only `column`'s. Reads the rows only when a column
- * needs them.
+ * spaces — every one, or only `column`'s — and, with an asker, the AI's
+ * confident picks laid over the labels no name matched: one call a column.
+ * Reads the rows only when a column needs them.
  */
 const fillSpaceLabels = Effect.fn('fillSpaceLabels')(function* (
   batchId: string,
   mapping: Mapping,
   column: number | null,
+  asker: LabelAsker | null,
 ) {
-  const needs = mapping.some(
-    (t, i) => t.target === 'spaces' && (column === null || column === i),
-  )
+  const filled = (i: number) => column === null || column === i
+  const needs = mapping.some((t, i) => t.target === 'spaces' && filled(i))
   if (!needs) return mapping
   const [rows, spaces] = yield* Effect.all([
     allCells(batchId),
     liveImportSpaces(),
   ])
-  return withSpaceLabels(mapping, rows, spaces, column)
+  const fitted = withSpaceLabels(mapping, rows, spaces, column)
+  if (asker === null) return fitted
+  return yield* Effect.forEach(fitted, (t, i) => {
+    if (t.target !== 'spaces' || !filled(i)) return Effect.succeed(t)
+    const open = countSpaceLabels(rows.map((r) => r.cells.at(i) ?? '')).filter(
+      (l) => t.labels[l.key] === null,
+    )
+    if (open.length === 0) return Effect.succeed(t)
+    return labelPicksProgram({ labels: open, ...asker }).pipe(
+      Effect.map((picks) => withLabelPicks(t, picks)),
+    )
+  })
 })
 
 /**
@@ -206,7 +235,10 @@ const writeMapping = (batchId: string, mapping: Mapping) =>
  * workspace has a live space. A batch already on step 2 keeps what it has.
  */
 export const beginImportMappingProgram = Effect.fn('beginImportMappingProgram')(
-  function* (batchId: string): Effect.fn.Return<Mapping, ImportFailure> {
+  function* (
+    batchId: string,
+    asker: LabelAsker | null = null,
+  ): Effect.fn.Return<Mapping, ImportFailure> {
     const { batch, object } = yield* mappableBatch(batchId)
     const width = columnCountOf(batch, yield* firstRowWidth(batchId))
     if (batch.mapping !== null) return fitMapping(batch.mapping, width)
@@ -216,7 +248,7 @@ export const beginImportMappingProgram = Effect.fn('beginImportMappingProgram')(
       autoMap(headers, object.registry, { spaces: hasSpaces }),
       width,
     )
-    const mapping = yield* fillSpaceLabels(batchId, guess, null)
+    const mapping = yield* fillSpaceLabels(batchId, guess, null, asker)
     yield* writeMapping(batchId, mapping)
     return mapping
   },
@@ -276,6 +308,7 @@ export const mapImportColumnProgram = Effect.fn('mapImportColumnProgram')(
     batchId: string
     column: number
     target: ColumnTarget
+    asker?: LabelAsker
   }): Effect.fn.Return<MapColumnResult, ImportFailure> {
     const { batch, object } = yield* mappableBatch(input.batchId)
     if (batch.mapping === null)
@@ -298,11 +331,69 @@ export const mapImportColumnProgram = Effect.fn('mapImportColumnProgram')(
       input.batchId,
       out.mapping,
       input.column,
+      input.asker ?? null,
     )
     yield* writeMapping(input.batchId, mapping)
     return { mapping, replaced: out.replaced }
   },
 )
+
+export type PickSpaceLabelInput = {
+  batchId: string
+  column: number
+  /** The label as the panel lists it; its key is taken here. */
+  label: string
+  /** Null leaves the label with no space. */
+  spaceId: string | null
+}
+
+/**
+ * The batch's mapping and the label's key, when `column` maps to Spaces on
+ * an editable batch and holds `label`; refused otherwise. Checked before
+ * anything is written for the label, a created space included.
+ */
+export const spaceLabelOf = Effect.fn('spaceLabelOf')(function* (
+  input: Pick<PickSpaceLabelInput, 'batchId' | 'column' | 'label'>,
+): Effect.fn.Return<{ mapping: Mapping; key: string }, ImportFailure> {
+  const { batch } = yield* mappableBatch(input.batchId)
+  const width = columnCountOf(batch, yield* firstRowWidth(input.batchId))
+  const mapping = fitMapping(batch.mapping ?? [], width)
+  const target = mapping.at(input.column)
+  if (target?.target !== 'spaces')
+    return yield* new ImportRefused({
+      reason: 'That column does not map to Spaces',
+    })
+  const key = labelKey(input.label)
+  if (!Object.hasOwn(target.labels, key))
+    return yield* new ImportRefused({
+      reason: `"${input.label}" is not a label in that column`,
+    })
+  return { mapping, key }
+})
+
+/**
+ * The label panel's one write: a label of a `spaces` column takes a live
+ * space, or none, and loses the AI's mark. Several labels may take one space.
+ */
+export const pickImportSpaceLabelProgram = Effect.fn(
+  'pickImportSpaceLabelProgram',
+)(function* (
+  input: PickSpaceLabelInput,
+): Effect.fn.Return<Mapping, ImportFailure> {
+  const { mapping, key } = yield* spaceLabelOf(input)
+  if (
+    input.spaceId !== null &&
+    !(yield* liveImportSpaces()).some((s) => s.id === input.spaceId)
+  )
+    return yield* new ImportRefused({
+      reason: 'That space is archived or no longer exists',
+    })
+  const next = mapping.map((t, i) =>
+    i === input.column ? pickSpaceLabel(t, key, input.spaceId) : t,
+  )
+  yield* writeMapping(input.batchId, next)
+  return next
+})
 
 export type CreateImportAttributeInput = {
   batchId: string
@@ -442,6 +533,39 @@ export type ColumnView = {
   failures: Array<{ rowNum: number; raw: string; reason: string }>
   /** What a `+ New attribute` select / multi-select is offered as options. */
   labels: { select: Array<string>; multi: Array<string> }
+  /** A `spaces` column's label panel; null on any other column. */
+  spaceLabels: Array<SpaceLabelView> | null
+}
+
+/** One label in the panel: its count, its space, and the AI's mark. */
+export type SpaceLabelView = SpaceLabelCount & {
+  spaceId: string | null
+  /** The model's confidence while the pick is still the AI's; else null. */
+  proposed: number | null
+}
+
+/** A live space the panel's picker offers, by its path. */
+export type SpaceOption = { id: string; path: string }
+
+/** Each live space by its ` › ` path, in path order. */
+function spaceOptionsOf(
+  spaces: ReadonlyArray<{ id: string; name: string; parentId: string | null }>,
+): Array<SpaceOption> {
+  const byId = new Map(spaces.map((s) => [s.id, s]))
+  const pathOf = (id: string): string => {
+    const names: Array<string> = []
+    const seen = new Set<string>()
+    let at = byId.get(id)
+    while (at && !seen.has(at.id)) {
+      seen.add(at.id)
+      names.unshift(at.name)
+      at = at.parentId === null ? undefined : byId.get(at.parentId)
+    }
+    return names.join(' › ')
+  }
+  return spaces
+    .map((s) => ({ id: s.id, path: pathOf(s.id) }))
+    .sort((a, b) => a.path.localeCompare(b.path) || a.id.localeCompare(b.id))
 }
 
 export type ImportMappingView = {
@@ -459,6 +583,8 @@ export type ImportMappingView = {
   columns: Array<ColumnView>
   /** What stops the step advancing — empty when it may. */
   problems: Array<MappingProblem>
+  /** The live spaces a label may take; empty unless a column maps to Spaces. */
+  spaces: Array<SpaceOption>
 }
 
 /**
@@ -511,7 +637,13 @@ export const loadImportMappingProgram = Effect.fn('loadImportMappingProgram')(
         const target = mapping[i]
         if (target.target === 'spaces') {
           const found = summarizeSpaceColumn(values, target.labels)
+          const proposed = target.proposed ?? {}
           return {
+            spaceLabels: countSpaceLabels(values).map((l) => ({
+              ...l,
+              spaceId: target.labels[l.key] ?? null,
+              proposed: proposed[l.key] ?? null,
+            })),
             parsed: found.found,
             unit: 'found',
             total: found.total,
@@ -546,6 +678,7 @@ export const loadImportMappingProgram = Effect.fn('loadImportMappingProgram')(
               reason: f.reason,
             })),
             labels,
+            spaceLabels: null,
           }
         }
         if (!spec || !summary)
@@ -558,6 +691,7 @@ export const loadImportMappingProgram = Effect.fn('loadImportMappingProgram')(
             failureCount: 0,
             failures: [],
             labels,
+            spaceLabels: null,
           }
         return {
           parsed: summary.parsed,
@@ -572,9 +706,13 @@ export const loadImportMappingProgram = Effect.fn('loadImportMappingProgram')(
             reason: f.reason,
           })),
           labels,
+          spaceLabels: null,
         }
       },
     )
+    const spaces = mapping.some((t) => t.target === 'spaces')
+      ? spaceOptionsOf(yield* liveImportSpaces())
+      : []
     return {
       object: {
         id: object.id,
@@ -587,6 +725,7 @@ export const loadImportMappingProgram = Effect.fn('loadImportMappingProgram')(
       mapping,
       columns,
       problems: mappingProblemsOf(mapping, registry, batch.header, summaries),
+      spaces,
     }
   },
 )

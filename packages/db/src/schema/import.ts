@@ -61,7 +61,9 @@ export type ImportBatchStatus = (typeof importBatchStatus.enumValues)[number]
  *   column becomes an `attribute` target. `options` seed a select.
  * - `spaces` — the row's record is filed into spaces. `labels` maps each
  *   distinct label (lowercased, trimmed) to a space id, or null for a label
- *   that files nothing. Any number of columns may take it.
+ *   that files nothing. Any number of columns may take it. `proposed` holds
+ *   the labels whose space the AI picked and nobody has changed since, with
+ *   the model's confidence: what the batch records as AI-proposed.
  */
 export type ImportDateOrder = 'dmy' | 'mdy'
 
@@ -84,7 +86,11 @@ export type ColumnTarget =
       options?: Array<string>
       dateOrder?: ImportDateOrder
     }
-  | { target: 'spaces'; labels: Record<string, string | null> }
+  | {
+      target: 'spaces'
+      labels: Record<string, string | null>
+      proposed?: Record<string, number>
+    }
   | LedgerTarget
 
 export type Mapping = Array<ColumnTarget>

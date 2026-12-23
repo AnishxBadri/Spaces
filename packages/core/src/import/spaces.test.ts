@@ -3,10 +3,13 @@ import { autoMap } from './mapping'
 import { foldInto } from './commit'
 import { planRows, readRow } from './plan'
 import {
+  countSpaceLabels,
   fitSpaceLabels,
+  pickSpaceLabel,
   spacesOfRow,
   summarizeSpaceColumn,
   tallySpaces,
+  withLabelPicks,
   withSpaceLabels,
 } from './spaces'
 import type { Mapping, MappingRegistry } from './mapping'
@@ -178,5 +181,83 @@ describe('the tally', () => {
       foldInto(plan({ spaces: ['fin'] }), [plan({ spaces: ['pay', 'fin'] })])
         .spaces,
     ).toEqual(['fin', 'pay'])
+  })
+})
+
+describe('the label panel', () => {
+  it('lists each label once, case aside, in its first spelling, most rows first', () => {
+    expect(
+      countSpaceLabels([
+        'fin-tech',
+        'Fintech; Climate',
+        'FINTECH',
+        'Climate, climate',
+        '',
+        'Fin-Tech',
+        'Robotics',
+      ]),
+    ).toEqual([
+      { key: 'fin-tech', label: 'fin-tech', rows: 2 },
+      { key: 'fintech', label: 'Fintech', rows: 2 },
+      { key: 'climate', label: 'Climate', rows: 2 },
+      { key: 'robotics', label: 'Robotics', rows: 1 },
+    ])
+  })
+
+  it('counts three hundred distinct labels, every one', () => {
+    const values = Array.from({ length: 300 }, (_, i) =>
+      i % 2 === 0 ? `Sector ${String(i)}` : `Sector ${String(i)}; Shared`,
+    )
+    const counts = countSpaceLabels(values)
+    expect(counts).toHaveLength(301)
+    expect(counts[0]).toEqual({ key: 'shared', label: 'Shared', rows: 150 })
+    expect(counts.at(-1)?.label).toBe('Sector 299')
+  })
+
+  it('a hand pick replaces the AI mark for that label only', () => {
+    const picked = pickSpaceLabel(
+      {
+        target: 'spaces',
+        labels: { fintech: 'fin', climate: 'cli', mars: null },
+        proposed: { fintech: 0.9, climate: 0.85 },
+      },
+      'fintech',
+      'pay',
+    )
+    expect(picked).toEqual({
+      target: 'spaces',
+      labels: { fintech: 'pay', climate: 'cli', mars: null },
+      proposed: { climate: 0.85 },
+    })
+    expect(pickSpaceLabel(picked, 'climate', null)).toEqual({
+      target: 'spaces',
+      labels: { fintech: 'pay', climate: null, mars: null },
+    })
+  })
+
+  it('ignores a label the column does not hold', () => {
+    const t = { target: 'spaces' as const, labels: { mars: null } }
+    expect(pickSpaceLabel(t, 'venus', 'fin')).toBe(t)
+  })
+
+  it('lays in only confident picks, and only over labels that matched nothing', () => {
+    expect(
+      withLabelPicks(
+        {
+          target: 'spaces',
+          labels: { fintech: 'fin', fin_tech: null, mars: null, venus: null },
+        },
+        {
+          fintech: { spaceId: 'pay', confidence: 0.99 },
+          fin_tech: { spaceId: 'fin', confidence: 0.8 },
+          mars: { spaceId: 'cli', confidence: 0.79 },
+          pluto: { spaceId: 'cli', confidence: 0.95 },
+        },
+      ),
+    ).toEqual({
+      target: 'spaces',
+      labels: { fintech: 'fin', fin_tech: 'fin', mars: null, venus: null },
+      proposed: { fin_tech: 0.8 },
+    })
   })
 })

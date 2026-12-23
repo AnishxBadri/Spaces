@@ -300,12 +300,12 @@ export const getImportMapping = createServerFn()
 export const beginImportMapping = createServerFn({ method: 'POST' })
   .validator(batchInput)
   .handler(async ({ data }) => {
-    await requireUser()
+    const u = await requireUser()
     const { beginImportMappingProgram, mappingMessage } =
       await import('../import/mapping')
     const { effectFn } = await import('./effect')
     try {
-      await effectFn(beginImportMappingProgram)(data.batchId)
+      await effectFn(beginImportMappingProgram)(data.batchId, { userId: u.id })
     } catch (failure) {
       throw new Error(mappingMessage(failure))
     }
@@ -323,7 +323,7 @@ export const mapImportColumn = createServerFn({ method: 'POST' })
     ),
   )
   .handler(async ({ data }) => {
-    await requireUser()
+    const u = await requireUser()
     const { mapImportColumnProgram, mappingMessage } =
       await import('../import/mapping')
     const { effectFn } = await import('./effect')
@@ -332,8 +332,69 @@ export const mapImportColumn = createServerFn({ method: 'POST' })
         batchId: data.batchId,
         column: data.column,
         target: toColumnTarget(data.target),
+        asker: { userId: u.id },
       })
       return { replaced: out.replaced }
+    } catch (failure) {
+      throw new Error(mappingMessage(failure))
+    }
+  })
+
+const spaceLabel = Schema.Trim.check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(500),
+)
+
+/** The label panel: one label of a Spaces column takes a space, or none. */
+export const pickImportSpaceLabel = createServerFn({ method: 'POST' })
+  .validator(
+    input(
+      Schema.Struct({
+        batchId: uuid,
+        column: columnIndex,
+        label: spaceLabel,
+        spaceId: Schema.NullOr(uuid),
+      }),
+    ),
+  )
+  .handler(async ({ data }) => {
+    await requireUser()
+    const { pickImportSpaceLabelProgram, mappingMessage } =
+      await import('../import/mapping')
+    const { effectFn } = await import('./effect')
+    try {
+      await effectFn(pickImportSpaceLabelProgram)(data)
+    } catch (failure) {
+      throw new Error(mappingMessage(failure))
+    }
+  })
+
+/**
+ * `Create space…` in the label panel: a space at the top of the tree,
+ * made now and picked for the label. Additive, as `createSpace` is.
+ */
+export const createImportLabelSpace = createServerFn({ method: 'POST' })
+  .validator(
+    input(
+      Schema.Struct({
+        batchId: uuid,
+        column: columnIndex,
+        label: spaceLabel,
+        name: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(120)),
+      }),
+    ),
+  )
+  .handler(async ({ data }) => {
+    const u = await requireUser()
+    const { createImportLabelSpaceProgram } =
+      await import('../import/label-space')
+    const { mappingMessage } = await import('../import/mapping')
+    const { effectFn } = await import('./effect')
+    try {
+      return await effectFn(createImportLabelSpaceProgram)({
+        ...data,
+        userId: u.id,
+      })
     } catch (failure) {
       throw new Error(mappingMessage(failure))
     }

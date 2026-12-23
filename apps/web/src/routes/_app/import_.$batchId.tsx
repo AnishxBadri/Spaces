@@ -35,6 +35,7 @@ import {
   ReceiptStrip,
   VoidLine,
 } from '#/components/import/commit-receipt'
+import { SpaceLabelsPanel } from '#/components/import/space-labels-panel'
 import { LedgerMappingStep } from '#/components/import/ledger-mapping'
 import { LedgerPreviewStep } from '#/components/import/ledger-preview'
 import { useConfirm } from '#/components/ui/confirm-dialog'
@@ -43,6 +44,7 @@ import {
   beginLedgerMapping,
   commitImport,
   createImportAttribute,
+  createImportLabelSpace,
   decideImportCollision,
   defineImportBatch,
   discardImportBatch,
@@ -54,6 +56,7 @@ import {
   getLedgerImport,
   listObjects,
   mapImportColumn,
+  pickImportSpaceLabel,
   planImport,
   reopenImportMapping,
   selectImportSheet,
@@ -218,6 +221,29 @@ function ImportBatchPage() {
       })
       sayReplaced(out.replaced)
       toast.success(`${draft.name} added to ${target?.plural ?? 'the object'}`)
+    })
+  }
+
+  /** The label panel: one label takes a space, or none. */
+  async function pickLabel(
+    column: number,
+    label: string,
+    spaceId: string | null,
+  ) {
+    await write(() =>
+      pickImportSpaceLabel({
+        data: { batchId: batch.id, column, label, spaceId },
+      }),
+    )
+  }
+
+  /** `Create space…`: the space exists at once, at the top of the tree. */
+  async function createLabelSpace(column: number, label: string, name: string) {
+    await write(async () => {
+      await createImportLabelSpace({
+        data: { batchId: batch.id, column, label, name },
+      })
+      toast.success(`${name} created`)
     })
   }
 
@@ -554,6 +580,19 @@ function ImportBatchPage() {
               onMap={mapColumn}
               onCreate={createAttribute}
             />
+            {mapping.columns.map((c, i) =>
+              c.spaceLabels === null ? null : (
+                <SpaceLabelsPanel
+                  key={i}
+                  columnName={columnName(i, batch.header)}
+                  labels={c.spaceLabels}
+                  spaces={mapping.spaces}
+                  disabled={busy || !staged}
+                  onPick={(label, spaceId) => void pickLabel(i, label, spaceId)}
+                  onCreate={(label, name) => createLabelSpace(i, label, name)}
+                />
+              ),
+            )}
           </>
         ) : (
           <PreviewGrid

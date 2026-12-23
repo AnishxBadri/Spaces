@@ -1,6 +1,6 @@
 import { splitImportList } from '@spaces/sdk/import-grid'
 import { slugifyAttributeName } from '../attributes/registry'
-import type { Mapping, RowPlan } from '@spaces/db/schema/import'
+import type { ColumnTarget, Mapping, RowPlan } from '@spaces/db/schema/import'
 
 /**
  * A `spaces` column: an old tool's sector or industry labels, filed as
@@ -211,4 +211,88 @@ export function withSpaceLabels(
         }
       : t,
   )
+}
+
+/** One distinct label of a `spaces` column, as the label panel lists it. */
+export type SpaceLabelCount = {
+  /** The label map's key (`labelKey`). */
+  key: string
+  /** The label as first spelled in the column. */
+  label: string
+  /** Rows holding it; a row naming it twice counts once. */
+  rows: number
+}
+
+/**
+ * Every distinct label a column's cells hold, ignoring case, in its first
+ * spelling, with its row count: most rows first, then in the order the
+ * column first names them.
+ */
+export function countSpaceLabels(
+  values: ReadonlyArray<string>,
+): Array<SpaceLabelCount> {
+  const out = new Map<string, SpaceLabelCount>()
+  for (const raw of values) {
+    const seen = new Set<string>()
+    for (const label of splitSpaceLabels(raw)) {
+      const key = labelKey(label)
+      if (key === '' || seen.has(key)) continue
+      seen.add(key)
+      const at = out.get(key)
+      if (at) at.rows += 1
+      else out.set(key, { key, label: label.trim(), rows: 1 })
+    }
+  }
+  // `sort` is stable, so equal counts keep the column's order.
+  return [...out.values()].sort((a, b) => b.rows - a.rows)
+}
+
+/**
+ * One label's space chosen by hand on a `spaces` column: the label map
+ * takes it, and the label loses the AI's mark whatever it is set to.
+ * Another target, or a key the column does not hold, is left as it was.
+ */
+export function pickSpaceLabel(
+  target: ColumnTarget,
+  key: string,
+  spaceId: string | null,
+): ColumnTarget {
+  if (target.target !== 'spaces' || !Object.hasOwn(target.labels, key))
+    return target
+  const labels = { ...target.labels, [key]: spaceId }
+  const proposed = Object.fromEntries(
+    Object.entries(target.proposed ?? {}).filter(([k]) => k !== key),
+  )
+  return Object.keys(proposed).length === 0
+    ? { target: 'spaces', labels }
+    : { target: 'spaces', labels, proposed }
+}
+
+/** An AI pick for one label: the space, and the model's confidence. */
+export type SpaceLabelPick = { spaceId: string; confidence: number }
+
+/** The confidence from which an AI pick arrives selected. */
+export const PICK_CONFIDENCE = 0.8
+
+/**
+ * A freshly filled `spaces` column with the AI's picks laid in: a label
+ * that matched nothing takes a pick at `PICK_CONFIDENCE` or above, marked
+ * as proposed. A label a space already names keeps its match.
+ */
+export function withLabelPicks(
+  target: ColumnTarget,
+  picks: Readonly<Record<string, SpaceLabelPick>>,
+): ColumnTarget {
+  if (target.target !== 'spaces') return target
+  const labels = { ...target.labels }
+  const proposed: Record<string, number> = {}
+  for (const [key, pick] of Object.entries(picks)) {
+    if (!Object.hasOwn(labels, key) || labels[key] !== null) continue
+    if (!(pick.confidence >= PICK_CONFIDENCE)) continue
+    labels[key] = pick.spaceId
+    proposed[key] = pick.confidence
+  }
+  return Object.keys(proposed).length === 0
+    ? { target: 'spaces', labels }
+    : { target: 'spaces', labels, proposed }
 }

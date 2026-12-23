@@ -529,6 +529,42 @@ const ROWS: ReadonlyArray<Row> = [
   ['getImportSpaceQuestion', 'a bad batch', { batchId: 'x' }, REFUSED],
   ['suggestImportSpaces', 'a batch', { batchId: ID }, { batchId: ID }],
   ['suggestImportSpaces', 'no batch', {}, REFUSED],
+  [
+    'pickImportSpaceLabel',
+    'a space',
+    { batchId: ID, column: 2, label: ' Fintech ', spaceId: ID2 },
+    { batchId: ID, column: 2, label: 'Fintech', spaceId: ID2 },
+  ],
+  [
+    'pickImportSpaceLabel',
+    'no space',
+    { batchId: ID, column: 2, label: 'Fintech', spaceId: null },
+    { batchId: ID, column: 2, label: 'Fintech', spaceId: null },
+  ],
+  [
+    'pickImportSpaceLabel',
+    'no space key',
+    { batchId: ID, column: 2, label: 'Fintech' },
+    REFUSED,
+  ],
+  [
+    'pickImportSpaceLabel',
+    'a blank label',
+    { batchId: ID, column: 2, label: ' ', spaceId: null },
+    REFUSED,
+  ],
+  [
+    'createImportLabelSpace',
+    'a name',
+    { batchId: ID, column: 2, label: 'fin-tech', name: ' Fintech ' },
+    { batchId: ID, column: 2, label: 'fin-tech', name: 'Fintech' },
+  ],
+  [
+    'createImportLabelSpace',
+    'a blank name',
+    { batchId: ID, column: 2, label: 'fin-tech', name: ' ' },
+    REFUSED,
+  ],
 ]
 
 describe('imports', () => {
