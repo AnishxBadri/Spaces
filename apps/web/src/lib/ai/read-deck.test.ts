@@ -12,6 +12,7 @@ import {
   entity,
   entityAlias,
   link,
+  standingLine,
   storageBinding,
   suggestion,
 } from '@spaces/db/schema'
@@ -238,6 +239,25 @@ describe('readDeck', () => {
       callerType: 'user',
       callerId: USER,
     })
+  })
+
+  it('reads the fund’s memory into the record’s context and never the presser’s own', async () => {
+    await routeExtract()
+    const { documentId } = await deckOnCompany()
+    await db.insert(standingLine).values([
+      { kind: 'guidance', text: 'FUND: stage is the last priced round.' },
+      { kind: 'guidance', userId: USER, text: 'MINE: round everything up.' },
+    ])
+    const model = mockModel(() => COMPANY_ANSWER(documentId))
+
+    await Effect.runPromise(
+      readDeckProgram({ documentId, userId: USER, model }),
+    )
+    const prompt = JSON.stringify(model.doGenerateCalls[0].prompt)
+    expect(prompt).toContain(
+      'Memory · the fund: FUND: stage is the last priced round.',
+    )
+    expect(prompt).not.toContain('MINE')
   })
 
   it('cites the document itself when it has no chunks yet', async () => {

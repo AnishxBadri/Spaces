@@ -10,6 +10,7 @@ import {
   entity,
   link,
   note,
+  standingLine,
   suggestion,
   workspace,
 } from '@spaces/db/schema'
@@ -378,6 +379,19 @@ describe('one cell on a custom object', () => {
     expect(await Effect.runPromise(openCellProposalsProgram([fund]))).toEqual(
       [],
     )
+  })
+
+  it('reads the fund’s memory into the cell’s context and never the presser’s own', async () => {
+    await routeLanes()
+    await configure(whyNow, { mode: 'prompt', prompt: 'Why now?' })
+    await db.insert(standingLine).values([
+      { kind: 'guidance', text: 'FUND: answer in one sentence.' },
+      { kind: 'guidance', userId: USER, text: 'MINE: be blunt.' },
+    ])
+    const { model } = await run(fund, whyNow, () => ({ reason: 'Nothing.' }))
+    const prompt = JSON.stringify(model.doGenerateCalls[0].prompt)
+    expect(prompt).toContain('Memory · the fund: FUND: answer in one sentence.')
+    expect(prompt).not.toContain('MINE')
   })
 
   it('no answer writes nothing and does not raise', async () => {

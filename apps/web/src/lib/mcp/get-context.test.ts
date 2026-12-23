@@ -79,3 +79,46 @@ describe('get_context with a space', () => {
     )
   })
 })
+
+describe('get_context and memory', () => {
+  it('reads its caller’s own memory, cited as theirs, and never another member’s', async () => {
+    const { standingLine } = await import('@spaces/db/schema')
+    const { user } = await import('@spaces/db/schema/auth')
+    const other = (
+      await db
+        .insert(user)
+        .values({
+          id: `ctx-other-${tag}`,
+          name: 'Other',
+          email: `ctx-other-${tag}@example.test`,
+          role: 'admin',
+        })
+        .returning({ id: user.id })
+    ).at(0)
+    if (!other) throw new Error('no user')
+    await db.insert(standingLine).values([
+      { kind: 'guidance', userId: FIXTURE_ACTOR.id, text: `Mine ${tag}.` },
+      { kind: 'guidance', userId: other.id, text: `Theirs ${tag}.` },
+    ])
+    const co = await anEntity('company', `Memco ${tag}`)
+
+    const exit = await call({ entity: co })
+    if (Exit.isFailure(exit)) throw new Error(Cause.pretty(exit.cause))
+    const out = JSON.stringify(exit.value.value)
+    expect(out).toContain(`"text":"Memory · yours: Mine ${tag}."`)
+    expect(out).toContain('"cite":"Memory · yours"')
+    expect(out).not.toContain(`Theirs ${tag}.`)
+
+    const theirs = await Effect.runPromiseExit(
+      toolRegistry.call(
+        'get_context',
+        { ...caller, userId: other.id },
+        { entity: co },
+      ),
+    )
+    if (Exit.isFailure(theirs)) throw new Error(Cause.pretty(theirs.cause))
+    const read = JSON.stringify(theirs.value.value)
+    expect(read).toContain(`Memory · yours: Theirs ${tag}.`)
+    expect(read).not.toContain(`Mine ${tag}.`)
+  })
+})

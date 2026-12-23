@@ -40,7 +40,7 @@ export type LineName = {
   personal: boolean
 }
 
-/** `Criteria · Energy › Storage`, `Guidance · the fund`, `Definition · ARR`. */
+/** `Criteria · Energy › Storage`, `Memory · the fund`, `Definition · ARR`. */
 export function lineLabel(line: LineName): string {
   switch (line.kind) {
     case 'criteria':
@@ -48,7 +48,7 @@ export function lineLabel(line: LineName): string {
     case 'definition':
       return `Definition · ${line.term ?? 'a term'}`
     case 'guidance':
-      return `Guidance · ${line.space ?? (line.personal ? 'personal' : 'the fund')}`
+      return `Memory · ${line.space ?? (line.personal ? 'yours' : 'the fund')}`
   }
 }
 

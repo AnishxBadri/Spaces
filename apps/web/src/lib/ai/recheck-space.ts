@@ -3,14 +3,12 @@ import { FAILURE_LINES } from '#/lib/failures'
 import { and, asc, desc, eq, inArray, isNull, like, ne, sql } from 'drizzle-orm'
 import type { LanguageModel } from 'ai'
 import { db } from '@spaces/db'
-import {
-  aiRun,
-  entity,
-  entitySpace,
-  standingLine,
-  suggestion,
-} from '@spaces/db/schema'
+import { aiRun, entity, entitySpace, suggestion } from '@spaces/db/schema'
 import { ref } from '@spaces/core/context/ref'
+import {
+  criteriaHistoryOn,
+  liveCriteria,
+} from '@spaces/core/writes/standing/read'
 import type { ContextItem } from '@spaces/core/context/types'
 import { JSON_SCHEMA_DRAFT } from '@spaces/core/ai/schema'
 import type { JsonSchema } from '@spaces/core/ai/schema'
@@ -122,9 +120,7 @@ const readSpace = Effect.fn('recheck.space')(function* (
       archived: boolean
     }>(sql`
       select a.entity_id as id, e.canonical_name as name,
-        (select l.text from standing_line l
-          where l.kind = 'criteria' and l.space_id = a.entity_id
-            and l.ended_at is null) as criteria,
+        ${liveCriteria(sql`a.entity_id`)} as criteria,
         a.archived_at is not null as archived
       from space s
       join space a on a.path @> s.path
@@ -141,22 +137,7 @@ const readSpace = Effect.fn('recheck.space')(function* (
     return yield* new RecheckRefused({
       message: 'An archived space is not re-checked',
     })
-  const lines = yield* query(() =>
-    db
-      .select({
-        id: standingLine.id,
-        createdAt: standingLine.createdAt,
-        endedAt: standingLine.endedAt,
-      })
-      .from(standingLine)
-      .where(
-        and(
-          eq(standingLine.kind, 'criteria'),
-          eq(standingLine.spaceId, spaceId),
-        ),
-      )
-      .orderBy(asc(standingLine.createdAt)),
-  )
+  const lines = yield* query(() => criteriaHistoryOn(db, [spaceId]))
   return {
     id: self.id,
     name: self.name,
@@ -268,21 +249,7 @@ const openRecheckCount = (spaceId: string) =>
 export const recheckOfferProgram = Effect.fn('recheckOffer')(function* (
   spaceId: string,
 ): Effect.fn.Return<RecheckOffer, RecheckQueryFailed> {
-  const lines = yield* query(() =>
-    db
-      .select({
-        id: standingLine.id,
-        createdAt: standingLine.createdAt,
-        endedAt: standingLine.endedAt,
-      })
-      .from(standingLine)
-      .where(
-        and(
-          eq(standingLine.kind, 'criteria'),
-          eq(standingLine.spaceId, spaceId),
-        ),
-      ),
-  )
+  const lines = yield* query(() => criteriaHistoryOn(db, [spaceId]))
   const [candidates, open] = yield* Effect.all([
     candidatesOf(spaceId, lines),
     openRecheckCount(spaceId),
@@ -497,6 +464,7 @@ export const recheckSpaceProgram = Effect.fn('recheckSpace')(function* (
     const context = yield* recordContextProgram({
       entityId: subject.id,
       user: { id: input.userId },
+      audience: 'shared',
       asOf: new Date().toISOString(),
       budgetChars: RECHECK_CONTEXT_CHARS,
       excludeSensitive: yield* excludeSensitiveProgram(

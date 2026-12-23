@@ -420,7 +420,13 @@ const summarizeInRun = Effect.fn('summarize.inRun')(function* (
       })
     const around = yield* assembleProgram(
       { entityId: documentId },
-      { user, asOf, budgetChars: SUMMARIZE_CONTEXT_CHARS, excludeSensitive },
+      {
+        user,
+        audience: 'shared',
+        asOf,
+        budgetChars: SUMMARIZE_CONTEXT_CHARS,
+        excludeSensitive,
+      },
     ).pipe(
       Effect.provide(SimilarLaneLive),
       Effect.mapError((cause) => new SummarizeQueryFailed({ cause })),
@@ -434,7 +440,13 @@ const summarizeInRun = Effect.fn('summarize.inRun')(function* (
     }
     const assembled = yield* assembleProgram(
       { entityId: record.id },
-      { user, asOf, budgetChars: SUMMARIZE_CONTEXT_CHARS, excludeSensitive },
+      {
+        user,
+        audience: 'shared',
+        asOf,
+        budgetChars: SUMMARIZE_CONTEXT_CHARS,
+        excludeSensitive,
+      },
     ).pipe(
       Effect.provide(SimilarLaneLive),
       Effect.mapError((cause) => new SummarizeQueryFailed({ cause })),

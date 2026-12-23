@@ -8,14 +8,13 @@ import {
   entity,
   mandate,
   note,
-  space,
-  standingLine,
   term,
 } from '@spaces/db/schema'
 import { ContextQueryFailed } from '../../context/errors'
 import { cite } from '../../context/cite'
 import type { CiteLookup, LineName } from '../../context/cite'
 import { parseRef } from '../../context/ref'
+import { linesById } from '../standing/read'
 import { pathLabel, spaceNamesAbove } from './spaces'
 
 /**
@@ -225,22 +224,7 @@ const loadRefNames = Effect.fn('loadRefNames')(function* (
   const lineOn = new Map<string, string | null>()
   const lineUuids = [...lineIds].filter((id) => UUID.test(id))
   if (lineUuids.length > 0) {
-    const rows = yield* query(() =>
-      db
-        .select({
-          id: standingLine.id,
-          kind: standingLine.kind,
-          spaceId: standingLine.spaceId,
-          termId: standingLine.termId,
-          userId: standingLine.userId,
-          path: space.path,
-          term: term.name,
-        })
-        .from(standingLine)
-        .leftJoin(space, eq(space.entityId, standingLine.spaceId))
-        .leftJoin(term, eq(term.entityId, standingLine.termId))
-        .where(inArray(standingLine.id, lineUuids)),
-    )
+    const rows = yield* query(() => linesById(db, lineUuids))
     const spaceNames = yield* spaceNamesAbove(
       rows.flatMap((r) => (r.path === null ? [] : [r.path])),
     )

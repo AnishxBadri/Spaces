@@ -12,6 +12,7 @@ import {
   entity,
   link,
   note,
+  standingLine,
   suggestion,
 } from '@spaces/db/schema'
 import { activity } from '@spaces/db/schema/activity'
@@ -468,6 +469,29 @@ describe('summarize a record', () => {
       'derived_from',
       'tagged_in',
     ])
+  })
+
+  it('reads the fund’s memory and never the asker’s own: the note is the team’s', async () => {
+    await routeSynthesize()
+    const companyId = await company()
+    const sharedId = await noteOn(companyId, 'Met the founders.', 'shared')
+    await db.insert(standingLine).values([
+      { kind: 'guidance', text: 'FUND: lead with the number.' },
+      { kind: 'guidance', userId: PROPOSER, text: 'MINE: I distrust CFOs.' },
+    ])
+    const model = mockModel(() => `Met them [note:${sharedId}].`)
+
+    await Effect.runPromise(
+      summarizeProgram({
+        recordId: companyId,
+        documentId: null,
+        userId: PROPOSER,
+        model,
+      }),
+    )
+    const prompt = JSON.stringify(model.doGenerateCalls[0].prompt)
+    expect(prompt).toContain('Memory · the fund: FUND: lead with the number.')
+    expect(prompt).not.toContain('MINE')
   })
 
   it('refuses a record the lane is not routed for, naming the lane', async () => {

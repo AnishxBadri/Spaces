@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest'
 
 /**
  * A record reads the standing lines of every space on its paths: each live
- * space's criteria nearest first, the asker's own guidance, each space's,
+ * space's criteria nearest first, the asker's own memory, each space's,
  * then the fund's, and the mandate cut to its half of the standing share.
+ * A context built for a shared result reads no person's memory, and the
+ * output check refuses one that slips through.
  * One file, so its spaces, lines and mandate meet no other file's.
  */
 
@@ -60,18 +62,38 @@ const fixtures = async () => {
         .values({ entityId: e.id, spaceId, source: 'manual' })
     return e.id
   }
-  const assemble = (entityId: string, userId = me.id, budgetChars = 8000) =>
+  const assemble = (
+    entityId: string,
+    userId = me.id,
+    audience: 'asker' | 'shared' = 'asker',
+  ) =>
     Effect.runPromise(
       assembleProgram(
         { entityId },
-        { user: { id: userId }, asOf: ASOF, budgetChars },
+        { user: { id: userId }, audience, asOf: ASOF, budgetChars: 8000 },
       ).pipe(Effect.provide(SimilarLaneEmpty)),
     )
+  const aUser = async (name: string, role = 'member') => {
+    const u = (
+      await db
+        .insert(user)
+        .values({
+          id: `lines-${name.toLowerCase()}-${tag}`,
+          name,
+          email: `lines-${name.toLowerCase()}-${tag}@example.test`,
+          role,
+        })
+        .returning({ id: user.id })
+    ).at(0)
+    if (!u) throw new Error('no user')
+    return u.id
+  }
   const context = (entityId: string) =>
     Effect.runPromise(
       recordContextProgram({
         entityId,
         user: { id: me.id },
+        audience: 'asker',
         asOf: ASOF,
         budgetChars: 8000,
       }).pipe(Effect.provide(SimilarLaneEmpty)),
@@ -83,6 +105,7 @@ const fixtures = async () => {
     entity,
     standingLine,
     user,
+    aUser,
     me,
     tag,
     aSpace,
@@ -188,7 +211,7 @@ describe('a record’s standing lines', () => {
     )
     expect(lines).toHaveLength(12)
     expect(lines.at(-1)?.text).toBe(
-      'Guidance · Health › Diagnostics: Guidance 09.',
+      'Memory · Health › Diagnostics: Guidance 09.',
     )
     expect(
       r.dropped.filter((d) => d.reason === 'standing_budget'),
@@ -226,19 +249,10 @@ describe('a record’s standing lines', () => {
     expect(m?.text.length).toBe(1200)
   })
 
-  it('reads the asker’s guidance, then each space’s nearest up, then the fund’s, and no one else’s', async () => {
+  it('reads the asker’s memory, then each space’s nearest up, then the fund’s, and no one else’s', async () => {
     const f = await fixtures()
-    const teammate = (
-      await f.db
-        .insert(f.user)
-        .values({
-          id: `lines-teammate-${f.tag}`,
-          name: 'Teammate',
-          email: `lines-teammate-${f.tag}@example.test`,
-        })
-        .returning({ id: f.user.id })
-    ).at(0)
-    if (!teammate) throw new Error('no teammate')
+    const teammate = await f.aUser('Teammate')
+    const admin = await f.aUser('Admin', 'admin')
     const top = await f.aSpace('Fintech')
     const leaf = await f.aSpace('Payments', top)
     const at = (minute: number) => new Date(Date.UTC(2026, 8, 1, 0, minute))
@@ -258,30 +272,151 @@ describe('a record’s standing lines', () => {
       },
       {
         kind: 'guidance',
-        userId: teammate.id,
+        userId: teammate,
         text: 'Theirs.',
         createdAt: at(3),
       },
       { kind: 'guidance', userId: f.me.id, text: 'Mine.', createdAt: at(4) },
     ])
     const co = await f.company('Payco', [leaf.id])
+    const spaces = [
+      'Memory · Fintech › Payments: Leaf says.',
+      'Memory · Fintech: Top says.',
+      'Memory · the fund: The fund says.',
+    ]
 
     const mine = await f.assemble(co)
     expect(ofKind(mine.items, 'guidance').map((g) => g.text)).toEqual([
-      'Guidance · personal: Mine.',
-      'Guidance · Fintech › Payments: Leaf says.',
-      'Guidance · Fintech: Top says.',
-      'Guidance · the fund: The fund says.',
+      'Memory · yours: Mine.',
+      ...spaces,
     ])
-    const theirs = await f.assemble(co, teammate.id)
+    const theirs = await f.assemble(co, teammate)
     expect(ofKind(theirs.items, 'guidance').map((g) => g.text)).toEqual([
-      'Guidance · personal: Theirs.',
-      'Guidance · Fintech › Payments: Leaf says.',
-      'Guidance · Fintech: Top says.',
-      'Guidance · the fund: The fund says.',
+      'Memory · yours: Theirs.',
+      ...spaces,
+    ])
+    // An admin reads nobody's memory but their own.
+    const admins = await f.assemble(co, admin)
+    expect(ofKind(admins.items, 'guidance').map((g) => g.text)).toEqual(spaces)
+
+    // Built for a shared result, the asker's own stays out.
+    const shared = await f.assemble(co, f.me.id, 'shared')
+    expect(ofKind(shared.items, 'guidance').map((g) => g.text)).toEqual(spaces)
+
+    // A cited line reads Memory, never its storage words.
+    const refs = ofKind(mine.items, 'guidance').map((g) => g.ref)
+    expect((await f.resolve(refs)).map((r) => r.label)).toEqual([
+      'Memory · yours',
+      'Memory · Fintech › Payments',
+      'Memory · Fintech',
+      'Memory · the fund',
     ])
 
     // Deterministic on (data, asOf, user).
     expect(await f.assemble(co)).toEqual(mine)
+  })
+
+  it('reads a space subject’s path memory nearest first, then the fund’s, the asker’s own only for them', async () => {
+    const f = await fixtures()
+    const top = await f.aSpace('Energy')
+    const mid = await f.aSpace('Storage', top)
+    const leaf = await f.aSpace('Thermal', mid)
+    await f.criteria(top.id, 'Electrons.')
+    await f.criteria(mid.id, 'Batteries.')
+    const at = (minute: number) => new Date(Date.UTC(2026, 8, 1, 0, minute))
+    await f.db.insert(f.standingLine).values([
+      { kind: 'guidance', text: `Fund ${f.tag}.`, createdAt: at(0) },
+      {
+        kind: 'guidance',
+        spaceId: top.id,
+        text: `Top ${f.tag}.`,
+        createdAt: at(1),
+      },
+      {
+        kind: 'guidance',
+        spaceId: mid.id,
+        text: `Mid ${f.tag}.`,
+        createdAt: at(2),
+      },
+      {
+        kind: 'guidance',
+        spaceId: leaf.id,
+        text: `Below ${f.tag}.`,
+        createdAt: at(3),
+      },
+      {
+        kind: 'guidance',
+        userId: f.me.id,
+        text: `Mine ${f.tag}.`,
+        createdAt: at(4),
+      },
+    ])
+
+    const asked = await f.assemble(mid.id)
+    expect(ofKind(asked.items, 'criteria').map((c) => c.text)).toEqual([
+      'Criteria · Energy: Electrons.',
+    ])
+    // Earlier cases' fund and personal lines are in the table too.
+    const ours = (
+      items: ReadonlyArray<{ kind: string; text: string; ref: string }>,
+    ) =>
+      ofKind(items, 'guidance')
+        .map((g) => g.text)
+        .filter((text) => text.includes(f.tag))
+    expect(ours(asked.items)).toEqual([
+      `Memory · yours: Mine ${f.tag}.`,
+      `Memory · Energy › Storage: Mid ${f.tag}.`,
+      `Memory · Energy: Top ${f.tag}.`,
+      `Memory · the fund: Fund ${f.tag}.`,
+    ])
+    const shared = await f.assemble(mid.id, f.me.id, 'shared')
+    expect(ours(shared.items)).toEqual([
+      `Memory · Energy › Storage: Mid ${f.tag}.`,
+      `Memory · Energy: Top ${f.tag}.`,
+      `Memory · the fund: Fund ${f.tag}.`,
+    ])
+  })
+
+  it('refuses a person’s memory forced into a shared context, or into anyone else’s', async () => {
+    const f = await fixtures()
+    const { Effect } = await import('effect')
+    const { rankChecked } = await import('./spaces')
+    const { ref } = await import('../../context/ref')
+    const teammate = await f.aUser('Other')
+    const admin = await f.aUser('Boss', 'admin')
+    const line = (
+      await f.db
+        .insert(f.standingLine)
+        .values({ kind: 'guidance', userId: f.me.id, text: 'Mine.' })
+        .returning({ id: f.standingLine.id })
+    ).at(0)
+    if (!line) throw new Error('no line')
+    const forced = [
+      {
+        ref: ref.line(line.id),
+        kind: 'guidance' as const,
+        text: 'Memory · yours: Mine.',
+        entityIds: [],
+        at: ASOF,
+        hop: 'standing' as const,
+      },
+    ]
+    const check = (userId: string, audience: 'asker' | 'shared') =>
+      Effect.runPromise(
+        rankChecked(forced, new Map(), {
+          user: { id: userId },
+          audience,
+          asOf: ASOF,
+          budgetChars: 8000,
+        }).pipe(
+          Effect.map((r) => r.items.length),
+          Effect.catchTag('ContextLeak', (e) => Effect.succeed(e.ref)),
+        ),
+      )
+
+    expect(await check(f.me.id, 'asker')).toBe(1)
+    expect(await check(f.me.id, 'shared')).toBe(ref.line(line.id))
+    expect(await check(teammate, 'asker')).toBe(ref.line(line.id))
+    expect(await check(admin, 'asker')).toBe(ref.line(line.id))
   })
 })

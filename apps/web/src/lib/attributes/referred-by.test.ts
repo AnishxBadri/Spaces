@@ -240,7 +240,12 @@ describe('deal.referred_by — backlinks', () => {
     const assembled = await Effect.runPromise(
       assembleProgram(
         { entityId: person.entityId },
-        { user: { id: actor.id }, asOf: ASOF, budgetChars: 8000 },
+        {
+          user: { id: actor.id },
+          audience: 'asker',
+          asOf: ASOF,
+          budgetChars: 8000,
+        },
       ).pipe(Effect.provide(SimilarLaneLive)),
     )
     expect(assembled.items.map((i) => i.ref)).toContain(

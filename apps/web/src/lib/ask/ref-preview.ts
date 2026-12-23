@@ -1,10 +1,11 @@
 import { Effect } from 'effect'
 import { and, desc, eq, sql } from 'drizzle-orm'
 import { db } from '@spaces/db'
-import { attributeEvent, space, standingLine, term } from '@spaces/db/schema'
+import { attributeEvent } from '@spaces/db/schema'
 import { lineLabel } from '@spaces/core/context/cite'
 import { parseRef } from '@spaces/core/context/ref'
 import { renderWikiLinks } from '@spaces/core/context/wiki-link'
+import { linesById } from '@spaces/core/writes/standing/read'
 import { canReadNoteSql } from '@spaces/core/writes/read/search'
 import { getRecordProgram } from '@spaces/core/writes/read/record'
 import { pathLabel, spaceNamesAbove } from '@spaces/core/writes/context/spaces'
@@ -21,7 +22,7 @@ import { AskQueryFailed, askQuery } from './query'
  * - `interaction:` is the start of its written-up body.
  * - `attr:` is the value as the record prints it.
  * - `line:` is a standing line's text and the day it was written, ended or
- *   live; another member's personal guidance is null.
+ *   live; another member's own memory is null.
  * Every read passes the same note and document predicate the search lanes
  * filter by, so a ref the reader may not read answers null — nor does it say
  * where the source lives. Any other ref, or one that names nothing, is null.
@@ -209,22 +210,8 @@ const lineProgram = Effect.fn('ask.refLine')(function* (
   userId: string,
   id: string,
 ) {
-  const row = (yield* askQuery(() =>
-    db
-      .select({
-        kind: standingLine.kind,
-        text: standingLine.text,
-        userId: standingLine.userId,
-        createdAt: standingLine.createdAt,
-        path: space.path,
-        term: term.name,
-      })
-      .from(standingLine)
-      .leftJoin(space, eq(space.entityId, standingLine.spaceId))
-      .leftJoin(term, eq(term.entityId, standingLine.termId))
-      .where(eq(standingLine.id, id)),
-  )).at(0)
-  // A personal guidance line is read only in its owner's questions.
+  const row = (yield* askQuery(() => linesById(db, [id]))).at(0)
+  // A person's memory is read only in their own questions.
   if (row === undefined || (row.userId !== null && row.userId !== userId))
     return null
   const path = row.path

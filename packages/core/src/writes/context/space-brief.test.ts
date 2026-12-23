@@ -323,7 +323,12 @@ describe('a space as the assembler’s subject (D71)', () => {
     return Effect.runPromise(
       assembleProgram(
         { entityId: spaceId },
-        { user: { id: me }, asOf: '2026-10-10T00:00:00Z', budgetChars: 20_000 },
+        {
+          user: { id: me },
+          audience: 'asker',
+          asOf: '2026-10-10T00:00:00Z',
+          budgetChars: 20_000,
+        },
       ).pipe(Effect.provide(SimilarLaneEmpty)),
     )
   }

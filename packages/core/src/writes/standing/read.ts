@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm'
 import type { SQL, SQLWrapper } from 'drizzle-orm'
 import type { db as Database } from '@spaces/db'
-import { standingLine } from '@spaces/db/schema'
+import { space, standingLine, term } from '@spaces/db/schema'
 
 /**
  * The one read of a live standing line, as a scalar subquery a reader drops
@@ -51,13 +51,14 @@ export const liveCriteriaOn = (db: Db, spaceIds: ReadonlyArray<string>) =>
     .orderBy(asc(standingLine.spaceId), asc(standingLine.id))
 
 /**
- * The live guidance one reader may read: their own lines, those on these
- * spaces, and the fund's. Another member's personal line is never selected.
+ * The live guidance a context may read: the lines on these spaces and the
+ * fund's, and with an `ownerId` that person's own lines too. Null reads no
+ * person's line at all. Another member's personal line is never selected.
  * By creation, then id.
  */
 export const liveGuidanceFor = (
   db: Db,
-  readerId: string,
+  ownerId: string | null,
   spaceIds: ReadonlyArray<string>,
 ) =>
   db
@@ -74,12 +75,99 @@ export const liveGuidanceFor = (
         eq(standingLine.kind, 'guidance'),
         isNull(standingLine.endedAt),
         or(
-          eq(standingLine.userId, readerId),
-          and(isNull(standingLine.userId), isNull(standingLine.spaceId)),
-          spaceIds.length === 0
-            ? undefined
-            : inArray(standingLine.spaceId, [...spaceIds]),
+          ownerId === null ? undefined : eq(standingLine.userId, ownerId),
+          and(
+            isNull(standingLine.userId),
+            spaceIds.length === 0
+              ? isNull(standingLine.spaceId)
+              : or(
+                  isNull(standingLine.spaceId),
+                  inArray(standingLine.spaceId, [...spaceIds]),
+                ),
+          ),
         ),
       ),
     )
     .orderBy(asc(standingLine.createdAt), asc(standingLine.id))
+
+/**
+ * Whose each of these lines is (null for the fund's, a space's, a
+ * criteria or a definition), ended ones too: what the context's output
+ * check re-reads rather than trusting the fetch.
+ */
+export const lineOwners = (db: Db, ids: ReadonlyArray<string>) =>
+  db
+    .select({ id: standingLine.id, userId: standingLine.userId })
+    .from(standingLine)
+    .where(inArray(standingLine.id, [...ids]))
+    .orderBy(asc(standingLine.id))
+
+/**
+ * These lines, ended ones too, with the path of the space and the name of
+ * the term each sits on: what a citation and its preview read. The caller
+ * decides whose personal line it may show.
+ */
+export const linesById = (db: Db, ids: ReadonlyArray<string>) =>
+  db
+    .select({
+      id: standingLine.id,
+      kind: standingLine.kind,
+      text: standingLine.text,
+      spaceId: standingLine.spaceId,
+      termId: standingLine.termId,
+      userId: standingLine.userId,
+      createdAt: standingLine.createdAt,
+      path: space.path,
+      term: term.name,
+    })
+    .from(standingLine)
+    .leftJoin(space, eq(space.entityId, standingLine.spaceId))
+    .leftJoin(term, eq(term.entityId, standingLine.termId))
+    .where(inArray(standingLine.id, [...ids]))
+    .orderBy(asc(standingLine.id))
+
+/**
+ * Every criteria line these spaces have held, ended ones too, with when each
+ * began and ended, oldest first within a space: whether a rejection still
+ * stands, and what a re-check was asked against, read it.
+ */
+export const criteriaHistoryOn = (db: Db, spaceIds: ReadonlyArray<string>) =>
+  db
+    .select({
+      id: standingLine.id,
+      spaceId: standingLine.spaceId,
+      createdAt: standingLine.createdAt,
+      endedAt: standingLine.endedAt,
+    })
+    .from(standingLine)
+    .where(
+      and(
+        eq(standingLine.kind, 'criteria'),
+        inArray(standingLine.spaceId, [...spaceIds]),
+      ),
+    )
+    .orderBy(asc(standingLine.spaceId), asc(standingLine.createdAt))
+
+/**
+ * The live line at one address, locked for the writer's supersede: run it
+ * inside the write transaction.
+ */
+export const liveLineForUpdate = (
+  db: Db,
+  a:
+    | { kind: 'criteria'; spaceId: string }
+    | { kind: 'definition'; termId: string },
+) =>
+  db
+    .select({ id: standingLine.id, text: standingLine.text })
+    .from(standingLine)
+    .where(
+      and(
+        eq(standingLine.kind, a.kind),
+        a.kind === 'criteria'
+          ? eq(standingLine.spaceId, a.spaceId)
+          : eq(standingLine.termId, a.termId),
+        isNull(standingLine.endedAt),
+      ),
+    )
+    .for('update')

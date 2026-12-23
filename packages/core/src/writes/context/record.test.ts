@@ -77,6 +77,7 @@ describe('recordContextProgram', () => {
         recordContextProgram({
           entityId: co.entityId,
           user: { id: userId },
+          audience: 'asker',
           asOf: ASOF,
           budgetChars: 8000,
         }).pipe(Effect.provide(SimilarLaneEmpty)),
@@ -126,6 +127,7 @@ describe('recordContextProgram', () => {
       recordContextProgram({
         entityId: bare.id,
         user: { id: me.id },
+        audience: 'asker',
         asOf: ASOF,
         budgetChars: 8000,
       }).pipe(Effect.provide(SimilarLaneEmpty)),
@@ -145,6 +147,7 @@ describe('recordContextProgram', () => {
       recordContextProgram({
         entityId: randomUUID(),
         user: { id: me.id },
+        audience: 'asker',
         asOf: ASOF,
         budgetChars: 8000,
       }).pipe(Effect.provide(SimilarLaneEmpty)),

@@ -118,7 +118,12 @@ const climb = async (entityId: string) =>
     await Effect.runPromise(
       assembleProgram(
         { entityId },
-        { user: { id: me }, asOf: '2026-10-10T00:00:00Z', budgetChars: 8000 },
+        {
+          user: { id: me },
+          audience: 'asker',
+          asOf: '2026-10-10T00:00:00Z',
+          budgetChars: 8000,
+        },
       ).pipe(Effect.provide(SimilarLaneLive)),
     )
   ).items.map((i) => i.ref)

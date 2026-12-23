@@ -564,6 +564,7 @@ describe('a synced body private to its owner', () => {
         { entityId: acme },
         {
           user: { id: TEAMMATE.id },
+          audience: 'asker',
           asOf: new Date().toISOString(),
           budgetChars: 16_000,
           taskText: TOKEN,

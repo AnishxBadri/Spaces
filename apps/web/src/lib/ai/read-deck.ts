@@ -502,6 +502,7 @@ const readDeckInRun = Effect.fn('readDeck.inRun')(function* (
         : yield* recordContextProgram({
             entityId: target.id,
             user: { id: input.userId },
+            audience: 'shared',
             asOf,
             budgetChars: READ_DECK_CONTEXT_CHARS,
             excludeSensitive: yield* excludeSensitiveProgram(

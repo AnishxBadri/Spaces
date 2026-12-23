@@ -1,16 +1,13 @@
 import { Effect, Option, Schema } from 'effect'
 import { FAILURE_LINES } from '#/lib/failures'
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
+import { and, asc, eq, isNull } from 'drizzle-orm'
 import type { LanguageModel } from 'ai'
 import { db } from '@spaces/db'
+import { entity, entitySpace, space, suggestion } from '@spaces/db/schema'
 import {
-  entity,
-  entitySpace,
-  space,
-  standingLine,
-  suggestion,
-} from '@spaces/db/schema'
-import { liveCriteria } from '@spaces/core/writes/standing/read'
+  criteriaHistoryOn,
+  liveCriteria,
+} from '@spaces/core/writes/standing/read'
 import { readSpaceTagPayload } from '@spaces/core/ai/space-tag'
 import type { SpaceTagPayload } from '@spaces/core/ai/space-tag'
 import { JSON_SCHEMA_DRAFT } from '@spaces/core/ai/schema'
@@ -474,21 +471,7 @@ const blockedFor = (entityId: string) =>
       ),
     ]
     const lines =
-      rejectedIn.length === 0
-        ? []
-        : await db
-            .select({
-              spaceId: standingLine.spaceId,
-              createdAt: standingLine.createdAt,
-              endedAt: standingLine.endedAt,
-            })
-            .from(standingLine)
-            .where(
-              and(
-                eq(standingLine.kind, 'criteria'),
-                inArray(standingLine.spaceId, rejectedIn),
-              ),
-            )
+      rejectedIn.length === 0 ? [] : await criteriaHistoryOn(db, rejectedIn)
     const out = new Map<string, string>()
     for (const p of proposals) {
       const blocks =
@@ -569,6 +552,7 @@ const suggestSpacesInRun = Effect.fn('suggestSpaces.inRun')(function* (
   const context = yield* recordContextProgram({
     entityId: record.id,
     user: { id: input.userId },
+    audience: 'shared',
     asOf: input.asOf ?? new Date().toISOString(),
     budgetChars: SUGGEST_SPACES_CONTEXT_CHARS,
     excludeSensitive: yield* excludeSensitiveProgram(

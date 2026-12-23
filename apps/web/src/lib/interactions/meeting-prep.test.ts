@@ -15,6 +15,7 @@ import {
   link,
   note,
   space,
+  standingLine,
 } from '@spaces/db/schema'
 import { user } from '@spaces/db/schema/auth'
 import { FIXTURE_ACTOR } from '../../../vitest.seed'
@@ -218,6 +219,35 @@ describe('Prep', () => {
       .from(link)
       .where(and(eq(link.fromEntityId, noteId), eq(link.relation, 'tagged_in')))
     expect(filed.map((f) => f.to).sort()).toEqual([flent, other].sort())
+  })
+
+  it('reads the fund’s memory into the brief and never the reader’s own', async () => {
+    await run(
+      setAiRouteProgram({
+        lane: 'synthesize',
+        sensitivity: 'normal',
+        provider: 'anthropic',
+        model: 'claude-opus-5',
+      }),
+    )
+    const flent = await aCompany('Memflent')
+    await aSharedNoteOn(flent, 'Raising a seed.')
+    const id = await aMeeting('Memflent intro', [flent])
+    await db.insert(standingLine).values([
+      { kind: 'guidance', text: 'FUND: open with the ask.' },
+      {
+        kind: 'guidance',
+        userId: FIXTURE_ACTOR.id,
+        text: 'MINE: skip the pleasantries.',
+      },
+    ])
+    const model = streamingModel(['Brief.'])
+    await collect(
+      prepEvents({ userId: FIXTURE_ACTOR.id, interactionId: id, model }),
+    )
+    const prompt = JSON.stringify(model.doStreamCalls[0].prompt)
+    expect(prompt).toContain('Memory · the fund: FUND: open with the ask.')
+    expect(prompt).not.toContain('MINE')
   })
 
   it('records the call’s usage when the reader cancels mid-way or before any text', async () => {

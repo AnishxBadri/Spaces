@@ -369,6 +369,7 @@ describe('the assembler over chunked notes', () => {
           { entityId: deal },
           {
             user: { id: userId },
+            audience: 'asker',
             asOf: ASOF,
             budgetChars: 20_000,
             taskText: 'founders not ready chillers',

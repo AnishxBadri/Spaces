@@ -1,6 +1,7 @@
-import { and, eq, isNull } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import type { db } from '@spaces/db'
 import { space, standingLine, term } from '@spaces/db/schema'
+import { liveLineForUpdate } from './read'
 
 /**
  * The only code that inserts into or updates `standing_line` (a fence test
@@ -23,11 +24,6 @@ export type LineChange = {
 
 type Address =
   { kind: 'criteria'; spaceId: string } | { kind: 'definition'; termId: string }
-
-const addressed = (a: Address) =>
-  a.kind === 'criteria'
-    ? eq(standingLine.spaceId, a.spaceId)
-    : eq(standingLine.termId, a.termId)
 
 async function lockOwner(tx: Tx, a: Address): Promise<boolean> {
   const rows =
@@ -53,19 +49,7 @@ async function setLine(
 ): Promise<LineChange | null> {
   if (!(await lockOwner(tx, a))) return null
   const next = text.trim() === '' ? null : text.trim()
-  const live = (
-    await tx
-      .select({ id: standingLine.id, text: standingLine.text })
-      .from(standingLine)
-      .where(
-        and(
-          eq(standingLine.kind, a.kind),
-          addressed(a),
-          isNull(standingLine.endedAt),
-        ),
-      )
-      .for('update')
-  ).at(0)
+  const live = (await liveLineForUpdate(tx, a)).at(0)
   const from = live?.text ?? null
   if (from === next) return { from, to: next, changed: false }
 

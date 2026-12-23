@@ -212,6 +212,8 @@ const getContext = defineTool({
       return yield* recordContextProgram({
         entityId,
         user: me,
+        // Ask and a token both act as one person, who alone reads the answer.
+        audience: 'asker',
         asOf: new Date().toISOString(),
         budgetChars: budget ?? DEFAULT_BUDGET_CHARS,
         similar: false,

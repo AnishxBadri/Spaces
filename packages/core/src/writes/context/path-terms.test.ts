@@ -95,7 +95,13 @@ const fixtures = async () => {
     Effect.runPromise(
       assembleProgram(
         { entityId },
-        { user: { id: me.id }, asOf: ASOF, budgetChars: 8000, ...opts },
+        {
+          user: { id: me.id },
+          audience: 'asker',
+          asOf: ASOF,
+          budgetChars: 8000,
+          ...opts,
+        },
       ).pipe(Effect.provide(SimilarLaneEmpty)),
     )
   const context = (entityId: string, opts: { taskText?: string } = {}) =>
@@ -103,6 +109,7 @@ const fixtures = async () => {
       recordContextProgram({
         entityId,
         user: { id: me.id },
+        audience: 'asker',
         asOf: ASOF,
         budgetChars: 8000,
         ...opts,
@@ -222,6 +229,7 @@ describe('terms along a record’s paths', () => {
         { entityId: co },
         {
           user: { id: 'nobody' },
+          audience: 'asker',
           asOf: ASOF,
           budgetChars: 8000,
           space: randomUUID(),

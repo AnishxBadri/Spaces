@@ -178,6 +178,7 @@ describe('document.embed with no pin', () => {
       recordContextProgram({
         entityId: company.id,
         user: { id: FIXTURE_ACTOR.id },
+        audience: 'asker',
         asOf: '2026-09-23T00:00:00Z',
         budgetChars: 20_000,
       }).pipe(Effect.provide(SimilarLaneEmpty)),

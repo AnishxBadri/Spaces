@@ -15,6 +15,7 @@ import {
   workspace,
 } from '@spaces/db/schema'
 import { readSpaceTagPayload } from '@spaces/core/ai/space-tag'
+import { resolveRefsProgram } from '@spaces/core/writes/context/names'
 import { QUEUES } from '@spaces/core/queue/names'
 import { FIXTURE_ACTOR } from '../../vitest.seed'
 import { enqueued } from '#web/test/queue-stub'
@@ -222,6 +223,31 @@ describe('suggest spaces — the walk', () => {
     for (const r of await spaceTagsOf(company)) expect(r.status).toBe('open')
     // Nothing is tagged until a person accepts.
     expect(await tagsOf(company)).toEqual([])
+  })
+
+  it('reads the fund’s memory, cited as Memory, and never the presser’s own', async () => {
+    await routeClassify()
+    await db.insert(standingLine).values([
+      { kind: 'guidance', text: `FUND ${tag}: hardware is fine.` },
+      { kind: 'guidance', userId: USER, text: `MINE ${tag}: no hardware.` },
+    ])
+    const { result, model } = await run(
+      company,
+      downToGrid({ spaces: [pick(energy, 0.9)], reason: 'Energy.' }),
+    )
+    const prompts = model.doGenerateCalls.map((c) => JSON.stringify(c.prompt))
+    for (const prompt of prompts) {
+      expect(prompt).toContain(
+        `Memory · the fund: FUND ${tag}: hardware is fine.`,
+      )
+      expect(prompt).not.toContain(`MINE ${tag}`)
+    }
+    const refs = result.suggestions.at(0)?.refs ?? []
+    const labels = (await Effect.runPromise(resolveRefsProgram(refs))).map(
+      (r) => r.label,
+    )
+    expect(labels).toContain('Memory · the fund')
+    expect(labels).not.toContain('Memory · yours')
   })
 
   it('the run on the Usage page links to both proposals it wrote', async () => {

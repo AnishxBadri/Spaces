@@ -10,21 +10,24 @@ import { ref } from '../../context/ref'
 import { defsOfObjects, keyValuesLine, stageIndex } from './position'
 import { spaceSubjectProgram } from './space-brief'
 import {
+  criteriaLinesOf,
   liveChainOf,
   mandateCandidate,
+  memoryLinesOf,
   nearestFirst,
   pathTerms,
   query,
   rankChecked,
   revealed,
-  standingLinesOf,
 } from './spaces'
-import type { NoteGate } from './spaces'
+import type { ContextAudience, NoteGate } from './spaces'
 
 /**
  * A space as the assembler's subject: its path, criteria, subspace tree
  * with counts, companies grouped by stage, memos, its ancestors' criteria,
- * its path's terms and the workspace-wide terms the question names.
+ * its path's memory and the fund's (the asker's own first when it is for
+ * them alone), its path's terms and the workspace-wide terms the question
+ * names.
  * - Read as the asker: memos by `canRead`; nothing sensitive is cut, the
  *   result is marked sensitive instead and its egress gate decides.
  * - Every piece is a candidate, ranked and capped like any other.
@@ -55,6 +58,8 @@ export const assembleSpaceProgram = Effect.fn('assembleSpaceProgram')(
     spaceId: string,
     opts: {
       user: { id: string }
+      /** Whose memory it may read, as `AssembleOptions.audience`. */
+      audience: ContextAudience
       asOf: string
       budgetChars: number
       /** The question's text: a workspace-wide term it names enters. */
@@ -204,7 +209,7 @@ export const assembleSpaceProgram = Effect.fn('assembleSpaceProgram')(
       })
     }
 
-    // ---------- standing: the mandate, the ancestors' criteria, terms ----------
+    // ---------- standing: the mandate, the path's lines, terms ----------
     const mandate = yield* mandateCandidate(opts.user.id, noteRows)
     if (mandate !== null) candidates.push(mandate)
     const own = (yield* query(() =>
@@ -213,15 +218,15 @@ export const assembleSpaceProgram = Effect.fn('assembleSpaceProgram')(
     if (own !== undefined) {
       const chain = yield* liveChainOf([own.path])
       // Its own criteria is a hop-0 fact above; its ancestors' stand, nearest
-      // first, as they would for a company filed here.
+      // first, as they would for a company filed here. Memory reads its whole
+      // path, its own first, then the fund's.
+      const path = nearestFirst(chain, [own.path])
       candidates.push(
-        ...(yield* standingLinesOf(
-          nearestFirst(
-            chain.filter((s) => s.id !== id),
-            [own.path],
-          ),
-          { readerId: opts.user.id, guidance: false },
-        )),
+        ...(yield* criteriaLinesOf(path.filter((s) => s.id !== id))),
+        ...(yield* memoryLinesOf(path, {
+          readerId: opts.user.id,
+          audience: opts.audience,
+        })),
       )
       // Every term on its path, the nearer shadowing; a workspace-wide one
       // when the question or its own criteria names it.

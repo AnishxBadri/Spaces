@@ -522,6 +522,7 @@ const attributeRunInRun = Effect.fn('attributeRun.inRun')(function* (
   const context = yield* recordContextProgram({
     entityId: record.id,
     user: { id: input.userId },
+    audience: 'shared',
     asOf: input.asOf ?? new Date().toISOString(),
     budgetChars: ATTRIBUTE_RUN_CONTEXT_CHARS,
     excludeSensitive: yield* excludeSensitiveProgram(

@@ -56,7 +56,7 @@ import {
   sensitiveChecked,
   standingLinesOf,
 } from './spaces'
-import type { NoteGate } from './spaces'
+import type { ContextAudience, NoteGate } from './spaces'
 
 /**
  * The assembler, fetch half: walks the graph from one record, renders every
@@ -73,11 +73,18 @@ import type { NoteGate } from './spaces'
  */
 
 export { ContextEntityNotFound, ContextLeak, ContextQueryFailed }
+export type { ContextAudience }
 
 export type AssembleScope = { entityId: string }
 
 export type AssembleOptions = {
   user: { id: string }
+  /**
+   * Who will read the result, and so whose memory it may read: `asker` for
+   * the asker alone, `shared` for anything others read. No default, so a
+   * new caller has to choose.
+   */
+  audience: ContextAudience
   /** ISO 8601 — the only clock. */
   asOf: string
   budgetChars: number
@@ -814,12 +821,12 @@ export const assembleProgram = Effect.fn('assembleProgram')(function* (
     opts.space === undefined
       ? { chain, filed: tags.map((t) => t.path) }
       : yield* askedFrom(opts.space)
-  // Criteria and guidance flow down the tree: every live space on every
+  // Criteria and memory flow down the tree: every live space on every
   // path speaks, nearest first.
   candidates.push(
     ...(yield* standingLinesOf(nearestFirst(along.chain, along.filed), {
       readerId: userId,
-      guidance: true,
+      audience: opts.audience,
     })),
   )
   candidates.push(

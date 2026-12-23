@@ -156,6 +156,7 @@ const assemble = (
       { entityId },
       {
         user: { id: opts.userId ?? FIXTURE_ACTOR.id },
+        audience: 'asker',
         asOf: ASOF,
         budgetChars: opts.budgetChars ?? 8000,
         ...(opts.similar === undefined ? {} : { similar: opts.similar }),

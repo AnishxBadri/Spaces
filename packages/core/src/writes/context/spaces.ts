@@ -22,6 +22,7 @@ import { fmtMoney } from '../../portfolio/format'
 import { canRead } from '../../read-policy'
 import { documentWidenedSql, noteWidenedSql } from '../read/can-read-sql'
 import {
+  lineOwners,
   liveCriteriaOn,
   liveDefinition,
   liveGuidanceFor,
@@ -131,65 +132,134 @@ export const nearestFirst = <TSpace extends { path: string }>(
     .map((x) => x.s)
 }
 
-/** What a criteria or guidance line enters as, before the ranker's share. */
+/** What a criteria or memory line enters as, before the ranker's share. */
 export const LINE_MAX = 280
 
 /**
- * The standing lines a question reads from some spaces, as standing items:
- * - each space's live criteria, in the order given (nearest first);
- * - with `guidance`, the reader's own guidance, then each space's in the
- *   same order, then the fund's. Another member's personal line is never
- *   read.
- * Each is `Criteria · Energy › Storage: <text>`, the text cut to
- * {@link LINE_MAX}; the ranker decides how many stand.
+ * Who a context is built for, which decides whose memory it may read:
+ * - `asker`: the asker alone (Ask, and an assistant on their token). Their
+ *   own memory, then each space's, then the fund's.
+ * - `shared`: a result others will read (a proposal, a column value, a
+ *   summary, a brief). Each space's memory and the fund's, never a person's.
+ */
+export type ContextAudience = 'asker' | 'shared'
+
+/** Each space's full path in words, keyed by its id. */
+const pathLabelsOf = Effect.fn('pathLabelsOf')(function* (
+  spaces: ReadonlyArray<{ id: string; path: string }>,
+) {
+  const names = yield* spaceNamesAbove(spaces.map((s) => s.path))
+  return new Map(spaces.map((s) => [s.id, pathLabel(s.path, names)]))
+})
+
+const lineCandidate = (
+  kind: 'criteria' | 'guidance',
+  l: { id: string; text: string; createdAt: Date },
+  where: { spaceId: string | null; label: string | null; personal: boolean },
+): Candidate => ({
+  ref: ref.line(l.id),
+  kind,
+  text: `${lineLabel({ kind, space: where.label, term: null, personal: where.personal })}: ${truncate(l.text, LINE_MAX)}`,
+  entityIds: where.spaceId === null ? [] : [where.spaceId],
+  at: l.createdAt.toISOString(),
+  hop: 'standing',
+})
+
+/**
+ * Each space's live criteria, in the order given (nearest first), as
+ * standing items: `Criteria · Energy › Storage: <text>`, the text cut to
+ * {@link LINE_MAX}.
+ */
+export const criteriaLinesOf = Effect.fn('criteriaLinesOf')(function* (
+  spaces: ReadonlyArray<{ id: string; path: string }>,
+) {
+  if (spaces.length === 0) return []
+  const labelOf = yield* pathLabelsOf(spaces)
+  const criteria = yield* query(() =>
+    liveCriteriaOn(
+      db,
+      spaces.map((s) => s.id),
+    ),
+  )
+  return spaces.flatMap((s) => {
+    const c = criteria.find((r) => r.spaceId === s.id)
+    return c === undefined
+      ? []
+      : [
+          lineCandidate('criteria', c, {
+            spaceId: s.id,
+            label: labelOf.get(s.id) ?? null,
+            personal: false,
+          }),
+        ]
+  })
+})
+
+/**
+ * The memory a context reads along some spaces, as standing items: for the
+ * `asker`, their own lines first; then each space's in the order given
+ * (nearest first); then the fund's. Another member's line is never read,
+ * and a `shared` context reads no person's.
+ */
+export const memoryLinesOf = Effect.fn('memoryLinesOf')(function* (
+  spaces: ReadonlyArray<{ id: string; path: string }>,
+  opts: { readerId: string; audience: ContextAudience },
+) {
+  const labelOf = yield* pathLabelsOf(spaces)
+  const ownerId = opts.audience === 'asker' ? opts.readerId : null
+  const memory = yield* query(() =>
+    liveGuidanceFor(
+      db,
+      ownerId,
+      spaces.map((s) => s.id),
+    ),
+  )
+  const out: Array<Candidate> = []
+  if (ownerId !== null)
+    for (const g of memory)
+      if (g.userId === ownerId)
+        out.push(
+          lineCandidate('guidance', g, {
+            spaceId: null,
+            label: null,
+            personal: true,
+          }),
+        )
+  for (const s of spaces)
+    for (const g of memory)
+      if (g.userId === null && g.spaceId === s.id)
+        out.push(
+          lineCandidate('guidance', g, {
+            spaceId: s.id,
+            label: labelOf.get(s.id) ?? null,
+            personal: false,
+          }),
+        )
+  for (const g of memory)
+    if (g.userId === null && g.spaceId === null)
+      out.push(
+        lineCandidate('guidance', g, {
+          spaceId: null,
+          label: null,
+          personal: false,
+        }),
+      )
+  return out
+})
+
+/**
+ * The standing lines a record reads from some spaces: their criteria, then
+ * the memory its {@link ContextAudience} may read. The ranker decides how
+ * many stand.
  */
 export const standingLinesOf = Effect.fn('standingLinesOf')(function* (
   spaces: ReadonlyArray<{ id: string; path: string }>,
-  opts: { readerId: string; guidance: boolean },
+  opts: { readerId: string; audience: ContextAudience },
 ) {
-  const out: Array<Candidate> = []
-  const ids = spaces.map((s) => s.id)
-  const names = yield* spaceNamesAbove(spaces.map((s) => s.path))
-  const labelOf = new Map(spaces.map((s) => [s.id, pathLabel(s.path, names)]))
-  const line = (
-    kind: 'criteria' | 'guidance',
-    l: { id: string; text: string; createdAt: Date },
-    where: { spaceId: string | null; personal: boolean },
-  ): Candidate => {
-    const on =
-      where.spaceId === null ? null : (labelOf.get(where.spaceId) ?? null)
-    return {
-      ref: ref.line(l.id),
-      kind,
-      text: `${lineLabel({ kind, space: on, term: null, personal: where.personal })}: ${truncate(l.text, LINE_MAX)}`,
-      entityIds: where.spaceId === null ? [] : [where.spaceId],
-      at: l.createdAt.toISOString(),
-      hop: 'standing',
-    }
-  }
-
-  if (ids.length > 0) {
-    const criteria = yield* query(() => liveCriteriaOn(db, ids))
-    for (const s of spaces) {
-      const c = criteria.find((r) => r.spaceId === s.id)
-      if (c !== undefined)
-        out.push(line('criteria', c, { spaceId: s.id, personal: false }))
-    }
-  }
-  if (!opts.guidance) return out
-
-  const guidance = yield* query(() => liveGuidanceFor(db, opts.readerId, ids))
-  for (const g of guidance)
-    if (g.userId === opts.readerId)
-      out.push(line('guidance', g, { spaceId: null, personal: true }))
-  for (const s of spaces)
-    for (const g of guidance)
-      if (g.userId === null && g.spaceId === s.id)
-        out.push(line('guidance', g, { spaceId: s.id, personal: false }))
-  for (const g of guidance)
-    if (g.userId === null && g.spaceId === null)
-      out.push(line('guidance', g, { spaceId: null, personal: false }))
-  return out
+  return [
+    ...(yield* criteriaLinesOf(spaces)),
+    ...(yield* memoryLinesOf(spaces, opts)),
+  ]
 })
 
 /** What a term's definition enters as. */
@@ -362,15 +432,26 @@ export const mandateCandidate = Effect.fn('mandateCandidate')(function* (
 
 const MANDATE_MAX = 2000
 
+/** A line ref that could name a row; any other names nothing to check. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 /**
- * Rank, then hold the output to `canRead`: a hit means a fetch lost its
- * filter, a bug rather than a policy decision.
+ * Rank, then hold the output to `canRead` and to its audience: a private
+ * note the reader may not read, a person's memory line read by anyone else,
+ * or any person's line in a `shared` context is a leak. Line owners are
+ * re-read rather than trusted, and an admin gets no exception. A hit means
+ * a fetch lost its filter, a bug rather than a policy decision.
  */
 export const rankChecked = Effect.fn('rankChecked')(function* (
   candidates: ReadonlyArray<Candidate>,
   noteRows: ReadonlyMap<string, NoteGate>,
-  opts: { user: { id: string }; asOf: string; budgetChars: number },
-): Effect.fn.Return<RankResult, ContextLeak> {
+  opts: {
+    user: { id: string }
+    audience: ContextAudience
+    asOf: string
+    budgetChars: number
+  },
+): Effect.fn.Return<RankResult, ContextLeak | ContextQueryFailed> {
   const result = rank(candidates, {
     asOf: opts.asOf,
     budgetChars: opts.budgetChars,
@@ -384,6 +465,24 @@ export const rankChecked = Effect.fn('rankChecked')(function* (
           message: 'canRead refused an assembled item',
         })
     }
+  const lineIds = new Map<string, string>()
+  for (const item of result.items) {
+    const p = parseRef(item.ref)
+    if (p?.kind === 'line' && UUID.test(p.id)) lineIds.set(p.id, item.ref)
+  }
+  if (lineIds.size > 0)
+    for (const l of yield* query(() => lineOwners(db, [...lineIds.keys()])))
+      if (
+        l.userId !== null &&
+        (opts.audience === 'shared' || l.userId !== opts.user.id)
+      )
+        return yield* new ContextLeak({
+          ref: lineIds.get(l.id) ?? ref.line(l.id),
+          message:
+            opts.audience === 'shared'
+              ? 'A person’s memory reached a context built for a shared result'
+              : 'Another person’s memory reached a context',
+        })
   return result
 })
 

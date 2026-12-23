@@ -9,6 +9,7 @@ import type { ContextLeak } from '../../context/errors'
 import { SimilarLane } from '../../context/similar-lane'
 import type { ContextKind } from '../../context/types'
 import { assembleProgram } from './assemble'
+import type { ContextAudience } from './assemble'
 import { resolveRefsProgram } from './names'
 
 /**
@@ -52,6 +53,8 @@ export type RecordContext = {
 export type RecordContextInput = {
   entityId: string
   user: { id: string }
+  /** `AssembleOptions.audience`: whose memory the context may read. */
+  audience: ContextAudience
   /** ISO 8601 — the only clock. */
   asOf: string
   budgetChars: number
@@ -114,6 +117,7 @@ export const recordContextProgram = Effect.fn('recordContextProgram')(
       { entityId: input.entityId },
       {
         user: input.user,
+        audience: input.audience,
         asOf: input.asOf,
         budgetChars: input.budgetChars,
         similar: input.similar,

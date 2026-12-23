@@ -232,7 +232,13 @@ describe('assembleProgram', () => {
       Effect.runPromise(
         assembleProgram(
           { entityId: co.entityId },
-          { user: { id: userId }, asOf: ASOF, budgetChars: 8000, taskText },
+          {
+            user: { id: userId },
+            audience: 'asker',
+            asOf: ASOF,
+            budgetChars: 8000,
+            taskText,
+          },
         ).pipe(Effect.provide(SimilarLaneEmpty)),
       )
     const mine = await run(me.id)
@@ -409,7 +415,12 @@ describe('assembleProgram', () => {
     const result = await Effect.runPromise(
       assembleProgram(
         { entityId: seed },
-        { user: { id: me.id }, asOf: ASOF, budgetChars: 20_000 },
+        {
+          user: { id: me.id },
+          audience: 'asker',
+          asOf: ASOF,
+          budgetChars: 20_000,
+        },
       ).pipe(Effect.provide(SimilarLaneEmpty)),
     )
     const positions = result.items.filter((x) => x.ref.endsWith(':path'))
@@ -488,7 +499,13 @@ describe('assembleProgram', () => {
       Effect.runPromise(
         assembleProgram(
           { entityId: doc.id },
-          { user: { id: me.id }, asOf: ASOF, budgetChars: 8000, taskText },
+          {
+            user: { id: me.id },
+            audience: 'asker',
+            asOf: ASOF,
+            budgetChars: 8000,
+            taskText,
+          },
         ).pipe(Effect.provide(SimilarLaneEmpty)),
       )
     const plain = await assemble()
@@ -550,7 +567,7 @@ describe('assembleProgram', () => {
       Effect.runPromise(
         assembleProgram(
           { entityId: co.id },
-          { user: { id: me.id }, asOf, budgetChars: 8000 },
+          { user: { id: me.id }, audience: 'asker', asOf, budgetChars: 8000 },
         ).pipe(Effect.provide(SimilarLaneEmpty)),
       )
     const scoreAt = async (asOf: string) =>
@@ -603,7 +620,12 @@ describe('assembleProgram', () => {
       Effect.runPromise(
         assembleProgram(
           { entityId },
-          { user: { id: me.id }, asOf: ASOF, budgetChars: 8000 },
+          {
+            user: { id: me.id },
+            audience: 'asker',
+            asOf: ASOF,
+            budgetChars: 8000,
+          },
         ).pipe(Effect.provide(SimilarLaneEmpty)),
       )
 
@@ -671,7 +693,13 @@ describe('assembleProgram', () => {
     const exit = await Effect.runPromiseExit(
       assembleProgram(
         { entityId: co.id },
-        { user: { id: me.id }, asOf: ASOF, budgetChars: 8000, similar: true },
+        {
+          user: { id: me.id },
+          audience: 'asker',
+          asOf: ASOF,
+          budgetChars: 8000,
+          similar: true,
+        },
       ).pipe(Effect.provide(leaky)),
     )
     expect(Exit.isFailure(exit)).toBe(true)
@@ -731,7 +759,12 @@ describe('assembleProgram', () => {
     const result = await Effect.runPromise(
       assembleProgram(
         { entityId: co.id },
-        { user: { id: me.id }, asOf: ASOF, budgetChars: 8000 },
+        {
+          user: { id: me.id },
+          audience: 'asker',
+          asOf: ASOF,
+          budgetChars: 8000,
+        },
       ).pipe(Effect.provide(SimilarLaneEmpty)),
     )
     const refs = result.items.map((x) => x.ref)
@@ -813,6 +846,7 @@ describe('assembleProgram', () => {
           { entityId },
           {
             user: { id: me.id },
+            audience: 'asker',
             asOf: ASOF,
             budgetChars: 8000,
             similar: true,
@@ -944,6 +978,7 @@ describe('assembleProgram', () => {
         { entityId: co.entityId },
         {
           user: { id: me.id },
+          audience: 'asker',
           asOf: ASOF,
           budgetChars: 8000,
           taskText: `What is ${word}?`,

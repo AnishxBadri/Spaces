@@ -238,7 +238,13 @@ export const preparePrepProgram = Effect.fn('preparePrep')(function* (
   for (const r of meeting.records) {
     const assembled = yield* assembleProgram(
       { entityId: r.id },
-      { user: { id: input.userId }, asOf, budgetChars: per, excludeSensitive },
+      {
+        user: { id: input.userId },
+        audience: 'shared',
+        asOf,
+        budgetChars: per,
+        excludeSensitive,
+      },
     ).pipe(
       Effect.provide(SimilarLaneLive),
       Effect.mapError((cause) => new PrepQueryFailed({ cause })),

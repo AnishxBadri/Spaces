@@ -228,6 +228,7 @@ const READERS: ReadonlyArray<{
             { entityId: f.acme },
             {
               user: viewer,
+              audience: 'asker',
               asOf: new Date().toISOString(),
               budgetChars: 16_000,
               taskText: DECK_TOKEN,

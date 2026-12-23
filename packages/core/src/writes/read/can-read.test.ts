@@ -163,6 +163,7 @@ describe('the assembler reads a document through canRead', () => {
     recordContextProgram({
       entityId,
       user: viewer,
+      audience: 'asker',
       asOf: '2026-10-16',
       budgetChars: 8000,
     }).pipe(Effect.provide(SimilarLaneEmpty))

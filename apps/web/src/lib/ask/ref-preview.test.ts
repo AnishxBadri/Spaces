@@ -9,6 +9,7 @@ import {
   interactionEntity,
   link,
   note,
+  standingLine,
 } from '@spaces/db/schema'
 import { user } from '@spaces/db/schema/auth'
 import { resolveEntity } from '@spaces/core/writes/entities/resolve'
@@ -204,5 +205,27 @@ describe('previewAskRef', () => {
       await preview(ref.doc('00000000-0000-4000-8000-000000000000', 0)),
     ).toBeNull()
     expect(await preview(ref.note('not-a-uuid'))).toBeNull()
+  })
+
+  it('reads a memory line as Memory, yours only to you', async () => {
+    const lines = await db
+      .insert(standingLine)
+      .values([
+        { kind: 'guidance', text: 'Plain words.' },
+        { kind: 'guidance', userId: me, text: 'Lead with the number.' },
+      ])
+      .returning({ id: standingLine.id })
+    const [fund, mine] = lines.map((l) => ref.line(l.id))
+    expect(await preview(fund)).toMatchObject({
+      kind: 'line',
+      name: 'Memory · the fund',
+      text: 'Plain words.',
+    })
+    expect(await preview(mine)).toMatchObject({
+      kind: 'line',
+      name: 'Memory · yours',
+      text: 'Lead with the number.',
+    })
+    expect(await preview(mine, OTHER)).toBeNull()
   })
 })

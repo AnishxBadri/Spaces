@@ -65,7 +65,12 @@ describe('archiveRecordProgram / restoreRecordProgram', () => {
         await run(
           assembleProgram(
             { entityId: ada.entityId },
-            { user: { id: me.id }, asOf: ASOF, budgetChars: 20_000 },
+            {
+              user: { id: me.id },
+              audience: 'asker',
+              asOf: ASOF,
+              budgetChars: 20_000,
+            },
           ).pipe(Effect.provide(SimilarLaneEmpty)),
         )
       ).items.flatMap((i) => i.entityIds)
@@ -103,7 +108,12 @@ describe('archiveRecordProgram / restoreRecordProgram', () => {
     const own = await run(
       assembleProgram(
         { entityId: co.entityId },
-        { user: { id: me.id }, asOf: ASOF, budgetChars: 20_000 },
+        {
+          user: { id: me.id },
+          audience: 'asker',
+          asOf: ASOF,
+          budgetChars: 20_000,
+        },
       ).pipe(Effect.provide(SimilarLaneEmpty)),
     )
     expect(own.seed.id).toBe(co.entityId)
