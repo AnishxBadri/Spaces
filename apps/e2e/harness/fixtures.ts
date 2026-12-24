@@ -4,6 +4,8 @@ import type { Page } from '@playwright/test'
 import { Client } from 'pg'
 import { ENV, fromEnv } from './shared.ts'
 import type { EnvName } from './shared.ts'
+import { appendWorld, failedRuns, runJob, settle, withDb } from './sim.ts'
+import type { FailedRun, WorldLine } from './sim.ts'
 
 type Target = {
   /** Where the instance answers, `http://localhost:<port>`. */
@@ -47,6 +49,22 @@ function target(urlVar: EnvName, logVar: EnvName, dbVar: EnvName): Target {
   }
 }
 
+/** The simulation's instance (`pnpm sim` only): the app, its worker and the fakes. */
+type Sim = {
+  readonly url: string
+  /** A query session on the instance's own database. */
+  readonly db: <T>(run: (client: Client) => Promise<T>) => Promise<T>
+  /** What the outside does next: lines appended to the world file. */
+  readonly world: (lines: ReadonlyArray<WorldLine>) => void
+  /** Send a job as its schedule would, and wait for every queue to empty. */
+  readonly run: (queue: string, data?: object) => Promise<void>
+  readonly settle: () => Promise<void>
+  /** Every job run so far that failed. */
+  readonly failedRuns: () => Promise<Array<FailedRun>>
+  /** As `Target.logMark`: what the server and worker wrote since the mark. */
+  readonly logMark: () => Promise<() => Promise<string>>
+}
+
 /**
  * The two instances global setup booted: `main` has an admin, `firstRun`
  * has nobody. A spec names the one it needs; nothing is shared implicitly
@@ -61,6 +79,9 @@ export const test = base.extend<{
   imageUrl: string
   /** A page signed in as the admin global setup created. */
   adminPage: Page
+  sim: Sim
+  /** A page signed in as the simulation's owner. */
+  simPage: Page
 }>({
   // eslint-disable-next-line no-empty-pattern -- Playwright's fixture signature
   main: async ({}, provide) => {
@@ -73,6 +94,31 @@ export const test = base.extend<{
   // eslint-disable-next-line no-empty-pattern -- Playwright's fixture signature
   imageUrl: async ({}, provide) => {
     await provide(fromEnv(ENV.imageUrl))
+  },
+  // eslint-disable-next-line no-empty-pattern -- Playwright's fixture signature
+  sim: async ({}, provide) => {
+    const databaseUrl = fromEnv(ENV.simDb)
+    const logFile = fromEnv(ENV.simLog)
+    const world = fromEnv(ENV.simWorld)
+    await provide({
+      url: fromEnv(ENV.simUrl),
+      db: (run) => withDb(databaseUrl, run),
+      world: (lines) => appendWorld(world, lines),
+      run: (queue, data) => runJob(databaseUrl, queue, data),
+      settle: () => settle(databaseUrl),
+      failedRuns: () => failedRuns(databaseUrl),
+      logMark: async () => {
+        const at = (await readFile(logFile, 'utf8')).length
+        return async () => (await readFile(logFile, 'utf8')).slice(at)
+      },
+    })
+  },
+  simPage: async ({ browser }, provide) => {
+    const context = await browser.newContext({
+      storageState: fromEnv(ENV.simStorage),
+    })
+    await provide(await context.newPage())
+    await context.close()
   },
   adminPage: async ({ browser }, provide) => {
     const context = await browser.newContext({

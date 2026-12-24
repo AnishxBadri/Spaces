@@ -189,6 +189,29 @@
       ]
     },
 
+    // The simulation: `pnpm sim`, apps/e2e's third Playwright config
+    // (playwright.sim.config.ts). The built app with its worker, every
+    // outside service answered by the provider fakes; the worker loads each
+    // plugin's built bundle, so the plugins build first.
+    "sim": {
+      "dependsOn": [
+        "@spaces/web#build",
+        "@spaces/plugin-gmail#build",
+        "@spaces/plugin-google-calendar#build",
+        "@spaces/plugin-google-drive#build",
+        "@spaces/plugin-granola#build",
+        "@spaces/plugin-apollo#build",
+        "@spaces/plugin-exa#build"
+      ],
+      "cache": false,
+      "passThroughEnv": [
+        "PLAYWRIGHT_BROWSERS_PATH",
+        "PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH",
+        "CI",
+        "GITHUB_ACTIONS"
+      ]
+    },
+
     // The README and marketing captures: `pnpm screenshots`, apps/e2e's
     // second Playwright config (playwright.screenshots.config.ts). Shaped
     // exactly like `e2e` — it serves the same built app, so it depends on the

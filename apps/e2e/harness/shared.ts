@@ -22,6 +22,12 @@ export const ENV = {
   /** The screenshot pipeline's one instance. */
   shotsUrl: 'E2E_SHOTS_URL',
   shotsDb: 'E2E_SHOTS_DATABASE_URL',
+  /** The simulation's instance: the app, its worker and the provider fakes. */
+  simUrl: 'E2E_SIM_URL',
+  simDb: 'E2E_SIM_DATABASE_URL',
+  simLog: 'E2E_SIM_LOG',
+  simWorld: 'E2E_SIM_WORLD',
+  simStorage: 'E2E_SIM_STORAGE',
 } as const
 
 export type EnvName = (typeof ENV)[keyof typeof ENV]
