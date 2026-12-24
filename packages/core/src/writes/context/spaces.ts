@@ -13,7 +13,11 @@ import {
   term,
 } from '@spaces/db/schema'
 import { lineLabel } from '../../context/cite'
-import { ContextLeak, ContextQueryFailed } from '../../context/errors'
+import {
+  ContextEntityNotFound,
+  ContextLeak,
+  ContextQueryFailed,
+} from '../../context/errors'
 import { rank } from '../../context/rank'
 import type { Candidate, RankResult } from '../../context/rank'
 import { parseRef, ref } from '../../context/ref'
@@ -144,68 +148,107 @@ export const LINE_MAX = 280
  */
 export type ContextAudience = 'asker' | 'shared'
 
-/** Each space's full path in words, keyed by its id. */
-const pathLabelsOf = Effect.fn('pathLabelsOf')(function* (
-  spaces: ReadonlyArray<{ id: string; path: string }>,
-) {
-  const names = yield* spaceNamesAbove(spaces.map((s) => s.path))
-  return new Map(spaces.map((s) => [s.id, pathLabel(s.path, names)]))
-})
+/**
+ * Where a standing row comes from: a space (by its own name, and its full
+ * path in words for a citation), the reader alone, the fund, or the whole
+ * workspace for a term scoped to no space.
+ */
+export type StandingSource =
+  | { kind: 'space'; spaceId: string; name: string; label: string }
+  | { kind: 'me' }
+  | { kind: 'fund' }
+  | { kind: 'workspace' }
 
-const lineCandidate = (
-  kind: 'criteria' | 'guidance',
-  l: { id: string; text: string; createdAt: Date },
-  where: { spaceId: string | null; label: string | null; personal: boolean },
-): Candidate => ({
-  ref: ref.line(l.id),
-  kind,
-  text: `${lineLabel({ kind, space: where.label, term: null, personal: where.personal })}: ${truncate(l.text, LINE_MAX)}`,
-  entityIds: where.spaceId === null ? [] : [where.spaceId],
-  at: l.createdAt.toISOString(),
-  hop: 'standing',
-})
+/** A criteria or memory line, whole, with where it comes from. */
+export type StandingLine = {
+  id: string
+  text: string
+  createdAt: Date
+  source: StandingSource
+}
+
+/** A term that could enter, its live definition whole. */
+export type StandingTerm = {
+  id: string
+  name: string
+  definition: string
+  source: Extract<StandingSource, { kind: 'space' | 'workspace' }>
+}
 
 /**
- * Each space's live criteria, in the order given (nearest first), as
- * standing items: `Criteria · Energy › Storage: <text>`, the text cut to
- * {@link LINE_MAX}.
+ * The active mandate as it enters a context: its head line (empty when it
+ * sets nothing) and the start of its memo, with the note it lives in.
  */
-export const criteriaLinesOf = Effect.fn('criteriaLinesOf')(function* (
-  spaces: ReadonlyArray<{ id: string; path: string }>,
+export type StandingMandate = {
+  id: string
+  head: string
+  text: string
+  updatedAt: Date
+  note: NoteGate & { entityId: string }
+}
+
+/** Everything standing a context reads along some paths, in reading order. */
+export type StandingRead = {
+  mandate: StandingMandate | null
+  criteria: ReadonlyArray<StandingLine>
+  memory: ReadonlyArray<StandingLine>
+  terms: ReadonlyArray<StandingTerm>
+}
+
+/**
+ * Which terms enter: those whose name or an alias the `haystack` holds (a
+ * scoped one always with `scopedAlways`), or `all` that could.
+ */
+export type TermFilter = { haystack: string; scopedAlways: boolean } | 'all'
+
+type Spaces = ReadonlyArray<{ id: string; path: string }>
+
+/** Each space as a source, keyed by its id. */
+const spaceSourcesOf = Effect.fn('spaceSourcesOf')(function* (spaces: Spaces) {
+  const names = yield* spaceNamesAbove(spaces.map((s) => s.path))
+  return new Map(
+    spaces.map((s) => [
+      s.id,
+      {
+        kind: 'space' as const,
+        spaceId: s.id,
+        name: names.get(s.path) ?? '',
+        label: pathLabel(s.path, names),
+      },
+    ]),
+  )
+})
+
+/** Each space's live criteria, in the order given. */
+const criteriaOf = Effect.fn('criteriaOf')(function* (
+  spaces: Spaces,
+  sources: ReadonlyMap<string, StandingSource>,
 ) {
   if (spaces.length === 0) return []
-  const labelOf = yield* pathLabelsOf(spaces)
   const criteria = yield* query(() =>
     liveCriteriaOn(
       db,
       spaces.map((s) => s.id),
     ),
   )
-  return spaces.flatMap((s) => {
+  return spaces.flatMap((s): Array<StandingLine> => {
     const c = criteria.find((r) => r.spaceId === s.id)
-    return c === undefined
-      ? []
-      : [
-          lineCandidate('criteria', c, {
-            spaceId: s.id,
-            label: labelOf.get(s.id) ?? null,
-            personal: false,
-          }),
-        ]
+    const source = sources.get(s.id)
+    return c === undefined || source === undefined ? [] : [{ ...c, source }]
   })
 })
 
 /**
- * The memory a context reads along some spaces, as standing items: for the
- * `asker`, their own lines first; then each space's in the order given
- * (nearest first); then the fund's. Another member's line is never read,
- * and a `shared` context reads no person's.
+ * The memory a context reads along some spaces: for the `asker`, their own
+ * lines first; then each space's in the order given; then the fund's.
+ * Another member's line is never read, and a `shared` context reads no
+ * person's.
  */
-export const memoryLinesOf = Effect.fn('memoryLinesOf')(function* (
-  spaces: ReadonlyArray<{ id: string; path: string }>,
+const memoryOf = Effect.fn('memoryOf')(function* (
+  spaces: Spaces,
+  sources: ReadonlyMap<string, StandingSource>,
   opts: { readerId: string; audience: ContextAudience },
 ) {
-  const labelOf = yield* pathLabelsOf(spaces)
   const ownerId = opts.audience === 'asker' ? opts.readerId : null
   const memory = yield* query(() =>
     liveGuidanceFor(
@@ -214,72 +257,45 @@ export const memoryLinesOf = Effect.fn('memoryLinesOf')(function* (
       spaces.map((s) => s.id),
     ),
   )
-  const out: Array<Candidate> = []
+  const line = (
+    g: (typeof memory)[number],
+    source: StandingSource,
+  ): StandingLine => ({
+    id: g.id,
+    text: g.text,
+    createdAt: g.createdAt,
+    source,
+  })
+  const out: Array<StandingLine> = []
   if (ownerId !== null)
     for (const g of memory)
-      if (g.userId === ownerId)
-        out.push(
-          lineCandidate('guidance', g, {
-            spaceId: null,
-            label: null,
-            personal: true,
-          }),
-        )
-  for (const s of spaces)
+      if (g.userId === ownerId) out.push(line(g, { kind: 'me' }))
+  for (const s of spaces) {
+    const source = sources.get(s.id)
+    if (source === undefined) continue
     for (const g of memory)
-      if (g.userId === null && g.spaceId === s.id)
-        out.push(
-          lineCandidate('guidance', g, {
-            spaceId: s.id,
-            label: labelOf.get(s.id) ?? null,
-            personal: false,
-          }),
-        )
+      if (g.userId === null && g.spaceId === s.id) out.push(line(g, source))
+  }
   for (const g of memory)
     if (g.userId === null && g.spaceId === null)
-      out.push(
-        lineCandidate('guidance', g, {
-          spaceId: null,
-          label: null,
-          personal: false,
-        }),
-      )
+      out.push(line(g, { kind: 'fund' }))
   return out
 })
 
 /**
- * The standing lines a record reads from some spaces: their criteria, then
- * the memory its {@link ContextAudience} may read. The ranker decides how
- * many stand.
+ * The glossary a context reads along some paths:
+ * - a workspace-wide term enters when `filter` lets it;
+ * - a term scoped to a space in `chain` enters the same way; a term scoped
+ *   anywhere else never does;
+ * - two entering scoped terms that share a name (ignoring case) on one of
+ *   `filed`'s paths: the nearer space's enters, its ancestor's does not. On
+ *   two different paths both enter.
+ * By name, then id.
  */
-export const standingLinesOf = Effect.fn('standingLinesOf')(function* (
-  spaces: ReadonlyArray<{ id: string; path: string }>,
-  opts: { readerId: string; audience: ContextAudience },
-) {
-  return [
-    ...(yield* criteriaLinesOf(spaces)),
-    ...(yield* memoryLinesOf(spaces, opts)),
-  ]
-})
-
-/** What a term's definition enters as. */
-const TERM_MAX = 600
-
-/**
- * The glossary a question reads along some paths, as standing items:
- * - a workspace-wide term enters when its name or an alias appears in
- *   `haystack`;
- * - a term scoped to a space in `chain` enters the same way, or always with
- *   `scopedAlways`; a term scoped anywhere else never does;
- * - two scoped terms that share a name (ignoring case) on one of `filed`'s
- *   paths: the nearer space's enters, its ancestor's does not. On two
- *   different paths both enter.
- * A scoped term is labelled with its space: `stage (in Aerospace): …`.
- */
-export const pathTerms = Effect.fn('pathTerms')(function* (
-  chain: ReadonlyArray<{ id: string; path: string }>,
+const termsOf = Effect.fn('termsOf')(function* (
+  chain: Spaces,
   filed: ReadonlyArray<string>,
-  opts: { haystack: string; scopedAlways: boolean },
+  filter: TermFilter,
 ) {
   const chainIds = chain.map((s) => s.id)
   const rows = yield* query(() =>
@@ -303,15 +319,17 @@ export const pathTerms = Effect.fn('pathTerms')(function* (
       )
       .orderBy(asc(term.name), asc(term.entityId)),
   )
-  const haystack = opts.haystack.toLowerCase()
-  const named = (t: (typeof rows)[number]) =>
-    [t.name, ...t.aliases]
-      .map((s) => s.toLowerCase())
-      .filter(Boolean)
-      .some((n) => haystack.includes(n))
-  const entering = rows.filter((t) =>
-    t.spaceId === null ? named(t) : opts.scopedAlways || named(t),
-  )
+  const entering =
+    filter === 'all'
+      ? rows
+      : rows.filter((t) => {
+          const haystack = filter.haystack.toLowerCase()
+          const named = [t.name, ...t.aliases]
+            .map((s) => s.toLowerCase())
+            .filter(Boolean)
+            .some((n) => haystack.includes(n))
+          return t.spaceId === null ? named : filter.scopedAlways || named
+        })
   const onPath = (p: string, f: string) => f === p || f.startsWith(`${p}.`)
   // The nearest scoped definition of each word on each path speaks for it.
   const nearest = new Set<string>()
@@ -327,23 +345,103 @@ export const pathTerms = Effect.fn('pathTerms')(function* (
     }
     for (const { entityId } of byWord.values()) nearest.add(entityId)
   }
-  return entering.flatMap((t): Array<Candidate> => {
+  return entering.flatMap((t): Array<StandingTerm> => {
     if (t.spaceId !== null && !nearest.has(t.entityId)) return []
-    const label =
-      t.spaceId === null || t.spaceName === null
-        ? t.name
-        : `${t.name} (in ${t.spaceName})`
     return [
       {
-        ref: ref.term(t.entityId),
-        kind: 'glossary',
-        text: `${label}: ${truncate(t.definitionMd, TERM_MAX)}`,
-        entityIds: [t.entityId],
-        at: null,
-        hop: 'standing',
+        id: t.entityId,
+        name: t.name,
+        definition: t.definitionMd,
+        source:
+          t.spaceId === null || t.spaceName === null
+            ? { kind: 'workspace' }
+            : {
+                kind: 'space',
+                spaceId: t.spaceId,
+                name: t.spaceName,
+                label: t.spaceName,
+              },
       },
     ]
   })
+})
+
+/**
+ * The one read of what a context stands on along some paths, every row
+ * whole and in reading order: the mandate the reader may read; each live
+ * space's criteria nearest first; the memory its {@link ContextAudience}
+ * may read (theirs, each space's nearest first, the fund's); the terms
+ * `terms` lets in. The assembler cuts and ranks these; a person reads them
+ * as they are.
+ */
+export const standingRead = Effect.fn('standingRead')(function* (
+  along: { chain: Spaces; filed: ReadonlyArray<string> },
+  opts: { readerId: string; audience: ContextAudience; terms: TermFilter },
+): Effect.fn.Return<StandingRead, ContextQueryFailed> {
+  const active = yield* readableMandateOf(opts.readerId)
+  const spaces = nearestFirst(along.chain, along.filed)
+  const sources = yield* spaceSourcesOf(spaces)
+  return {
+    mandate: active,
+    criteria: yield* criteriaOf(spaces, sources),
+    memory: yield* memoryOf(spaces, sources, opts),
+    terms: yield* termsOf(along.chain, along.filed, opts.terms),
+  }
+})
+
+/**
+ * The live chain and path of one space, as {@link standingRead} reads
+ * along it; not found when it has no space row.
+ */
+export const alongSpace = Effect.fn('alongSpace')(function* (spaceId: string) {
+  const at = (yield* query(() =>
+    db
+      .select({ path: space.path })
+      .from(space)
+      .where(eq(space.entityId, spaceId)),
+  )).at(0)
+  if (at === undefined)
+    return yield* new ContextEntityNotFound({
+      id: spaceId,
+      message: 'Space not found',
+    })
+  return { chain: yield* liveChainOf([at.path]), filed: [at.path] }
+})
+
+/**
+ * A criteria or memory line as a standing item: `Criteria · Energy ›
+ * Storage: <text>`, the text cut to {@link LINE_MAX}.
+ */
+export const lineItem = (
+  kind: 'criteria' | 'guidance',
+  l: StandingLine,
+): Candidate => {
+  const where = l.source
+  const spaceId = where.kind === 'space' ? where.spaceId : null
+  return {
+    ref: ref.line(l.id),
+    kind,
+    text: `${lineLabel({ kind, space: where.kind === 'space' ? where.label : null, term: null, personal: where.kind === 'me' })}: ${truncate(l.text, LINE_MAX)}`,
+    entityIds: spaceId === null ? [] : [spaceId],
+    at: l.createdAt.toISOString(),
+    hop: 'standing',
+  }
+}
+
+/** What a term's definition enters as. */
+const TERM_MAX = 600
+
+/**
+ * A term as a standing item, a scoped one labelled with its space:
+ * `stage (in Aerospace): …`, the definition cut to its share.
+ */
+export const termItem = (t: StandingTerm): Candidate => ({
+  ref: ref.term(t.id),
+  kind: 'glossary',
+  text: `${t.source.kind === 'space' ? `${t.name} (in ${t.source.name})` : t.name}: ${truncate(t.definition, TERM_MAX)}`,
+  entityIds: [t.id],
+  at: null,
+  hop: 'standing',
 })
 
 /** The memos tagged into these spaces that `readerId` may read. */
@@ -432,31 +530,47 @@ export const mandateHeadProgram = Effect.fn('mandateHeadProgram')(function* (
   return head === '' ? null : head
 })
 
+/** The active mandate as it enters a context, when the reader may read it. */
+const readableMandateOf = (readerId: string) =>
+  readableMandate(readerId).pipe(
+    Effect.map((m): StandingMandate | null =>
+      m === null
+        ? null
+        : {
+            id: m.id,
+            head: mandateHead(m),
+            text: truncate(m.n.bodyMd, MANDATE_MAX),
+            updatedAt: m.n.updatedAt,
+            note: {
+              entityId: m.n.entityId,
+              visibility: m.n.visibility,
+              authorId: m.n.authorId,
+            },
+          },
+    ),
+  )
+
 /**
- * The active mandate as a standing item, when the reader may read its note.
- * Records its note in `noteRows` for the output invariant.
+ * The mandate as a standing item. Records its note in `noteRows` for the
+ * output invariant.
  */
-export const mandateCandidate = Effect.fn('mandateCandidate')(function* (
-  readerId: string,
+export const mandateItem = (
+  m: StandingMandate,
   noteRows: Map<string, NoteGate>,
-) {
-  const m = yield* readableMandate(readerId)
-  if (!m) return null
-  noteRows.set(m.n.entityId, {
-    visibility: m.n.visibility,
-    authorId: m.n.authorId,
+): Candidate => {
+  noteRows.set(m.note.entityId, {
+    visibility: m.note.visibility,
+    authorId: m.note.authorId,
   })
-  const head = mandateHead(m)
-  const c: Candidate = {
+  return {
     ref: ref.mandate(m.id),
     kind: 'mandate',
-    text: `Mandate: ${head}\n${truncate(m.n.bodyMd, MANDATE_MAX)}`.trim(),
+    text: `Mandate: ${m.head}\n${m.text}`.trim(),
     entityIds: [],
-    at: m.n.updatedAt.toISOString(),
+    at: m.updatedAt.toISOString(),
     hop: 'standing',
   }
-  return c
-})
+}
 
 const MANDATE_MAX = 2000
 

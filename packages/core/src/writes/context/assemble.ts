@@ -43,18 +43,19 @@ import { sensitivityFor } from '../ai/sensitivity-for'
 import { positionAndPeersProgram } from './position'
 import { assembleSpaceProgram } from './space-subject'
 import {
+  alongSpace,
+  lineItem,
   liveChainOf,
-  mandateCandidate,
+  mandateItem,
   memosTaggedIn,
-  nearestFirst,
-  pathTerms,
   query,
   rankChecked,
   readableDocument,
   readableNote,
   revealed,
   sensitiveChecked,
-  standingLinesOf,
+  standingRead,
+  termItem,
 } from './spaces'
 import type { ContextAudience, NoteGate } from './spaces'
 
@@ -148,21 +149,6 @@ const edgeOf = (relation: string): ContextEdge =>
     : 'mentions'
 
 /** The live chain of the space a question is asked from, and its path. */
-const askedFrom = Effect.fn('askedFrom')(function* (spaceId: string) {
-  const at = (yield* query(() =>
-    db
-      .select({ path: space.path })
-      .from(space)
-      .where(eq(space.entityId, spaceId)),
-  )).at(0)
-  if (at === undefined)
-    return yield* new ContextEntityNotFound({
-      id: spaceId,
-      message: 'Space not found',
-    })
-  return { chain: yield* liveChainOf([at.path]), filed: [at.path] }
-})
-
 export const assembleProgram = Effect.fn('assembleProgram')(function* (
   scope: AssembleScope,
   opts: AssembleOptions,
@@ -814,27 +800,28 @@ export const assembleProgram = Effect.fn('assembleProgram')(function* (
   }
 
   // ---------- standing: mandate, the path's lines, glossary ----------
-  const standingMandate = yield* mandateCandidate(userId, noteRows)
-  if (standingMandate !== null) candidates.push(standingMandate)
   // The paths standing text is read along: the record's filings, or the one
-  // space the question is asked from.
-  const along =
+  // space the question is asked from. Criteria and memory flow down the
+  // tree: every live space on every path speaks, nearest first.
+  const standing = yield* standingRead(
     opts.space === undefined
       ? { chain, filed: tags.map((t) => t.path) }
-      : yield* askedFrom(opts.space)
-  // Criteria and memory flow down the tree: every live space on every
-  // path speaks, nearest first.
-  candidates.push(
-    ...(yield* standingLinesOf(nearestFirst(along.chain, along.filed), {
+      : yield* alongSpace(opts.space),
+    {
       readerId: userId,
       audience: opts.audience,
-    })),
+      terms: {
+        haystack: `${opts.taskText ?? ''}\n${attrText.join('\n')}`,
+        scopedAlways: false,
+      },
+    },
   )
+  if (standing.mandate !== null)
+    candidates.push(mandateItem(standing.mandate, noteRows))
   candidates.push(
-    ...(yield* pathTerms(along.chain, along.filed, {
-      haystack: `${opts.taskText ?? ''}\n${attrText.join('\n')}`,
-      scopedAlways: false,
-    })),
+    ...standing.criteria.map((l) => lineItem('criteria', l)),
+    ...standing.memory.map((l) => lineItem('guidance', l)),
+    ...standing.terms.map(termItem),
   )
 
   // ---------- sideways: judgment memory (mode `similar` only) ----------

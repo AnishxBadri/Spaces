@@ -58,6 +58,7 @@ vi.mock('#/lib/server-fns', () => {
     'getDocumentDownloadUrl',
     'getDocumentText',
     'getSpaceCriteriaHistory',
+    'getSpaceReads',
     'listEntityTasks',
     'listSpaces',
     'moveIntoSubspace',
@@ -574,6 +575,44 @@ describe('the criteria history', () => {
         (b.getAttribute('aria-label') ?? '').startsWith('Criteria history'),
       ),
     ).toBe(false)
+  })
+})
+
+describe('what the AI reads', () => {
+  const reads = {
+    mandate: null,
+    criteria: [
+      { id: 'c1', text: 'Software for landlords.', source: { kind: 'here' } },
+    ],
+    memory: [],
+    terms: [],
+  }
+  const bandLabels = () =>
+    Array.from(
+      document.querySelectorAll('[data-slot="dialog-content"] [data-band]'),
+    ).map((b) => text(b))
+
+  it('opens from ··· over the page, and Back closes it', async () => {
+    fns.get('getSpaceReads').mockResolvedValue(reads)
+    const r = await mount('overview')
+    await chooseFromMenu('What the AI reads…')
+    expect(r.state.location.search).toMatchObject({ modal: 'reads' })
+    expect(fns.get('getSpaceReads')).toHaveBeenCalledWith({
+      data: { spaceId: spc.id },
+    })
+    expect(bandLabels()).toEqual(['Criteria'])
+    await act(async () => {
+      r.history.back()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(r.state.location.search).not.toHaveProperty('modal')
+    expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull()
+  })
+
+  it('reopens from the address alone', async () => {
+    fns.get('getSpaceReads').mockResolvedValue(reads)
+    await mount('overview', undefined, noWatches, { url: '/?modal=reads' })
+    expect(bandLabels()).toEqual(['Criteria'])
   })
 })
 

@@ -25,11 +25,12 @@ export const DEFAULT_SPACE_TAB: SpaceTab = 'overview'
  * `?tab=` deep-links a tab; anything else reads as no tab. `?into=` is the
  * subspace a split moves companies into: the Companies tab opens selecting.
  * `?watch=` marks one watch in the Watching lane. `?modal=criteria-history`
- * opens the criteria's history over the page.
+ * opens the criteria's history over the page, `?modal=reads` what the AI
+ * reads at the space.
  */
 export const spaceSearch = searchValidator(
   Schema.Struct({
-    ...pageModalSearchShape('criteria-history'),
+    ...pageModalSearchShape('criteria-history', 'reads'),
     tab: caught(Schema.Literals(SPACE_TABS)),
     into: caught(uuidString),
     /** A watch the Watching lane marks: where "Already watching this" lands. */

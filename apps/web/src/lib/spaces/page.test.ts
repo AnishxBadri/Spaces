@@ -102,14 +102,18 @@ describe('the tabs', () => {
     expect(spaceSearch.parse({}).tab).toBeUndefined()
   })
 
-  it('reads ?modal=criteria-history, the history over the page, and no other window', () => {
+  it('reads ?modal=criteria-history and ?modal=reads, the windows over the page, and no other', () => {
     expect(spaceSearch.parse({ modal: 'criteria-history' })).toEqual({
       modal: 'criteria-history',
     })
     expect(
       spaceSearch.parse({ tab: 'notes', modal: 'criteria-history' }),
     ).toEqual({ tab: 'notes', modal: 'criteria-history' })
+    expect(spaceSearch.parse({ modal: 'reads' })).toEqual({ modal: 'reads' })
     expect(spaceSearch.parse({ modal: 'note' }).modal).toBeUndefined()
+    expect(
+      spaceSearch.parse({ modal: 'definition-history' }).modal,
+    ).toBeUndefined()
   })
 })
 

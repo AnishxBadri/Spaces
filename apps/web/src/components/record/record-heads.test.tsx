@@ -359,6 +359,7 @@ describe('the record heads, all seven kinds', () => {
         onMove={noop}
         onTemplate={noop}
         onGlossary={noop}
+        onReads={noop}
         onArchive={noop}
         onRestore={noop}
       />,
@@ -376,6 +377,7 @@ describe('the record heads, all seven kinds', () => {
       'Split into a subspace…',
       'Save as template…',
       'Glossary…',
+      'What the AI reads…',
       '—',
       'Sensitive',
       '—',

@@ -10,15 +10,14 @@ import { ref } from '../../context/ref'
 import { defsOfObjects, keyValuesLine, stageIndex } from './position'
 import { spaceSubjectProgram } from './space-brief'
 import {
-  criteriaLinesOf,
+  lineItem,
   liveChainOf,
-  mandateCandidate,
-  memoryLinesOf,
-  nearestFirst,
-  pathTerms,
+  mandateItem,
   query,
   rankChecked,
   revealed,
+  standingRead,
+  termItem,
 } from './spaces'
 import type { ContextAudience, NoteGate } from './spaces'
 
@@ -210,31 +209,35 @@ export const assembleSpaceProgram = Effect.fn('assembleSpaceProgram')(
     }
 
     // ---------- standing: the mandate, the path's lines, terms ----------
-    const mandate = yield* mandateCandidate(opts.user.id, noteRows)
-    if (mandate !== null) candidates.push(mandate)
     const own = (yield* query(() =>
       db.select({ path: space.path }).from(space).where(eq(space.entityId, id)),
     )).at(0)
+    const along =
+      own === undefined
+        ? { chain: [], filed: [] }
+        : { chain: yield* liveChainOf([own.path]), filed: [own.path] }
+    // Every term on its path, the nearer shadowing; a workspace-wide one
+    // when the question or its own criteria names it.
+    const standing = yield* standingRead(along, {
+      readerId: opts.user.id,
+      audience: opts.audience,
+      terms: {
+        haystack: `${opts.taskText ?? ''}\n${brief.space.criteria ?? ''}`,
+        scopedAlways: true,
+      },
+    })
+    if (standing.mandate !== null)
+      candidates.push(mandateItem(standing.mandate, noteRows))
     if (own !== undefined) {
-      const chain = yield* liveChainOf([own.path])
       // Its own criteria is a hop-0 fact above; its ancestors' stand, nearest
       // first, as they would for a company filed here. Memory reads its whole
       // path, its own first, then the fund's.
-      const path = nearestFirst(chain, [own.path])
       candidates.push(
-        ...(yield* criteriaLinesOf(path.filter((s) => s.id !== id))),
-        ...(yield* memoryLinesOf(path, {
-          readerId: opts.user.id,
-          audience: opts.audience,
-        })),
-      )
-      // Every term on its path, the nearer shadowing; a workspace-wide one
-      // when the question or its own criteria names it.
-      candidates.push(
-        ...(yield* pathTerms(chain, [own.path], {
-          haystack: `${opts.taskText ?? ''}\n${brief.space.criteria ?? ''}`,
-          scopedAlways: true,
-        })),
+        ...standing.criteria
+          .filter((l) => l.source.kind !== 'space' || l.source.spaceId !== id)
+          .map((l) => lineItem('criteria', l)),
+        ...standing.memory.map((l) => lineItem('guidance', l)),
+        ...standing.terms.map(termItem),
       )
     }
 

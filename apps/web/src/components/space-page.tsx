@@ -18,6 +18,7 @@ import { RenameField } from './record/rename-field'
 import { ListPage } from './page-header'
 import { SpaceCriteria } from './space-criteria'
 import { SpaceCriteriaHistory } from './space-criteria-history'
+import { SpaceReadsWindow, useOpenSpaceReads } from './space-reads-window'
 import { useRecheck } from './space-recheck'
 import { SpaceGlossary } from './space-glossary'
 import { SpaceMoveDialog } from './space-move-dialog'
@@ -100,6 +101,7 @@ export function SpacePageView({
   const [glossary, setGlossary] = useState(false)
   const saveWatch = useAddWatch(spc.id)
   const rechecking = useRecheck(spc.id)
+  const openReads = useOpenSpaceReads()
   const archived = spc.archive !== null || spc.archivedUnder !== null
 
   /** Archive asks nothing: Restore, on the notice it leaves, undoes it. */
@@ -217,6 +219,7 @@ export function SpacePageView({
             onMove={() => setMoving(true)}
             onTemplate={() => setTemplating(true)}
             onGlossary={() => setGlossary(true)}
+            onReads={openReads}
             onArchive={() => void archive()}
             onRestore={() => void restore()}
             recheckCount={rechecking.running ? 0 : recheck.count}
@@ -280,6 +283,8 @@ export function SpacePageView({
         spaceId={spc.id}
         spaceName={spc.name}
       />
+
+      <SpaceReadsWindow key={spc.id} spaceId={spc.id} spaceName={spc.name} />
 
       <RecordBody
         groups
@@ -382,7 +387,7 @@ function stampOf(
  * The head's `···`, the space head's one control: Find companies · Star
  * (kept per browser, which puts this space under Spaces on the chassis) ·
  * Rename · Move to… · Split into a subspace… · Save as template… ·
- * Glossary…, then Re-check companies while a re-check would ask anyone,
+ * Glossary… · What the AI reads…, then Re-check companies while a re-check would ask anyone,
  * then Sensitive, then Archive.
  * A star follows a rename here, the one place the name is read.
  */
@@ -397,6 +402,7 @@ export function SpaceMenu({
   onMove,
   onTemplate,
   onGlossary,
+  onReads,
   onArchive,
   onRestore,
   recheckCount = 0,
@@ -412,6 +418,8 @@ export function SpaceMenu({
   onMove: () => void
   onTemplate: () => void
   onGlossary: () => void
+  /** Opens what the AI reads at the space. */
+  onReads: () => void
   onArchive: () => void
   onRestore: () => void
   /** Companies a re-check would ask; the item shows only above zero. */
@@ -423,8 +431,8 @@ export function SpaceMenu({
   const finders = useWebSources()
   const sensitive = useSensitiveItem(id, sensitivity)
   useEffect(() => syncStarredSpaceName({ id, name }), [id, name])
-  // Rename, Split, Move to…, Save as template… and Glossary… open a field or
-  // a window, so each runs once the menu's focus trap has let go; opened
+  // Rename, Split, Move to…, Save as template…, Glossary… and What the AI
+  // reads… open a field or a window, so each runs once the menu's focus trap has let go; opened
   // inside it, the autofocus is pulled back to the item, which unmounts and
   // leaves focus on the body.
   return (
@@ -476,6 +484,12 @@ export function SpaceMenu({
           label: 'Glossary…',
           icon: <Notebook className="size-4" />,
           onSelect: onGlossary,
+          opens: true,
+        },
+        {
+          label: 'What the AI reads…',
+          icon: <icon.read className="size-4" />,
+          onSelect: onReads,
           opens: true,
         },
         ...(recheckCount > 0 && onRecheck !== undefined

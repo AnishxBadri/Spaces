@@ -671,6 +671,12 @@ describe('spaceSearch', () => {
       { modal: 'criteria-history' },
       { modal: 'criteria-history' },
     ],
+    ["{ modal: 'reads' }", { modal: 'reads' }, { modal: 'reads' }],
+    [
+      "{ tab: 'notes', modal: 'reads' }",
+      { tab: 'notes', modal: 'reads' },
+      { tab: 'notes', modal: 'reads' },
+    ],
     ["{ modal: 'note' }", { modal: 'note' }, { modal: undefined }],
     [
       "{ modal: 'file', id: ID }",
@@ -701,6 +707,7 @@ describe('TermRoute', () => {
       { modal: 'criteria-history' },
       { modal: undefined },
     ],
+    ["{ modal: 'reads' }", { modal: 'reads' }, { modal: undefined }],
     ["{ modal: 'note' }", { modal: 'note' }, { modal: undefined }],
     ['{ modal: 3 }', { modal: 3 }, { modal: undefined }],
     [

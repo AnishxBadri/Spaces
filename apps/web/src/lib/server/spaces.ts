@@ -46,6 +46,21 @@ export const getSpaceCriteriaHistory = createServerFn()
     return Effect.runPromise(spaceCriteriaHistoryProgram(data.spaceId))
   })
 
+export type { SpaceReads } from '@spaces/core/writes/context/space-reads'
+
+/**
+ * What the AI reads at a space, for the signed-in member: their own memory
+ * and nobody else's.
+ */
+export const getSpaceReads = createServerFn()
+  .validator(input(Schema.Struct({ spaceId: uuid })))
+  .handler(async ({ data }) => {
+    const u = await requireUser()
+    const { spaceReadsProgram } =
+      await import('@spaces/core/writes/context/space-reads')
+    return Effect.runPromise(spaceReadsProgram(data.spaceId, { id: u.id }))
+  })
+
 const createSpaceInput = Schema.Struct({
   name: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(120)),
   parentId: Schema.optional(uuid),

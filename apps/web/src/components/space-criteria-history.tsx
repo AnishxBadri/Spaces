@@ -1,4 +1,5 @@
-import { PageHistoryWindow, useOpenPageModal } from './page-history-window'
+import { PageHistoryWindow } from './page-history-window'
+import { useOpenPageModal } from './page-modal'
 import { getSpaceCriteriaHistory } from '#/lib/server-fns'
 
 /** Opens the criteria history over the space page. */

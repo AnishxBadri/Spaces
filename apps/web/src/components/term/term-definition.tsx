@@ -1,10 +1,8 @@
 import { formatDay } from '@spaces/core/format'
 import { useClock } from '#/components/clock'
 import { Card } from '#/components/page-header'
-import {
-  PageHistoryWindow,
-  useOpenPageModal,
-} from '#/components/page-history-window'
+import { PageHistoryWindow } from '#/components/page-history-window'
+import { useOpenPageModal } from '#/components/page-modal'
 import { getTermDefinitionHistory } from '#/lib/server-fns'
 
 const readDefinitionHistory = (termId: string) =>

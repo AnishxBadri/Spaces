@@ -54,7 +54,6 @@ MCP server (project 47, D127, D130, D131, D135): every `tools/call` a token make
 - `SPA-188` `ship-10` — install, upgrade and rollback docs. Project 16, In Progress. `docs/install.md` and `docs/upgrade.md` exist; check what is left.
 - `SPA-190` `ship-12` — one-click templates for Coolify, Railway, Render and Unraid. Project 16, In Progress; each needs a human deploy.
 - `SPA-586` `memory-4` — Ask offers a memory for the fund or a space, accepted in one tap (D129). Project 48; `hitl` (the offered-memory card, on the Paper pages Ask and Review), after `SPA-584`.
-- `SPA-587` `memory-5` — `What the AI reads`, the window on a space that lists what a question there is answered from (D129, D134). Project 48; `afk`, after `SPA-583`.
 - `SPA-589` `memory-7` — the Memory page: what the fund, each space and the reader have asked the AI to remember (D134). Project 48; `hitl` (not drawn: where it lives and how a space reaches it), after `SPA-584`.
 - `SPA-592` `memory-10` — the pass window offers the fund's most used reasons (D133). Project 48; `hitl` (the board, on the Paper page Deals).
 - `SPA-606` `mcp-7` — a token's page shows what it did, a write shows `via`, and an admin sets the limits (D130, D135). Project 47; `hitl` (not drawn: the token's page and the limits on the Paper page Settings, the mark on Tasks and Notes), after `SPA-598` and `SPA-599`.
