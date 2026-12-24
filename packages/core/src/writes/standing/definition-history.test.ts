@@ -100,7 +100,8 @@ describe('a term’s definition history', () => {
     const ana = await f.aUser('Ana')
     const arr = await f.aTerm('ARR')
     await f.set(ana, arr, 'Annual recurring revenue.')
-    await f.set(ana, arr, '')
+    const bo = await f.aUser('Bo')
+    await f.set(bo, arr, '')
     expect(await f.since(arr)).toBeNull()
     await f.set(ana, arr, 'Annualised recurring revenue.')
 
@@ -113,6 +114,7 @@ describe('a term’s definition history', () => {
       cleared?.kind !== 'wording'
     )
       throw new Error('expected a gap between two wordings')
+    expect(gap.author).toBe('Bo')
     expect(gap.from).toBe(cleared.to)
     expect(gap.to).toBe(live.from)
     expect(live.from).toBe(await f.since(arr))

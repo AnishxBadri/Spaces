@@ -7,7 +7,6 @@ import {
   Dialog,
   DialogClose,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -22,12 +21,15 @@ export type HistoryLoad =
 
 /**
  * What something the fund has said once has said over time, for reading:
- * the head names what (`Criteria`) and whose (the space), the rows run
- * newest first and the foot is `Done`.
- * - A wording row: the text, who wrote it in sans (nobody for a carried-over
- *   one) and the days it stood in mono. The live one is first, in ink with
- *   `since`; the ones it replaced are graphite.
- * - A gap row reads `gapLabel` with its days: a stretch that held nothing.
+ * the head is one title, what and whose (`Criteria · Energy`), the rows run
+ * newest first, edge to edge between the head and the foot, and the foot is
+ * `Done`.
+ * - A wording row: the text in serif, then who wrote it in sans (nobody for
+ *   a carried-over one) and the days it stood in mono at the right. The live
+ *   one is first, its text and days in ink with `since`; the ones it
+ *   replaced are graphite.
+ * - A gap row reads `gapLabel`, then who cleared it and its days: a stretch
+ *   that held nothing.
  */
 export function LineHistoryWindow({
   open,
@@ -48,14 +50,22 @@ export function LineHistoryWindow({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="m" className="max-h-[85vh]">
+      <DialogContent
+        size="m"
+        className="max-h-[85vh]"
+        aria-describedby={undefined}
+      >
         <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription className="min-w-0 truncate">
-            {name}
-          </DialogDescription>
+          <DialogTitle>{`${title} · ${name}`}</DialogTitle>
         </DialogHeader>
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        {/* Open, the rows bleed to the sheet's edges and close the head's
+            and foot's gaps, so the list sits right between their rules. */}
+        <div
+          className={cn(
+            'min-h-0 flex-1 overflow-y-auto',
+            load.state === 'open' && 'window-bleed -my-4',
+          )}
+        >
           {load.state === 'open' ? (
             <HistoryRows rows={load.rows} gapLabel={gapLabel} />
           ) : load.state === 'failed' ? (
@@ -79,7 +89,7 @@ export function LineHistoryWindow({
   )
 }
 
-/** The rows, newest first, each on its rule. */
+/** The rows, newest first, a rule between each. */
 export function HistoryRows({
   rows,
   gapLabel,
@@ -93,47 +103,77 @@ export function HistoryRows({
   const span = (from: string, to: string) =>
     day(from) === day(to) ? day(from) : `${day(from)} – ${day(to)}`
   return (
-    <ol className="flex flex-col">
+    <ol className="flex flex-col py-1">
       {rows.map((row) =>
         row.kind === 'gap' ? (
           <li
             key={`gap-${row.from}`}
             data-history-row="gap"
-            className="flex items-baseline gap-2 border-t border-rule py-2.5 first:border-t-0 first:pt-0"
+            className="flex flex-col gap-1 border-b border-rule px-(--inset) py-3 last:border-b-0"
           >
-            <span className="text-ui text-graphite">{gapLabel}</span>
-            <span className="mono text-micro text-graphite">
-              {span(row.from, row.to)}
-            </span>
+            <p className="text-ui text-graphite">{gapLabel}</p>
+            <RowFoot
+              author={row.author}
+              days={span(row.from, row.to)}
+              live={false}
+            />
           </li>
         ) : (
           <li
             key={row.id}
             data-history-row={row.to === null ? 'live' : 'ended'}
             {...(row.to === null ? { 'aria-current': 'true' as const } : {})}
-            className="flex flex-col gap-1 border-t border-rule py-2.5 first:border-t-0 first:pt-0"
+            className="flex flex-col gap-1 border-b border-rule px-(--inset) py-3 last:border-b-0"
           >
             <p
               className={cn(
-                'font-serif text-body whitespace-pre-wrap',
+                'font-serif text-title whitespace-pre-wrap',
                 row.to === null ? 'text-foreground' : 'text-graphite',
               )}
             >
               {row.text}
             </p>
-            <div className="flex flex-wrap items-baseline gap-x-2">
-              {row.author === null ? null : (
-                <span className="text-ui text-graphite">{row.author}</span>
-              )}
-              <span className="mono text-micro text-graphite">
-                {row.to === null
+            <RowFoot
+              author={row.author}
+              days={
+                row.to === null
                   ? `since ${day(row.from)}`
-                  : span(row.from, row.to)}
-              </span>
-            </div>
+                  : span(row.from, row.to)
+              }
+              live={row.to === null}
+            />
           </li>
         ),
       )}
     </ol>
+  )
+}
+
+/** A row's second line: who on the left, if anyone, and the days right. */
+function RowFoot({
+  author,
+  days,
+  live,
+}: {
+  author: string | null
+  days: string
+  live: boolean
+}) {
+  return (
+    <div className="flex items-baseline justify-between gap-3">
+      {author === null ? null : (
+        <span className="min-w-0 truncate text-label text-graphite">
+          {author}
+        </span>
+      )}
+      <span
+        className={cn(
+          'ml-auto shrink-0 mono text-micro',
+          live ? 'text-foreground' : 'text-graphite',
+        )}
+      >
+        {days}
+      </span>
+    </div>
   )
 }

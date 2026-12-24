@@ -9,7 +9,6 @@ import {
   Dialog,
   DialogClose,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -105,53 +104,56 @@ function laneOf(source: Source): string {
 
 type Row = { key: string; text: ReactNode; lane: string }
 
+/** A band: the mandate's prose, or rows each with its lane. */
+type ReadsBand =
+  | { kind: 'mandate'; label: string; head: string; text: string }
+  | { kind: 'rows'; label: string; rows: Array<Row> }
+
 /** The bands in the order the AI reads them, an empty one left out. */
-function bandsOf(
-  reads: SpaceReads,
-): Array<{ label: string; rows: Array<Row> }> {
+function bandsOf(reads: SpaceReads): Array<ReadsBand> {
   const line = (l: SpaceReads['criteria'][number]): Row => ({
     key: l.id,
     text: l.text,
     lane: laneOf(l.source),
   })
-  return [
+  const rowBands: Array<Extract<ReadsBand, { kind: 'rows' }>> = [
+    { kind: 'rows', label: 'Criteria', rows: reads.criteria.map(line) },
+    { kind: 'rows', label: 'Memory', rows: reads.memory.map(line) },
     {
-      label: 'Mandate',
-      rows:
-        reads.mandate === null
-          ? []
-          : [
-              {
-                key: 'mandate',
-                text: [reads.mandate.head, reads.mandate.text]
-                  .filter((t) => t !== '')
-                  .join('\n'),
-                lane: 'The fund',
-              },
-            ],
-    },
-    { label: 'Criteria', rows: reads.criteria.map(line) },
-    { label: 'Memory', rows: reads.memory.map(line) },
-    {
+      kind: 'rows',
       label: 'Terms',
       rows: reads.terms.map((t) => ({
         key: t.id,
         text: (
           <>
-            <span className="font-medium">{t.name}</span>
-            {t.definition === '' ? null : `\n${t.definition}`}
+            <span className="font-semibold">{t.name}</span>
+            {t.definition === '' ? null : ` ${t.definition}`}
           </>
         ),
         lane: laneOf(t.source),
       })),
     },
-  ].filter((b) => b.rows.length > 0)
+  ]
+  return [
+    ...(reads.mandate === null
+      ? []
+      : [
+          {
+            kind: 'mandate' as const,
+            label: 'Mandate',
+            head: reads.mandate.head,
+            text: reads.mandate.text,
+          },
+        ]),
+    ...rowBands.filter((b) => b.rows.length > 0),
+  ]
 }
 
 /**
- * The window, for reading: a band per kind of thing the AI reads, each row
- * its text whole on the left and where it comes from in a lane on the
- * right. The foot is `Done`; a row is changed where it lives.
+ * The window, for reading: one title naming the space, then a band per kind
+ * of thing the AI reads. The mandate is the fund's prose alone; every other
+ * row is its text whole on the left and where it comes from in a lane on
+ * the right. The foot is `Done`; a row is changed where it lives.
  */
 export function ReadsWindow({
   open,
@@ -167,12 +169,9 @@ export function ReadsWindow({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="l">
+      <DialogContent size="l" aria-describedby={undefined}>
         <DialogHeader>
-          <DialogTitle>What the AI reads</DialogTitle>
-          <DialogDescription className="min-w-0 truncate">
-            {name}
-          </DialogDescription>
+          <DialogTitle>{`What the AI reads · ${name}`}</DialogTitle>
         </DialogHeader>
         {load.state === 'open' ? (
           <ReadsBands reads={load.reads} />
@@ -204,31 +203,46 @@ function ReadsBands({ reads }: { reads: SpaceReads }) {
         Nothing is read here yet: no mandate, criteria, memory or terms.
       </p>
     )
+  // The bands bleed to the sheet's edges and close the head's and foot's
+  // gaps; a band after the first closes the one above with its top rule.
   return (
-    <div className="window-bleed -mt-4 min-h-0 flex-1 overflow-y-auto">
-      {bands.map((band) => (
+    <div className="window-bleed -my-4 min-h-0 flex-1 overflow-y-auto pb-2">
+      {bands.map((band, i) => (
         <section key={band.label} aria-label={band.label}>
-          <Band label={band.label} />
-          <ol className="flex flex-col">
-            {band.rows.map((row) => (
-              <li
-                key={row.key}
-                data-reads-row
-                className="flex items-baseline gap-4 border-b border-rule px-(--inset) py-2.5"
-              >
-                <p className="min-w-0 flex-1 text-body break-words whitespace-pre-wrap">
-                  {row.text}
-                </p>
-                <span
-                  data-reads-lane
-                  title={row.lane}
-                  className="w-36 shrink-0 truncate text-right text-label text-graphite"
+          <Band
+            label={band.label}
+            className={i === 0 ? undefined : 'border-t border-rule'}
+          />
+          {band.kind === 'mandate' ? (
+            <div
+              data-reads-mandate
+              className="px-(--inset) pt-2.5 pb-3 font-serif text-title break-words whitespace-pre-wrap text-foreground"
+            >
+              {band.head === '' ? null : <p>{band.head}</p>}
+              {band.text === '' ? null : <p>{band.text}</p>}
+            </div>
+          ) : (
+            <ol className="flex flex-col">
+              {band.rows.map((row) => (
+                <li
+                  key={row.key}
+                  data-reads-row
+                  className="flex items-start gap-4 border-b border-rule px-(--inset) py-2.25 last:border-b-0"
                 >
-                  {row.lane}
-                </span>
-              </li>
-            ))}
-          </ol>
+                  <p className="min-w-0 flex-1 font-serif text-title break-words whitespace-pre-wrap text-foreground">
+                    {row.text}
+                  </p>
+                  <span
+                    data-reads-lane
+                    title={row.lane}
+                    className="w-30 shrink-0 truncate pt-0.75 text-right text-label text-graphite"
+                  >
+                    {row.lane}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )}
         </section>
       ))}
     </div>

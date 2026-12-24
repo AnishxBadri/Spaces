@@ -16,10 +16,11 @@ import type * as ClockModule from './clock'
 import type * as WindowModule from './line-history-window'
 
 /**
- * A criteria history window, mounted in happy-dom through Radix: the rows
- * newest first with their authors and days, the gap between a clear and the
- * next wording, no name on a carried-over wording, and `Done` alone in the
- * foot. No storage word reaches the screen.
+ * A criteria history window, mounted in happy-dom through Radix: one title
+ * naming what and whose, the rows newest first with their authors and days,
+ * the gap between a clear and the next wording with who cleared it, no name
+ * on a carried-over wording, and `Done` alone in the foot. No storage word
+ * reaches the screen.
  */
 
 const win = new Window({ url: 'http://localhost/' })
@@ -155,15 +156,12 @@ describe('the criteria history window', () => {
       null,
       null,
     ])
-    expect(text(sheet().querySelector('[data-slot="dialog-title"]'))).toBe(
-      'Criteria',
+    expect(text(sheet().querySelector('[data-slot="dialog-header"]'))).toBe(
+      'Criteria · Energy storage',
     )
-    expect(
-      text(sheet().querySelector('[data-slot="dialog-header"]')),
-    ).toContain('Energy storage')
   })
 
-  it('puts a No criteria row with its days between a clear and the next wording', () => {
+  it('puts a No criteria row with who cleared it and its days between a clear and the next wording', () => {
     mount([
       wording(
         'b',
@@ -174,6 +172,7 @@ describe('the criteria history window', () => {
       ),
       {
         kind: 'gap',
+        author: 'Bo Lind',
         from: '2026-10-01T10:00:00.000Z',
         to: '2026-11-12T10:00:00.000Z',
       },
@@ -190,7 +189,7 @@ describe('the criteria history window', () => {
       'gap',
       'ended',
     ])
-    expect(rowText(rowsOf().at(1))).toBe('No criteria 1 Oct – 12 Nov')
+    expect(rowText(rowsOf().at(1))).toBe('No criteria Bo Lind 1 Oct – 12 Nov')
   })
 
   it('shows a carried-over wording with its days and no name', () => {
@@ -199,7 +198,7 @@ describe('the criteria history window', () => {
     ])
     const row = rowsOf().at(0)
     expect(rowText(row)).toBe('Carried over. since 1 Jun')
-    expect(row?.querySelectorAll('.text-ui')).toHaveLength(0)
+    expect(row?.querySelectorAll('.text-label')).toHaveLength(0)
   })
 
   it('ends on Done alone, which closes it, and prints no storage word', () => {
@@ -215,6 +214,7 @@ describe('the criteria history window', () => {
         ),
         {
           kind: 'gap',
+          author: null,
           from: '2026-10-01T10:00:00.000Z',
           to: '2026-11-12T10:00:00.000Z',
         },

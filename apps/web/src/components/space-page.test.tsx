@@ -513,6 +513,7 @@ describe('the criteria history', () => {
     },
     {
       kind: 'gap' as const,
+      author: 'Ana Ruiz',
       from: '2026-10-01T10:00:00.000Z',
       to: '2026-10-12T10:00:00.000Z',
     },
@@ -553,7 +554,7 @@ describe('the criteria history', () => {
     })
     expect(historyRows()).toEqual([
       'Software for landlords. Priya Raman since 12 Oct',
-      'No criteria 1 Oct – 12 Oct',
+      'No criteria Ana Ruiz 1 Oct – 12 Oct',
       'Software for property managers. 4 Sep – 1 Oct',
     ])
   })

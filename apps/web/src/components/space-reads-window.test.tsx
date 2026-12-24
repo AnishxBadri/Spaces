@@ -15,9 +15,10 @@ import type { SpaceReads } from '#/lib/server-fns'
 import type * as WindowModule from './space-reads-window'
 
 /**
- * What the AI reads, mounted in happy-dom through Radix: a band per kind in
- * reading order, an empty band not drawn, each row's lane naming where it
- * comes from, and `Done` alone in the foot. No storage word reaches the
+ * What the AI reads, mounted in happy-dom through Radix: one title naming
+ * the space, a band per kind in reading order, an empty band not drawn, the
+ * mandate as prose with no lane, each other row's lane naming where it comes
+ * from, and `Done` alone in the foot. No storage word reaches the
  * screen.
  */
 
@@ -141,27 +142,32 @@ const sheet = () => {
   return el
 }
 
+/** Each band's rows as [text, lane]; the mandate as its lines, no lane. */
 const bands = () =>
   Array.from(sheet().querySelectorAll('section')).map((s) => ({
     label: text(s.querySelector('[data-band]')),
-    rows: Array.from(s.querySelectorAll('[data-reads-row]')).map((r) => [
-      text(r.querySelector('p')),
-      text(r.querySelector('[data-reads-lane]')),
-    ]),
+    rows: Array.from(
+      s.querySelectorAll('[data-reads-row], [data-reads-mandate]'),
+    ).map((r) =>
+      r.hasAttribute('data-reads-mandate')
+        ? Array.from(r.querySelectorAll('p')).map((p) => text(p))
+        : [
+            text(r.querySelector('p')),
+            text(r.querySelector('[data-reads-lane]')),
+          ],
+    ),
   }))
 
 describe('what the AI reads, the window', () => {
   it('draws the bands in reading order, each row with its lane', () => {
     mount(full)
     expect(text(sheet().querySelector('[data-slot="dialog-header"]'))).toBe(
-      'What the AI readsGrid batteries',
+      'What the AI reads · Grid batteries',
     )
     expect(bands()).toEqual([
       {
         label: 'Mandate',
-        rows: [
-          ['Stages: Seed. Geos: IN. We back climate hardware.', 'The fund'],
-        ],
+        rows: [['Stages: Seed. Geos: IN.', 'We back climate hardware.']],
       },
       {
         label: 'Criteria',
@@ -187,6 +193,9 @@ describe('what the AI reads, the window', () => {
         ],
       },
     ])
+    expect(
+      sheet().querySelectorAll('[data-reads-mandate] [data-reads-lane]'),
+    ).toHaveLength(0)
     // A band head is the shared group band; a row's text wraps, whole.
     const band = sheet().querySelector('[data-band]')
     expect(band?.querySelector('h3')?.className).toContain('label-caps')

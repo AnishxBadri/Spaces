@@ -98,6 +98,7 @@ const rows: Array<HistoryRow> = [
   },
   {
     kind: 'gap',
+    author: 'Ana Ruiz',
     from: '2026-10-01T10:00:00.000Z',
     to: '2026-10-12T10:00:00.000Z',
   },
@@ -189,11 +190,10 @@ describe('the term’s definition', () => {
     })
     expect(history.read).toHaveBeenCalledWith({ data: { termId: TERM_ID } })
     const dialog = document.querySelector('[role="dialog"]')
-    expect(text(dialog?.querySelector('h2') ?? null)).toBe('Definition')
-    expect(text(dialog)).toContain('ARR')
+    expect(text(dialog?.querySelector('h2') ?? null)).toBe('Definition · ARR')
     expect(historyRows()).toEqual([
       'Twelve times this month’s recurring revenue. Priya Raman since 12 Oct',
-      'No definition 1 Oct – 12 Oct',
+      'No definition Ana Ruiz 1 Oct – 12 Oct',
       'Annual recurring revenue. 4 Sep – 1 Oct',
     ])
   })

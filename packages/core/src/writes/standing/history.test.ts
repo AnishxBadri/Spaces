@@ -105,7 +105,8 @@ describe('a space’s criteria history', () => {
     const ana = await f.aUser('Ana')
     const energy = await f.aSpace('Energy')
     await f.set(ana, energy, 'Grid batteries.')
-    await f.set(ana, energy, '')
+    const bo = await f.aUser('Bo')
+    await f.set(bo, energy, '')
     await f.set(ana, energy, 'Home batteries.')
 
     const rows = await f.history(energy)
@@ -117,6 +118,7 @@ describe('a space’s criteria history', () => {
       cleared?.kind !== 'wording'
     )
       throw new Error('expected a gap between two wordings')
+    expect(gap.author).toBe('Bo')
     expect(gap.from).toBe(cleared.to)
     expect(gap.to).toBe(live.from)
     expect(live.from).toBe(await f.lineSince(energy))

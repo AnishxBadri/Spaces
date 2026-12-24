@@ -10,6 +10,8 @@ export type HistoryLine = {
   text: string
   /** The author's name; null for a line no person wrote. */
   author: string | null
+  /** Who ended it; null while live or when no person did. */
+  endedBy: string | null
   createdAt: Date
   endedAt: Date | null
 }
@@ -25,7 +27,13 @@ export type HistoryRow =
       /** Null while the wording is the live one. */
       to: string | null
     }
-  | { kind: 'gap'; from: string; to: string }
+  | {
+      kind: 'gap'
+      /** Who cleared the wording that opened the gap. */
+      author: string | null
+      from: string
+      to: string
+    }
 
 /**
  * The rows, newest first. A change ends one line at the instant the next
@@ -46,6 +54,7 @@ export function historyRows(
     )
       rows.push({
         kind: 'gap',
+        author: line.endedBy,
         from: line.endedAt.toISOString(),
         to: newer.createdAt.toISOString(),
       })

@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm'
 import type { SQL, SQLWrapper } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
 import type { db as Database } from '@spaces/db'
 import { space, standingLine, term, user } from '@spaces/db/schema'
 
@@ -198,19 +199,23 @@ export type HistorySubject = { spaceId: string } | { termId: string }
 /**
  * Every line a space's criteria or a term's definition has held, ended ones
  * too, newest first, with its author's name (null for a line no person
- * wrote, as the migration's are). Rides the `(address, created_at)` index.
+ * wrote, as the migration's are) and the name of whoever ended it (null while
+ * live). Rides the `(address, created_at)` index.
  */
-export const lineHistory = (db: Db, subject: HistorySubject) =>
-  db
+export const lineHistory = (db: Db, subject: HistorySubject) => {
+  const ender = alias(user, 'ender')
+  return db
     .select({
       id: standingLine.id,
       text: standingLine.text,
       author: user.name,
+      endedBy: ender.name,
       createdAt: standingLine.createdAt,
       endedAt: standingLine.endedAt,
     })
     .from(standingLine)
     .leftJoin(user, eq(user.id, standingLine.createdBy))
+    .leftJoin(ender, eq(ender.id, standingLine.endedBy))
     .where(
       'spaceId' in subject
         ? and(
@@ -223,6 +228,7 @@ export const lineHistory = (db: Db, subject: HistorySubject) =>
           ),
     )
     .orderBy(desc(standingLine.createdAt), desc(standingLine.id))
+}
 
 /** What the memory writer reads of a guidance line. */
 const memoryColumns = {
