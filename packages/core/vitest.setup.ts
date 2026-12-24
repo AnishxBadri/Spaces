@@ -1,5 +1,5 @@
 import { db } from '@spaces/db'
-import { truncatePublicTables } from '@spaces/db/test-db'
+import { isolateDataDir, truncatePublicTables } from '@spaces/db/test-db'
 import { seedCoreTestDatabase } from './vitest.seed.ts'
 
 /**
@@ -7,6 +7,11 @@ import { seedCoreTestDatabase } from './vitest.seed.ts'
  * A static `db` import is safe: one worker (`fileParallelism: false`) runs
  * against `spaces_test_core1`, already in `DATABASE_URL` before setup files.
  */
+// The blob store is shared with the web and worker suites turbo runs beside
+// this one unless `DATA_DIR` is this database's own.
+const url = process.env.DATABASE_URL
+if (url === undefined) throw new Error('[test-db] DATABASE_URL is unset')
+await isolateDataDir(url)
 await truncatePublicTables((text) => db.$client.query(text))
 
 // The seed says what it inserted, which after a truncate is every time.

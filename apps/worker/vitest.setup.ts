@@ -1,6 +1,7 @@
 import {
   TEST_WORKERS,
   currentPoolId,
+  isolateDataDir,
   truncatePublicTables,
   workerDatabaseUrl,
 } from '@spaces/db/test-db'
@@ -26,6 +27,9 @@ if (poolId > TEST_WORKERS)
   )
 
 process.env.DATABASE_URL = workerDatabaseUrl(base, 'worker', poolId)
+// The blob store and `secret.key` live under `DATA_DIR`, isolated per worker
+// the same way.
+await isolateDataDir(process.env.DATABASE_URL)
 
 const { db } = await import('@spaces/db')
 await truncatePublicTables((text) => db.$client.query(text))

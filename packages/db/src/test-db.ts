@@ -1,4 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseEnv } from 'node:util'
 import { Client } from 'pg'
@@ -148,6 +151,27 @@ export function workerDatabaseUrl(
   const url = new URL(baseUrl)
   url.pathname = `/${encodeURIComponent(`${databaseName(url)}_${suite}${poolId}`)}`
   return url.toString()
+}
+
+/**
+ * Point `DATA_DIR` at a directory this worker owns, named for its database,
+ * and empty its blob store, as the truncate empties the database.
+ * - Blobs are content-addressed: two workers on the shared `<repo>/data` that
+ *   store the same fixture bytes hold one file, and one worker's delete takes
+ *   the other's blob mid-test.
+ * - Under the OS temp dir, one stable path per worker database, so nothing
+ *   lands in the repo and nothing accumulates. `secret.key` is kept: every
+ *   file reseeds under it, and regenerating it would only add noise.
+ */
+export async function isolateDataDir(databaseUrl: string): Promise<string> {
+  const dir = join(
+    tmpdir(),
+    'spaces-test-data',
+    databaseName(new URL(databaseUrl)),
+  )
+  await rm(join(dir, 'blobs'), { recursive: true, force: true })
+  process.env.DATA_DIR = dir
+  return dir
 }
 
 /** The worker this process is, as vitest numbers them (1…maxWorkers). */
