@@ -93,7 +93,9 @@ describe('serverInstructions', () => {
       'Read one record with get_context; it is ranked, trimmed and cited.',
       'Counts and money come from query_records and the portfolio tools (portfolio_summary, holding_detail), never from an estimate.',
       'Pass a name wherever an id is asked for.',
-      'wait for a person in Review',
+      'A task (create_task) and a note (write_note) are written at once; a note is born visible to this token’s owner alone, who shares it.',
+      'Every other change is proposed with propose_suggestion and waits for a person in Review; none of it is written until they accept.',
+      'Memory is offered with propose_memory, never written.',
       'Say so to the user.',
       'Cite the refs a tool returned.',
     ])
@@ -177,5 +179,54 @@ describe('serverInstructions', () => {
     })
     expect(toolsNamed(bare)).toEqual([])
     expect(bare).toContain('Cite the refs a tool returned.')
+  })
+
+  const note = (tools: ReadonlyArray<string>) =>
+    serverInstructions({ mandateHead: null, outline: null, tools })
+
+  it('tells a full token a task and a note are written at once, the note for its owner alone', () => {
+    const text = note(ALL)
+    expect(toolsNamed(text)).toEqual(
+      expect.arrayContaining(['create_task', 'write_note']),
+    )
+    expect(text).toContain('written at once')
+    expect(text).toContain('this token’s owner alone')
+    expect(text).toContain('Every other change is proposed')
+    expect(text).not.toContain('nothing is written')
+    expect(text).not.toContain('reads only')
+  })
+
+  it('tells a token with proposals and no direct write that changes wait, with no "other"', () => {
+    const tools = ALL.filter((t) => t !== 'create_task' && t !== 'write_note')
+    const text = note(tools)
+    expect(text).toContain(
+      '- Changes are proposed with propose_suggestion and wait for a person in Review; none of it is written until they accept. Memory is offered with propose_memory, never written. Say so to the user.',
+    )
+    expect(text).not.toContain('other change')
+    expect(text).not.toContain('written at once')
+    for (const name of toolsNamed(text)) expect(tools).toContain(name)
+  })
+
+  it('names only the direct write a token has', () => {
+    const tasks = note([...READS, 'create_task'])
+    expect(tasks).toContain('- A task (create_task) is written at once.')
+    expect(tasks).not.toContain('note (write_note)')
+    expect(tasks).not.toContain('Review')
+    expect(tasks).not.toContain('reads only')
+    const notes = note([...READS, 'write_note', 'propose_suggestion'])
+    expect(notes).toContain(
+      '- A note (write_note) is written at once; it is born visible to this token’s owner alone, who shares it.',
+    )
+    expect(notes).toContain('- Every other change is proposed')
+    expect(toolsNamed(notes)).not.toContain('create_task')
+  })
+
+  it('tells a read-only token it writes and proposes nothing', () => {
+    const text = note(READS)
+    expect(text).toContain(
+      '- This token reads only: it writes nothing and proposes nothing.',
+    )
+    expect(text).not.toContain('written at once')
+    expect(text).not.toContain('Say so to the user.')
   })
 })

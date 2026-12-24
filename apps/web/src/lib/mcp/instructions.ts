@@ -28,6 +28,11 @@ type Rule = {
 
 const anyOf = (names: ReadonlyArray<string>) => names.join(' or ')
 
+// A task and a note are cheap and easy to delete, so a token writes them at
+// once; everything else waits for a person, and memory is only ever offered.
+const DIRECT_WRITES = ['create_task', 'write_note']
+const PROPOSALS = ['propose_suggestion', 'propose_memory']
+
 const RULES: ReadonlyArray<Rule> = [
   {
     tools: ['list_spaces', 'search_records'],
@@ -64,11 +69,46 @@ const RULES: ReadonlyArray<Rule> = [
     text: () => 'Pass a name wherever an id is asked for.',
   },
   {
-    tools: ['propose_suggestion'],
+    tools: DIRECT_WRITES,
+    text: (has) => {
+      const task = has('create_task')
+      const note = has('write_note')
+      const owner = 'born visible to this token’s owner alone, who shares it'
+      if (task && note)
+        return `A task (create_task) and a note (write_note) are written at once; a note is ${owner}.`
+      if (task) return 'A task (create_task) is written at once.'
+      if (note) return `A note (write_note) is written at once; it is ${owner}.`
+      return null
+    },
+  },
+  {
+    tools: PROPOSALS,
+    text: (has) => {
+      // "other" only when there is a direct write for it to be other than.
+      const changes = DIRECT_WRITES.some(has)
+        ? 'Every other change is proposed with propose_suggestion and waits'
+        : 'Changes are proposed with propose_suggestion and wait'
+      const parts = [
+        ...(has('propose_suggestion')
+          ? [
+              `${changes} for a person in Review; none of it is written until they accept.`,
+            ]
+          : []),
+        ...(has('propose_memory')
+          ? ['Memory is offered with propose_memory, never written.']
+          : []),
+      ]
+      return parts.length === 0
+        ? null
+        : `${parts.join(' ')} Say so to the user.`
+    },
+  },
+  {
+    tools: [],
     text: (has) =>
-      has('propose_suggestion')
-        ? 'Changes are proposed with propose_suggestion and wait for a person in Review; nothing is written until they accept. Say so to the user.'
-        : null,
+      [...DIRECT_WRITES, ...PROPOSALS].some(has)
+        ? null
+        : 'This token reads only: it writes nothing and proposes nothing.',
   },
   {
     tools: [],
