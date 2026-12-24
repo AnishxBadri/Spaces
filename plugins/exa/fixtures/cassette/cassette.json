@@ -1,0 +1,25 @@
+{
+  "//": "What SPACES_FAKE_PROVIDERS=1 answers in place of api.exa.ai: a search that finds nothing and a webset with no items, so a faked run spends nothing and never reaches the network. A world file's `http` lines answer first, which is how a run gives a company its own pages. Matched on method and URL; files are relative to fixtures/. The key travels in the x-api-key header and is never recorded.",
+  "keyHeader": "x-api-key",
+  "interactions": [
+    {
+      "method": "POST",
+      "url": "https://api.exa.ai/search",
+      "status": 200,
+      "file": "search-empty.json"
+    },
+    {
+      "method": "POST",
+      "url": "https://api.exa.ai/websets/v0/websets",
+      "status": 201,
+      "file": "webset-create.json"
+    },
+    {
+      "method": "GET",
+      "url": "https://api.exa.ai/websets/v0/websets/webset_01k79q2zx3/items?limit=50",
+      "status": 200,
+      "file": "webset-items-empty.json"
+    }
+  ],
+  "revoked": { "status": 401, "file": "error-401.json" }
+}

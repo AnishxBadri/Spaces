@@ -158,6 +158,22 @@ const worldOp = Schema.Union([
   Schema.Struct(on('drive', 'evictCursors')),
   Schema.Struct(on('drive', 'revoke')),
   Schema.Struct(on('drive', 'restore')),
+  // What a keyed provider (an enricher, a search) answers one request from
+  // now on. The newest matching line that is due wins, so a later line is
+  // how a company's profile changes over time.
+  Schema.Struct({
+    ...on('http', 'answer'),
+    /** The plugin whose provider answers: `apollo`, `exa`. */
+    plugin: nonEmpty,
+    method: Schema.Literals(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
+    /** Matched whole; its query in any order. */
+    url: nonEmpty,
+    /** For a request told apart by its body: text the body must contain. */
+    bodyIncludes: Schema.optionalKey(nonEmpty),
+    /** 200 when absent. */
+    status: Schema.optionalKey(Schema.Int),
+    json: Schema.Unknown,
+  }),
 ])
 
 /** One line of a world file. */
@@ -258,6 +274,9 @@ const apply = (targets: WorldTargets, entry: Line, now: number): void => {
       else api.revoke()
       return
     }
+    case 'http':
+      // Read at request time (`httpAnswer`), never applied to a fake.
+      return
     case 'drive': {
       const drive = targets.drive?.drive
       if (drive === undefined) return
@@ -290,6 +309,29 @@ export type WorldFeed = {
   readonly catchUp: (provider: WorldProvider, targets: WorldTargets) => number
   /** Every line that is due now, in file order — applied or not. */
   readonly due: () => ReadonlyArray<WorldOp>
+  /**
+   * What the world says `plugin`'s provider answers this request: the newest
+   * due `http` line matching it, or null when the world says nothing.
+   */
+  readonly httpAnswer: (
+    plugin: string,
+    request: {
+      readonly method: string
+      readonly url: string
+      readonly body?: string
+    },
+  ) => { readonly status: number; readonly body: string } | null
+}
+
+/** A URL with its query sorted, so two spellings of one request compare equal. */
+const canonicalUrl = (url: string): string => {
+  try {
+    const parsed = new URL(url)
+    parsed.searchParams.sort()
+    return parsed.toString()
+  } catch {
+    return url
+  }
 }
 
 /**
@@ -335,6 +377,25 @@ export const makeWorldFeed = (
       return current()
         .filter((entry) => entry.due === null || entry.due <= now)
         .map((entry) => entry.op)
+    },
+    httpAnswer: (plugin, request) => {
+      const now = clock()
+      const url = canonicalUrl(request.url)
+      let found: { status: number; body: string } | null = null
+      for (const entry of current()) {
+        const op = entry.op
+        if (op.provider !== 'http' || op.plugin !== plugin) continue
+        if (entry.due !== null && entry.due > now) continue
+        if (op.method !== request.method || canonicalUrl(op.url) !== url)
+          continue
+        if (
+          op.bodyIncludes !== undefined &&
+          !(request.body ?? '').includes(op.bodyIncludes)
+        )
+          continue
+        found = { status: op.status ?? 200, body: JSON.stringify(op.json) }
+      }
+      return found
     },
   }
 }

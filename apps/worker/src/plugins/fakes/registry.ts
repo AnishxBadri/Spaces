@@ -257,13 +257,32 @@ export const cassetteProviders = (
         }
       }
       const fake = provider(pluginId)
-      return fake === null
-        ? null
-        : {
-            fetch: fake.fetch,
-            secret: fakeKeyFor(pluginId),
-            accessToken: fakeTokenFor(pluginId),
-          }
+      if (fake === null) return null
+      // What the world says this provider answers comes before its
+      // cassette, so a run gives each company its own profile.
+      const answered: FetchLike =
+        world === null
+          ? fake.fetch
+          : (url, init) => {
+              const said = world.httpAnswer(pluginId, {
+                method: init.method,
+                url,
+                ...(typeof init.body === 'string' ? { body: init.body } : {}),
+              })
+              return said === null
+                ? fake.fetch(url, init)
+                : Promise.resolve(
+                    new Response(said.body, {
+                      status: said.status,
+                      headers: { 'content-type': 'application/json' },
+                    }),
+                  )
+            }
+      return {
+        fetch: answered,
+        secret: fakeKeyFor(pluginId),
+        accessToken: fakeTokenFor(pluginId),
+      }
     },
   }
 }
