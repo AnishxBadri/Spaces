@@ -21,6 +21,8 @@ import {
 import type { NamedRecord } from './tools-changes'
 import { resolveSpaceProgram } from './tools-read'
 import type { ToolCaller } from './registry'
+import { pageMore, pageWindow } from './paging'
+import type { PageInput, PageMore } from './paging'
 
 /**
  * `list_review` and `list_proposals`: what waits in Review for the token's
@@ -37,7 +39,10 @@ const query = <T>(run: () => Promise<T>) =>
     catch: (cause) => new McpToolQueryFailed({ cause }),
   })
 
-/** At most this many cards or proposals per answer; `total` counts them all. */
+/**
+ * At most this many cards or proposals per answer, and the default page;
+ * `total` counts them all.
+ */
 export const REVIEW_MAX = 50
 
 /** What is proposed for a sensitive record, in place of the proposal. */
@@ -82,7 +87,7 @@ const attributeNamesProgram = Effect.fn('attributeNamesProgram')(function* (
 // ---------------------------------------------------------------------------
 // list_review
 
-export type ListReviewInput = {
+export type ListReviewInput = PageInput & {
   readonly record?: string | undefined
   readonly space?: string | undefined
 }
@@ -101,7 +106,7 @@ export type ReviewCard = {
   by: string
 }
 
-export type ListReviewAnswer = {
+export type ListReviewAnswer = PageMore & {
   total: number
   byKind: Partial<Record<InboxKind, number>>
   cards: Array<ReviewCard>
@@ -190,8 +195,9 @@ function draftOf(row: InboxRow): CardDraft {
 
 /**
  * `list_review`: the owner's Review queue, read through `listInboxProgram`
- * with the page's own scope, so the cards and their count are the page's.
- * `record` and `space` are the page's filters.
+ * with the page's own scope, so the cards, their order and their count are
+ * the page's; a page is a slice of them. `record` and `space` are the
+ * page's filters.
  */
 export const listReviewProgram = Effect.fn('listReviewProgram')(function* (
   reader: Reader,
@@ -213,7 +219,8 @@ export const listReviewProgram = Effect.fn('listReviewProgram')(function* (
   }).pipe(Effect.mapError((cause) => new McpToolQueryFailed({ cause })))
   const byKind: Partial<Record<InboxKind, number>> = {}
   for (const r of rows) byKind[r.kind] = (byKind[r.kind] ?? 0) + 1
-  const drafts = rows.slice(0, REVIEW_MAX).map(draftOf)
+  const page = pageWindow(input, REVIEW_MAX)
+  const drafts = rows.slice(page.offset, page.offset + page.limit).map(draftOf)
   const named = yield* namedRecordsProgram(
     drafts.flatMap((d) => [
       ...(d.record === null ? [] : [d.record]),
@@ -222,6 +229,7 @@ export const listReviewProgram = Effect.fn('listReviewProgram')(function* (
   )
   return {
     total: rows.length,
+    ...pageMore(page.offset, drafts.length, rows.length),
     byKind,
     cards: drafts.map((d) => {
       const head = d.record === null ? null : (named.get(d.record) ?? null)
@@ -252,7 +260,7 @@ const ASK_TASK = 'Ask'
 export const PROPOSAL_STATUSES = ['open', 'accepted', 'rejected'] as const
 export type ProposalStatus = (typeof PROPOSAL_STATUSES)[number]
 
-export type ListProposalsInput = {
+export type ListProposalsInput = PageInput & {
   readonly status?: ProposalStatus | undefined
 }
 
@@ -269,14 +277,14 @@ export type Proposal = {
   decidedAt: string | null
 }
 
-export type ListProposalsAnswer = {
+export type ListProposalsAnswer = PageMore & {
   total: number
   proposals: Array<Proposal>
 }
 
 /**
- * `list_proposals`: what this caller proposed, newest first, at most
- * `REVIEW_MAX`. A token's are the suggestions labelled with its id, never
+ * `list_proposals`: what this caller proposed, newest first with the id
+ * last, a page of at most `REVIEW_MAX`. A token's are the suggestions labelled with its id, never
  * another token's of the same owner; Ask's are the asker's own made in an
  * Ask turn.
  */
@@ -298,6 +306,13 @@ export const listProposalsProgram = Effect.fn('listProposalsProgram')(
             eq(suggestion.proposedById, reader.id),
             sql`${suggestion.runId} in (select r.id from ai_run r where r.task = ${ASK_TASK})`,
           )
+    const page = pageWindow(input, REVIEW_MAX)
+    const where = and(
+      mine,
+      input.status === undefined
+        ? undefined
+        : eq(suggestion.status, input.status),
+    )
     const rows = yield* query(() =>
       db
         .select({
@@ -312,17 +327,22 @@ export const listProposalsProgram = Effect.fn('listProposalsProgram')(
           total: sql<number>`(count(*) over ())::int`,
         })
         .from(suggestion)
-        .where(
-          and(
-            mine,
-            input.status === undefined
-              ? undefined
-              : eq(suggestion.status, input.status),
-          ),
-        )
+        .where(where)
         .orderBy(desc(suggestion.createdAt), desc(suggestion.id))
-        .limit(REVIEW_MAX),
+        .limit(page.limit)
+        .offset(page.offset),
     )
+    // A page past the end carries no total, so it is counted on its own.
+    const total =
+      rows.at(0)?.total ??
+      (page.offset === 0
+        ? 0
+        : ((yield* query(() =>
+            db
+              .select({ n: sql<number>`count(*)::int` })
+              .from(suggestion)
+              .where(where),
+          )).at(0)?.n ?? 0))
     const entityIds = rows.flatMap((r) =>
       r.entityId === null ? [] : [r.entityId],
     )
@@ -338,7 +358,8 @@ export const listProposalsProgram = Effect.fn('listProposalsProgram')(
       actorNamesProgram(),
     ])
     return {
-      total: rows.at(0)?.total ?? 0,
+      total,
+      ...pageMore(page.offset, rows.length, total),
       proposals: rows.map((r) => {
         const record =
           r.entityId === null ? null : (named.get(r.entityId) ?? null)

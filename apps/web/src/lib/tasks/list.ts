@@ -115,6 +115,11 @@ export type TasksQuery = {
   /** Done's next page, from the page before; absent for the first. */
   cursor?: string | undefined
   /**
+   * Done only: rows passed over before the window, in its order, for a
+   * caller that pages by count rather than by cursor. Open reads whole.
+   */
+  skip?: number | undefined
+  /**
    * A task the first page must carry. It decides the tab, and widens the
    * read to everyone when `assignee` would hide it.
    */
@@ -350,7 +355,8 @@ export const listTasksProgram = Effect.fn('listTasksProgram')(function* (
                 ),
               )
               .orderBy(desc(task.doneAt), desc(task.id))
-              .limit(DONE_WINDOW + 1),
+              .limit(DONE_WINDOW + 1)
+              .offset(params.skip ?? 0),
           )
   const more = tab === 'done' && rows.length > DONE_WINDOW
   const page = more ? rows.slice(0, DONE_WINDOW) : rows

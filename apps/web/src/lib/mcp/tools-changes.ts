@@ -21,6 +21,8 @@ import { appOrigin, recordUrl } from './record-url'
 import { resolveSpaceProgram } from './tools-read'
 import type { SpaceCondition } from './tools-read'
 import { shiftUtcDay, utcToday } from './tools-agenda'
+import { pageMore, pageWindow } from './paging'
+import type { PageInput, PageMore, PageWindow } from './paging'
 
 /**
  * `list_changes`: what happened across the fund since a day, read from the
@@ -32,7 +34,10 @@ import { shiftUtcDay, utcToday } from './tools-agenda'
  *   owner read it; a sensitive record is named and its change is not told.
  */
 
-/** At most this many changes per answer; `total` counts them all. */
+/**
+ * At most this many changes per answer, and the default page; `total`
+ * counts them all.
+ */
 export const CHANGES_MAX = 100
 
 /** How far back `since` may reach, in days. */
@@ -155,7 +160,7 @@ export const joinWords = (words: ReadonlyArray<string>): string =>
 
 // ---------------------------------------------------------------------------
 
-export type ListChangesInput = {
+export type ListChangesInput = PageInput & {
   readonly since: string
   readonly space?: SpaceCondition | undefined
   readonly record?: string | undefined
@@ -172,10 +177,10 @@ export type Change = {
   others: Array<NamedRecord>
 }
 
-export type ListChangesAnswer = {
+export type ListChangesAnswer = PageMore & {
   since: string
   total: number
-  /** Whether more changes matched than are listed. */
+  /** Whether more changes matched than this page lists. */
   cut: boolean
   changes: Array<Change>
 }
@@ -243,12 +248,16 @@ const subjectOk = (
 const isoOf = (col: SQL): SQL =>
   sql`to_char(${col} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`
 
-/** The changes since `from`, newest first, the first `limit` with the total. */
+/**
+ * The changes since `from`, newest first with the row's own id last, one
+ * page of them with the total. A page past the end has no row to carry it.
+ */
 const changeRowsProgram = (
   reader: Reader,
   from: string,
   record: string | null,
   at: SpaceScope | null,
+  page: PageWindow,
 ) => {
   // A filing or a removal also counts in the space it names: a record taken
   // out of the space is no longer filed there.
@@ -268,7 +277,7 @@ const changeRowsProgram = (
           a.object_entity_id as object_id,
           (select ${canReadNoteSql(reader.id)} from entity e where e.id = a.object_entity_id) as object_readable,
           (select e.canonical_name from entity e where e.id = a.object_entity_id) as object_name,
-          null::jsonb as fields, null::text as task
+          null::jsonb as fields, null::text as task, a.id::text as row_key
         from activity a
         where a.at >= ${since}
           and a.verb in (${verbList(CHANGE_VERBS)})
@@ -280,7 +289,7 @@ const changeRowsProgram = (
             'slug', b.attr_slug, 'name', b.name, 'from', b."from", 'to', b."to",
             'options', b.options
           ) order by b.at, b.id),
-          null::text
+          null::text, min(b.id::text)
         from (
           select g.*, sum(g.starts) over (
             partition by g.entity_id, g.actor_type, g.actor_id, g.actor_ref, g.source
@@ -313,7 +322,7 @@ const changeRowsProgram = (
         select * from (
           select distinct on (t.id) 'task', t.done_at, te.entity_id,
             null::text, null::text, null::text, 'task.done', null::uuid,
-            null::boolean, null::text, null::jsonb, t.content
+            null::boolean, null::text, null::jsonb, t.content, t.id::text
           from task t
           join task_entity te on te.task_id = t.id
           where t.done_at >= ${since}
@@ -325,8 +334,8 @@ const changeRowsProgram = (
         integration_id, verb, object_id, object_readable, object_name, fields,
         task, (count(*) over ())::int as total
       from changes
-      order by changes.at desc, subject_id
-      limit ${CHANGES_MAX}
+      order by changes.at desc, subject_id, row_key
+      limit ${page.limit} offset ${page.offset}
     `)
     return res.rows
   })
@@ -373,8 +382,8 @@ function valuesWords(fields: Json, record: string): string {
 
 /**
  * `list_changes`: the changes since a UTC day, at most `CHANGES_DAYS_BACK`
- * back, newest first, at most `CHANGES_MAX`, each one sentence with its
- * actor. `space` keeps the records filed there (and below, by default);
+ * back, newest first, a page of at most `CHANGES_MAX`, each one sentence
+ * with its actor. `space` keeps the records filed there (and below, by default);
  * `record` keeps one record's.
  */
 export const listChangesProgram = Effect.fn('listChangesProgram')(function* (
@@ -397,7 +406,17 @@ export const listChangesProgram = Effect.fn('listChangesProgram')(function* (
           ...(yield* resolveSpaceProgram(input.space.id)),
           includeDescendants: input.space.includeDescendants ?? true,
         }
-  const rows = yield* changeRowsProgram(reader, input.since, record, at)
+  const page = pageWindow(input, CHANGES_MAX)
+  const rows = yield* changeRowsProgram(reader, input.since, record, at, page)
+  // A page past the end carries no total; one row from the start counts it.
+  const total =
+    rows.at(0)?.total ??
+    (page.offset === 0
+      ? 0
+      : ((yield* changeRowsProgram(reader, input.since, record, at, {
+          offset: 0,
+          limit: 1,
+        })).at(0)?.total ?? 0))
   const names = yield* actorNamesProgram()
   // A note or a file is named only when readable; a space or a deal always.
   const objectNamed = (r: ChangeRow) =>
@@ -447,11 +466,11 @@ export const listChangesProgram = Effect.fn('listChangesProgram')(function* (
       },
     ]
   })
-  const total = rows.at(0)?.total ?? 0
   return {
     since: input.since,
     total,
     cut: total > rows.length,
+    ...pageMore(page.offset, rows.length, total),
     changes,
   }
 })

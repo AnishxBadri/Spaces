@@ -364,6 +364,30 @@ const ROWS: ReadonlyArray<Row> = [
   ['query_records', 'a zero limit', { object: 'deals', limit: 0 }, REFUSED],
   [
     'query_records',
+    'the next page',
+    { object: 'deals', limit: 50, offset: 50 },
+    { object: 'deals', limit: 50, offset: 50 },
+  ],
+  [
+    'query_records',
+    'an offset past the end',
+    { object: 'deals', offset: 1_000_000 },
+    { object: 'deals', offset: 1_000_000 },
+  ],
+  [
+    'query_records',
+    'a negative offset',
+    { object: 'deals', offset: -1 },
+    REFUSED,
+  ],
+  [
+    'query_records',
+    'a fractional offset',
+    { object: 'deals', offset: 0.5 },
+    REFUSED,
+  ],
+  [
+    'query_records',
     'a limit past the clamp',
     { object: 'deals', limit: 5000 },
     { object: 'deals', limit: 5000 },
@@ -470,6 +494,15 @@ const ROWS: ReadonlyArray<Row> = [
   ['list_tasks', 'whose not offered', { whose: 'theirs' }, REFUSED],
   ['list_tasks', 'a status not offered', { status: 'all' }, REFUSED],
   ['list_tasks', 'an empty about', { about: '' }, REFUSED],
+  [
+    'list_tasks',
+    'the next page',
+    { limit: 50, offset: 50 },
+    { limit: 50, offset: 50 },
+  ],
+  ['list_tasks', 'a limit past the cap', { limit: 500 }, { limit: 500 }],
+  ['list_tasks', 'a zero limit', { limit: 0 }, REFUSED],
+  ['list_tasks', 'a negative offset', { offset: -1 }, REFUSED],
 
   ['list_meetings', 'nothing asked', {}, {}],
   [
@@ -481,6 +514,15 @@ const ROWS: ReadonlyArray<Row> = [
   ['list_meetings', 'a day that is not a day', { from: '2026-13-01' }, REFUSED],
   ['list_meetings', 'a timestamp', { to: '2026-01-07T00:00:00Z' }, REFUSED],
   ['list_meetings', 'an empty with', { with: '' }, REFUSED],
+  [
+    'list_meetings',
+    'the next page',
+    { limit: 50, offset: 50 },
+    { limit: 50, offset: 50 },
+  ],
+  ['list_meetings', 'a limit past the cap', { limit: 500 }, { limit: 500 }],
+  ['list_meetings', 'a zero limit', { limit: 0 }, REFUSED],
+  ['list_meetings', 'a negative offset', { offset: -1 }, REFUSED],
 
   ['list_changes', 'a day', { since: '2026-01-01' }, { since: '2026-01-01' }],
   [
@@ -511,6 +553,18 @@ const ROWS: ReadonlyArray<Row> = [
     { since: '2026-01-01', record: '' },
     REFUSED,
   ],
+  [
+    'list_changes',
+    'the next page',
+    { since: '2026-01-01', limit: 100, offset: 100 },
+    { since: '2026-01-01', limit: 100, offset: 100 },
+  ],
+  [
+    'list_changes',
+    'a fractional offset',
+    { since: '2026-01-01', offset: 1.5 },
+    REFUSED,
+  ],
 
   ['list_review', 'the whole queue', {}, {}],
   [
@@ -520,6 +574,15 @@ const ROWS: ReadonlyArray<Row> = [
     { record: 'Acme', space: 'Storage' },
   ],
   ['list_review', 'an empty space', { space: '' }, REFUSED],
+  [
+    'list_review',
+    'the next page',
+    { limit: 50, offset: 50 },
+    { limit: 50, offset: 50 },
+  ],
+  ['list_review', 'a limit past the cap', { limit: 500 }, { limit: 500 }],
+  ['list_review', 'a zero limit', { limit: 0 }, REFUSED],
+  ['list_review', 'a negative offset', { offset: -1 }, REFUSED],
 
   ['list_proposals', 'all of them', {}, {}],
   [
@@ -529,6 +592,15 @@ const ROWS: ReadonlyArray<Row> = [
     { status: 'accepted' },
   ],
   ['list_proposals', 'a status not offered', { status: 'decided' }, REFUSED],
+  [
+    'list_proposals',
+    'the next page',
+    { limit: 50, offset: 50 },
+    { limit: 50, offset: 50 },
+  ],
+  ['list_proposals', 'a limit past the cap', { limit: 500 }, { limit: 500 }],
+  ['list_proposals', 'a zero limit', { limit: 0 }, REFUSED],
+  ['list_proposals', 'a negative offset', { offset: -1 }, REFUSED],
 
   [
     'propose_memory',
@@ -1420,7 +1492,7 @@ const TOOLS_LIST = {
       name: 'query_records',
       title: 'Query records',
       description:
-        'Records of one object that meet conditions, sorted, with the total that match — computed in the database by the same compiler as the list pages’ filters and view counts, never estimated and never summarised. Conditions are keyed by attribute slug (see list_registry) with ops is, is_not, contains, empty, not_empty, gt, lt; a bare value means "is". A space condition {id, includeDescendants} keeps records filed in that space and, by default, any space below it. The interaction columns last_interaction, first_email, last_email and next_meeting filter as days and sort by time. Each row carries its id (pass it to get_record or get_context), name, url (its page in Spaces), stored values and sort value; at most 200 rows, and total counts them all. An unknown attribute or space is refused by name.',
+        'Records of one object that meet conditions, sorted, with the total that match — computed in the database by the same compiler as the list pages’ filters and view counts, never estimated and never summarised. Conditions are keyed by attribute slug (see list_registry) with ops is, is_not, contains, empty, not_empty, gt, lt; a bare value means "is". A space condition {id, includeDescendants} keeps records filed in that space and, by default, any space below it. The interaction columns last_interaction, first_email, last_email and next_meeting filter as days and sort by time. Each row carries its id (pass it to get_record or get_context), name, url (its page in Spaces), stored values and sort value; at most 200 rows, and total counts them all. When has_more is true, call again with offset set to next_offset for the next page. An unknown attribute or space is refused by name.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -1609,6 +1681,11 @@ const TOOLS_LIST = {
             description:
               'Rows to return; default 50, at most 200 (more is clamped)',
           },
+          offset: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Rows to skip, as next_offset gives it; default 0',
+          },
         },
         required: ['object'],
         $schema: 'http://json-schema.org/draft-07/schema#',
@@ -1764,7 +1841,7 @@ const TOOLS_LIST = {
       name: 'list_tasks',
       title: 'Tasks',
       description:
-        'Tasks as the Tasks page reads them, as the token’s owner: open ones soonest due first (no due day last), done ones most recently done first, at most 50, with total counting every match. Each carries its id, its text, its due day, the assignee’s name, whether it is done and when, and the records it is about, each with its id, name and url (its page in Spaces). due narrows open tasks only: overdue is before today, this_week is today through Sunday, or {from, to} days, both included. Days are UTC; today is in the answer. An unknown record is refused by name.',
+        'Tasks as the Tasks page reads them, as the token’s owner: open ones soonest due first (no due day last), done ones most recently done first, at most 50, with total counting every match. Each carries its id, its text, its due day, the assignee’s name, whether it is done and when, and the records it is about, each with its id, name and url (its page in Spaces). due narrows open tasks only: overdue is before today, this_week is today through Sunday, or {from, to} days, both included. Days are UTC; today is in the answer. When has_more is true, call again with offset set to next_offset for the next page. An unknown record is refused by name.',
       inputSchema: {
         $schema: 'http://json-schema.org/draft-07/schema#',
         type: 'object',
@@ -1811,6 +1888,17 @@ const TOOLS_LIST = {
             description:
               'Only the tasks about this record: its id, or the exact name (case is ignored)',
           },
+          limit: {
+            type: 'integer',
+            minimum: 1,
+            description:
+              'Tasks to return; default and at most 50 (more is clamped)',
+          },
+          offset: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Tasks to skip, as next_offset gives it; default 0',
+          },
         },
         additionalProperties: false,
       },
@@ -1829,7 +1917,7 @@ const TOOLS_LIST = {
       name: 'list_meetings',
       title: 'Meetings',
       description:
-        'Meetings as the Meetings page reads them, as the token’s owner: those starting on a day from `from` through `to` (default today and the six days after it), in time order, at most 50, with total counting every match; cancelled ones are listed and marked. Each carries its id, title, start and end, the people in it by name, the records it is linked to (each with its id, name and url), its write-up (id, title and url) or null when there is none the owner may read, whether it is cancelled, and its url, the meeting in Spaces. Days are UTC. An unknown record is refused by name.',
+        'Meetings as the Meetings page reads them, as the token’s owner: those starting on a day from `from` through `to` (default today and the six days after it), in time order, at most 50, with total counting every match; cancelled ones are listed and marked. Each carries its id, title, start and end, the people in it by name, the records it is linked to (each with its id, name and url), its write-up (id, title and url) or null when there is none the owner may read, whether it is cancelled, and its url, the meeting in Spaces. Days are UTC. When has_more is true, call again with offset set to next_offset for the next page. An unknown record is refused by name.',
       inputSchema: {
         $schema: 'http://json-schema.org/draft-07/schema#',
         type: 'object',
@@ -1857,6 +1945,17 @@ const TOOLS_LIST = {
             description:
               'Only the meetings linked to this record: its id, or the exact name (case is ignored)',
           },
+          limit: {
+            type: 'integer',
+            minimum: 1,
+            description:
+              'Meetings to return; default and at most 50 (more is clamped)',
+          },
+          offset: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Meetings to skip, as next_offset gives it; default 0',
+          },
         },
         additionalProperties: false,
       },
@@ -1875,7 +1974,7 @@ const TOOLS_LIST = {
       name: 'list_changes',
       title: 'Changes',
       description:
-        'What changed since a day, newest first, as History reads it: a record created, a deal’s stage moved, values changed, a record filed in or removed from a space, a note or a file added, a task done. At most 100, with total counting every match and cut saying whether the list was cut. Each change carries when (at), who made it, one sentence saying what happened, the record it happened to (id, name, url — its page in Spaces) and the other records the sentence names. Value changes one person made to one record within a minute of each other are one change naming the fields. A note’s or a file’s name appears only when the token’s owner may read it; a sensitive record is named and what changed on it is withheld. since is a UTC day at most 90 days back. An unknown record or space is refused by name.',
+        'What changed since a day, newest first, as History reads it: a record created, a deal’s stage moved, values changed, a record filed in or removed from a space, a note or a file added, a task done. At most 100, with total counting every match and cut saying whether the list was cut. Each change carries when (at), who made it, one sentence saying what happened, the record it happened to (id, name, url — its page in Spaces) and the other records the sentence names. Value changes one person made to one record within a minute of each other are one change naming the fields. A note’s or a file’s name appears only when the token’s owner may read it; a sensitive record is named and what changed on it is withheld. since is a UTC day at most 90 days back. When has_more is true, call again with offset set to next_offset for the next page. An unknown record or space is refused by name.',
       inputSchema: {
         $schema: 'http://json-schema.org/draft-07/schema#',
         type: 'object',
@@ -1907,6 +2006,17 @@ const TOOLS_LIST = {
             description:
               'Only the changes on this record: its id, or the exact name (case is ignored)',
           },
+          limit: {
+            type: 'integer',
+            minimum: 1,
+            description:
+              'Changes to return; default and at most 100 (more is clamped)',
+          },
+          offset: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Changes to skip, as next_offset gives it; default 0',
+          },
         },
         required: ['since'],
         additionalProperties: false,
@@ -1926,7 +2036,7 @@ const TOOLS_LIST = {
       name: 'list_review',
       title: 'Review',
       description:
-        'What waits in Review for the token’s owner, exactly as their Review page lists it: how many cards wait (total) and how many of each kind (byKind), then the first 50, newest first. Each card carries its kind, the record or space it is about (id, name, url; null for a card on several records), one line saying what is proposed, when it was proposed (at), and who or what proposed it (by). A sensitive record is named and what is proposed for it is withheld. An unknown record or space is refused by name.',
+        'What waits in Review for the token’s owner, exactly as their Review page lists it: how many cards wait (total) and how many of each kind (byKind), then at most 50 of them, newest first. When has_more is true, call again with offset set to next_offset for the next page. Each card carries its kind, the record or space it is about (id, name, url; null for a card on several records), one line saying what is proposed, when it was proposed (at), and who or what proposed it (by). A sensitive record is named and what is proposed for it is withheld. An unknown record or space is refused by name.',
       inputSchema: {
         $schema: 'http://json-schema.org/draft-07/schema#',
         type: 'object',
@@ -1942,6 +2052,17 @@ const TOOLS_LIST = {
             minLength: 1,
             description:
               'Only the cards in this space, as Review’s space filter reads them: its id, or its exact name',
+          },
+          limit: {
+            type: 'integer',
+            minimum: 1,
+            description:
+              'Cards to return; default and at most 50 (more is clamped)',
+          },
+          offset: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Cards to skip, as next_offset gives it; default 0',
           },
         },
         additionalProperties: false,
@@ -1961,7 +2082,7 @@ const TOOLS_LIST = {
       name: 'list_proposals',
       title: 'My proposals',
       description:
-        'What this token has proposed into Review, newest first, at most 50, with total counting them all; another token’s proposals, even its owner’s, are not listed. Each carries its id, kind, one line saying what was proposed, the record it is about (id, name, url; null for one with no record yet), its status (open, accepted or rejected), when it was proposed (at), and for a decided one who decided it and when. A sensitive record is named and what was proposed for it is withheld.',
+        'What this token has proposed into Review, newest first, at most 50, with total counting them all; another token’s proposals, even its owner’s, are not listed. Each carries its id, kind, one line saying what was proposed, the record it is about (id, name, url; null for one with no record yet), its status (open, accepted or rejected), when it was proposed (at), and for a decided one who decided it and when. A sensitive record is named and what was proposed for it is withheld. When has_more is true, call again with offset set to next_offset for the next page.',
       inputSchema: {
         $schema: 'http://json-schema.org/draft-07/schema#',
         type: 'object',
@@ -1970,6 +2091,18 @@ const TOOLS_LIST = {
             type: 'string',
             enum: ['open', 'accepted', 'rejected'],
             description: 'Only the proposals with this status; omit for all',
+          },
+          limit: {
+            type: 'integer',
+            minimum: 1,
+            description:
+              'Proposals to return; default and at most 50 (more is clamped)',
+          },
+          offset: {
+            type: 'integer',
+            minimum: 0,
+            description:
+              'Proposals to skip, as next_offset gives it; default 0',
           },
         },
         additionalProperties: false,

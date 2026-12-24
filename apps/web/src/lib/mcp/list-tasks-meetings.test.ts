@@ -1,4 +1,4 @@
-import { Cause, Effect, Exit, Option } from 'effect'
+import { Cause, Effect, Exit, Option, Schema } from 'effect'
 import { eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import { db } from '@spaces/db'
@@ -424,5 +424,151 @@ describe('list_meetings', () => {
         ),
       ),
     ).toContain('"next Friday" is not a day')
+  })
+})
+
+const rowIds = Schema.Array(Schema.Struct({ id: Schema.String }))
+
+/**
+ * Every id a tool answers, following `next_offset` from the first page: the
+ * first page's answer beside them.
+ */
+async function pageThrough(
+  tool: 'list_tasks' | 'list_meetings',
+  input: Record<string, unknown>,
+  key: 'tasks' | 'meetings',
+) {
+  const answer = Schema.decodeUnknownSync(
+    Schema.Struct({
+      total: Schema.Number,
+      has_more: Schema.Boolean,
+      next_offset: Schema.optional(Schema.Number),
+      tasks: Schema.optional(rowIds),
+      meetings: Schema.optional(rowIds),
+    }),
+  )
+  const read = async (offset: number) => {
+    const out = await Effect.runPromise(
+      toolRegistry.call(tool, caller, { ...input, offset }),
+    )
+    const page = answer(out.value)
+    return {
+      ids: (page[key] ?? []).map((r) => r.id),
+      total: page.total,
+      hasMore: page.has_more,
+      next: page.next_offset,
+    }
+  }
+  const first = await read(0)
+  const seen = [...first.ids]
+  let at = first.next
+  while (typeof at === 'number') {
+    const page = await read(at)
+    expect(page.total).toBe(first.total)
+    seen.push(...page.ids)
+    at = page.hasMore ? page.next : undefined
+  }
+  return { first, seen }
+}
+
+describe('paging', () => {
+  it('list_tasks pages 60 open and 60 done tasks by offset, each once', async () => {
+    const paged = await aCompany('Paged Tasks Co')
+    // One statement each, so due days, creation and closing tie and the id
+    // alone keeps the pages apart.
+    const open = await db
+      .insert(task)
+      .values(
+        Array.from({ length: 60 }, (_, i) => ({
+          content: `Open ${String(i)}`,
+          assigneeId: FIXTURE_ACTOR.id,
+          createdBy: FIXTURE_ACTOR.id,
+          ...(i % 3 === 0 ? {} : { dueDate: dayAfter(i % 2) }),
+        })),
+      )
+      .returning({ id: task.id })
+    const closedAt = new Date()
+    const done = await db
+      .insert(task)
+      .values(
+        Array.from({ length: 60 }, (_, i) => ({
+          content: `Done ${String(i)}`,
+          assigneeId: FIXTURE_ACTOR.id,
+          createdBy: FIXTURE_ACTOR.id,
+          doneAt: closedAt,
+        })),
+      )
+      .returning({ id: task.id })
+    await db
+      .insert(taskEntity)
+      .values(
+        [...open, ...done].map((t) => ({ taskId: t.id, entityId: paged })),
+      )
+
+    const openPages = await pageThrough('list_tasks', { about: paged }, 'tasks')
+    expect(openPages.first).toMatchObject({
+      total: 60,
+      hasMore: true,
+      next: 50,
+    })
+    expect(openPages.first.ids).toHaveLength(50)
+    expect(openPages.seen).toHaveLength(60)
+    expect(new Set(openPages.seen)).toEqual(new Set(open.map((t) => t.id)))
+
+    const donePages = await pageThrough(
+      'list_tasks',
+      { about: paged, status: 'done', limit: 25 },
+      'tasks',
+    )
+    expect(donePages.first).toMatchObject({
+      total: 60,
+      hasMore: true,
+      next: 25,
+    })
+    expect(donePages.seen).toHaveLength(60)
+    expect(new Set(donePages.seen)).toEqual(new Set(done.map((t) => t.id)))
+
+    const past = await Effect.runPromise(
+      listTasksToolProgram(me, { about: paged, status: 'done', offset: 600 }),
+    )
+    expect(past).toMatchObject({ total: 60, has_more: false, tasks: [] })
+    expect(past).not.toHaveProperty('next_offset')
+  })
+
+  it('list_meetings pages 60 meetings by offset, each once', async () => {
+    const mine = await ownerEmail()
+    const paged = await aCompany('Paged Meetings Co')
+    // Pairs start together, so the start time ties and the id breaks it.
+    const made = await db
+      .insert(interaction)
+      .values(
+        Array.from({ length: 60 }, (_, i) => {
+          const at = `${dayAfter(i % 7)}T${String(8 + Math.floor(i / 14)).padStart(2, '0')}:00:00.000Z`
+          return {
+            kind: 'meeting' as const,
+            subject: `Paged ${String(i)}`,
+            occurredAt: new Date(at),
+            meta: meetingMeta(at, mine),
+          }
+        }),
+      )
+      .returning({ id: interaction.id })
+    await db
+      .insert(interactionEntity)
+      .values(made.map((m) => ({ interactionId: m.id, entityId: paged })))
+
+    const pages = await pageThrough(
+      'list_meetings',
+      { with: paged },
+      'meetings',
+    )
+    expect(pages.first).toMatchObject({ total: 60, hasMore: true, next: 50 })
+    expect(pages.seen).toHaveLength(60)
+    expect(new Set(pages.seen)).toEqual(new Set(made.map((m) => m.id)))
+
+    const past = await Effect.runPromise(
+      listMeetingsToolProgram(me, { with: paged, offset: 60 }),
+    )
+    expect(past).toMatchObject({ total: 60, has_more: false, meetings: [] })
   })
 })

@@ -1067,8 +1067,17 @@ export const listInboxProgram = Effect.fn('listInboxProgram')(function* (
     listSuggestionLane(scope),
   ])
   const rows: Array<InboxRow> = [...suggestions, ...pairs]
+  // Newest first; a tie falls to the id, so the order holds call to call.
   return rows.sort((x, y) =>
-    x.latestAt === y.latestAt ? 0 : x.latestAt < y.latestAt ? 1 : -1,
+    x.latestAt !== y.latestAt
+      ? x.latestAt < y.latestAt
+        ? 1
+        : -1
+      : x.id === y.id
+        ? 0
+        : x.id < y.id
+          ? -1
+          : 1,
   )
 })
 

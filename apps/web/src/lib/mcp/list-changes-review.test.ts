@@ -410,3 +410,154 @@ describe('list_proposals', () => {
     expect(ask.found).toBe(0)
   })
 })
+
+describe('paging', () => {
+  /** Every page from the first, following `next_offset` until has_more is false. */
+  async function pages<T extends { has_more: boolean; next_offset?: number }>(
+    read: (offset: number) => Promise<T>,
+  ): Promise<Array<T>> {
+    const out: Array<T> = []
+    let at: number | undefined = 0
+    while (at !== undefined) {
+      const page = await read(at)
+      out.push(page)
+      at = page.has_more ? page.next_offset : undefined
+    }
+    return out
+  }
+
+  it('list_changes pages 120 changes on one record by offset, each once', async () => {
+    const busy = await anEntity('company', 'Busy Co')
+    // One instant for all, so the order ties and the id alone parts them.
+    const at = new Date()
+    const made = await db
+      .insert(activity)
+      .values(
+        Array.from({ length: 120 }, () => ({
+          actorId: FIXTURE_ACTOR.id,
+          verb: 'company.created',
+          subjectEntityId: busy,
+          at,
+        })),
+      )
+      .returning({ id: activity.id })
+    expect(made).toHaveLength(120)
+
+    const read = (offset: number) =>
+      Effect.runPromise(
+        listChangesProgram(me, { since: yesterday, record: busy, offset }),
+      )
+    const all = await pages(read)
+    expect(all.at(0)).toMatchObject({
+      total: 120,
+      has_more: true,
+      next_offset: 100,
+      cut: true,
+    })
+    expect(all.at(0)?.changes).toHaveLength(100)
+    expect(all.map((p) => p.changes.length)).toEqual([100, 20])
+    expect(all.every((p) => p.total === 120)).toBe(true)
+
+    // The same rows read two at a time land in the same order.
+    const pairs = await pages((offset) =>
+      Effect.runPromise(
+        listChangesProgram(me, {
+          since: yesterday,
+          record: busy,
+          offset,
+          limit: 2,
+        }),
+      ),
+    )
+    expect(pairs).toHaveLength(60)
+    expect(pairs.flatMap((p) => p.changes)).toEqual(
+      all.flatMap((p) => p.changes),
+    )
+
+    const past = await read(500)
+    expect(past).toMatchObject({ total: 120, has_more: false, changes: [] })
+    expect(past).not.toHaveProperty('next_offset')
+  })
+
+  it('list_review pages a queue of more than 50 cards by offset, each once', async () => {
+    const waiting = await Promise.all(
+      Array.from({ length: 60 }, (_, i) =>
+        anEntity('company', `Queued ${String(i)}`),
+      ),
+    )
+    for (const entityId of waiting)
+      await Effect.runPromise(
+        proposeProgram({
+          entityId,
+          kind: 'attribute_patch',
+          payload: { location: { value: 'Oslo', refs: [], confidence: 1 } },
+          proposedBy: { type: 'user', id: FIXTURE_ACTOR.id },
+        }),
+      )
+    const queue = await Effect.runPromise(
+      listInboxProgram({ record: null, viewer: me.id, actionItems: false }),
+    )
+    const all = await pages((offset) =>
+      Effect.runPromise(listReviewProgram(me, { offset })),
+    )
+    expect(all.at(0)).toMatchObject({
+      total: queue.length,
+      has_more: true,
+      next_offset: 50,
+    })
+    const cards = all.flatMap((p) => p.cards)
+    expect(cards).toHaveLength(queue.length)
+    const records = cards.flatMap((c) =>
+      c.record === null ? [] : [c.record.id],
+    )
+    for (const id of waiting)
+      expect(records.filter((r) => r === id)).toHaveLength(1)
+
+    const past = await Effect.runPromise(
+      listReviewProgram(me, { offset: queue.length }),
+    )
+    expect(past).toMatchObject({
+      total: queue.length,
+      has_more: false,
+      cards: [],
+    })
+  })
+
+  it('list_proposals pages 60 of one token’s proposals by offset, each once', async () => {
+    const target = await anEntity('company', 'Much Proposed Co')
+    const caller = await tokenCaller('Pager')
+    if (caller.proposer.kind !== 'token') throw new Error('not a token')
+    const made: Array<string> = []
+    for (let i = 0; i < 60; i += 1) {
+      const out = await Effect.runPromise(
+        proposeProgram({
+          entityId: target,
+          kind: 'attribute_patch',
+          payload: {
+            location: { value: `City ${String(i)}`, refs: [], confidence: 1 },
+          },
+          proposedBy: { type: 'integration', id: caller.proposer.tokenId },
+        }),
+      )
+      made.push(out.id)
+    }
+    const all = await pages((offset) =>
+      Effect.runPromise(
+        listProposalsProgram(me, caller.proposer, { offset, limit: 25 }),
+      ),
+    )
+    expect(all.at(0)).toMatchObject({
+      total: 60,
+      has_more: true,
+      next_offset: 25,
+    })
+    const seen = all.flatMap((p) => p.proposals.map((x) => x.id))
+    expect(seen).toHaveLength(60)
+    expect(new Set(seen)).toEqual(new Set(made))
+
+    const past = await Effect.runPromise(
+      listProposalsProgram(me, caller.proposer, { offset: 60 }),
+    )
+    expect(past).toMatchObject({ total: 60, has_more: false, proposals: [] })
+  })
+})

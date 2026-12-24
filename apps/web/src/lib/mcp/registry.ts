@@ -68,6 +68,7 @@ import {
 } from './input-schema'
 import type { ToolInputSchema } from './input-schema'
 import { advertise } from '#/lib/schema-keywords'
+import { NEXT_PAGE, pageFields } from './paging'
 import { between, int } from '@spaces/core/attributes/registry'
 
 /**
@@ -678,7 +679,7 @@ const searchRecords = defineTool({
 const queryRecords = defineTool({
   name: 'query_records',
   title: 'Query records',
-  description: `Records of one object that meet conditions, sorted, with the total that match — computed in the database by the same compiler as the list pages’ filters and view counts, never estimated and never summarised. Conditions are keyed by attribute slug (see list_registry) with ops is, is_not, contains, empty, not_empty, gt, lt; a bare value means "is". A space condition {id, includeDescendants} keeps records filed in that space and, by default, any space below it. The interaction columns last_interaction, first_email, last_email and next_meeting filter as days and sort by time. Each row carries its id (pass it to get_record or get_context), name, url (its page in Spaces), stored values and sort value; at most ${QUERY_RECORDS_MAX} rows, and total counts them all. An unknown attribute or space is refused by name.`,
+  description: `Records of one object that meet conditions, sorted, with the total that match — computed in the database by the same compiler as the list pages’ filters and view counts, never estimated and never summarised. Conditions are keyed by attribute slug (see list_registry) with ops is, is_not, contains, empty, not_empty, gt, lt; a bare value means "is". A space condition {id, includeDescendants} keeps records filed in that space and, by default, any space below it. The interaction columns last_interaction, first_email, last_email and next_meeting filter as days and sort by time. Each row carries its id (pass it to get_record or get_context), name, url (its page in Spaces), stored values and sort value; at most ${QUERY_RECORDS_MAX} rows, and total counts them all. ${NEXT_PAGE} An unknown attribute or space is refused by name.`,
   decoder: queryRecordsInput,
   writes: null,
   run: (caller, input) => queryRecordsProgram({ id: caller.userId }, input),
@@ -784,7 +785,7 @@ const listSpaces = defineTool({
 const listTasks = defineTool({
   name: 'list_tasks',
   title: 'Tasks',
-  description: `Tasks as the Tasks page reads them, as the token’s owner: open ones soonest due first (no due day last), done ones most recently done first, at most ${String(AGENDA_MAX)}, with total counting every match. Each carries its id, its text, its due day, the assignee’s name, whether it is done and when, and the records it is about, each with its id, name and url (its page in Spaces). due narrows open tasks only: overdue is before today, this_week is today through Sunday, or {from, to} days, both included. Days are UTC; today is in the answer. An unknown record is refused by name.`,
+  description: `Tasks as the Tasks page reads them, as the token’s owner: open ones soonest due first (no due day last), done ones most recently done first, at most ${String(AGENDA_MAX)}, with total counting every match. Each carries its id, its text, its due day, the assignee’s name, whether it is done and when, and the records it is about, each with its id, name and url (its page in Spaces). due narrows open tasks only: overdue is before today, this_week is today through Sunday, or {from, to} days, both included. Days are UTC; today is in the answer. ${NEXT_PAGE} An unknown record is refused by name.`,
   decoder: Schema.Struct({
     whose: Schema.optional(whose),
     status: Schema.optional(
@@ -807,6 +808,7 @@ const listTasks = defineTool({
           'Only the tasks about this record: its id, or the exact name (case is ignored)',
       }),
     ),
+    ...pageFields(AGENDA_MAX, 'Tasks'),
   }),
   writes: null,
   run: (caller, input) => listTasksToolProgram({ id: caller.userId }, input),
@@ -830,7 +832,7 @@ const listTasks = defineTool({
 const listMeetings = defineTool({
   name: 'list_meetings',
   title: 'Meetings',
-  description: `Meetings as the Meetings page reads them, as the token’s owner: those starting on a day from \`from\` through \`to\` (default today and the six days after it), in time order, at most ${String(AGENDA_MAX)}, with total counting every match; cancelled ones are listed and marked. Each carries its id, title, start and end, the people in it by name, the records it is linked to (each with its id, name and url), its write-up (id, title and url) or null when there is none the owner may read, whether it is cancelled, and its url, the meeting in Spaces. Days are UTC. An unknown record is refused by name.`,
+  description: `Meetings as the Meetings page reads them, as the token’s owner: those starting on a day from \`from\` through \`to\` (default today and the six days after it), in time order, at most ${String(AGENDA_MAX)}, with total counting every match; cancelled ones are listed and marked. Each carries its id, title, start and end, the people in it by name, the records it is linked to (each with its id, name and url), its write-up (id, title and url) or null when there is none the owner may read, whether it is cancelled, and its url, the meeting in Spaces. Days are UTC. ${NEXT_PAGE} An unknown record is refused by name.`,
   decoder: Schema.Struct({
     from: Schema.optional(
       day.annotate({ description: 'First day, YYYY-MM-DD; default today' }),
@@ -848,6 +850,7 @@ const listMeetings = defineTool({
           'Only the meetings linked to this record: its id, or the exact name (case is ignored)',
       }),
     ),
+    ...pageFields(AGENDA_MAX, 'Meetings'),
   }),
   writes: null,
   run: (caller, input) => listMeetingsToolProgram({ id: caller.userId }, input),
@@ -872,7 +875,7 @@ const listMeetings = defineTool({
 const listChanges = defineTool({
   name: 'list_changes',
   title: 'Changes',
-  description: `What changed since a day, newest first, as History reads it: a record created, a deal’s stage moved, values changed, a record filed in or removed from a space, a note or a file added, a task done. At most ${String(CHANGES_MAX)}, with total counting every match and cut saying whether the list was cut. Each change carries when (at), who made it, one sentence saying what happened, the record it happened to (id, name, url — its page in Spaces) and the other records the sentence names. Value changes one person made to one record within a minute of each other are one change naming the fields. A note’s or a file’s name appears only when the token’s owner may read it; a sensitive record is named and what changed on it is withheld. since is a UTC day at most ${String(CHANGES_DAYS_BACK)} days back. An unknown record or space is refused by name.`,
+  description: `What changed since a day, newest first, as History reads it: a record created, a deal’s stage moved, values changed, a record filed in or removed from a space, a note or a file added, a task done. At most ${String(CHANGES_MAX)}, with total counting every match and cut saying whether the list was cut. Each change carries when (at), who made it, one sentence saying what happened, the record it happened to (id, name, url — its page in Spaces) and the other records the sentence names. Value changes one person made to one record within a minute of each other are one change naming the fields. A note’s or a file’s name appears only when the token’s owner may read it; a sensitive record is named and what changed on it is withheld. since is a UTC day at most ${String(CHANGES_DAYS_BACK)} days back. ${NEXT_PAGE} An unknown record or space is refused by name.`,
   decoder: Schema.Struct({
     since: day.annotate({
       description: `The first day, YYYY-MM-DD, at most ${String(CHANGES_DAYS_BACK)} days back`,
@@ -889,6 +892,7 @@ const listChanges = defineTool({
           'Only the changes on this record: its id, or the exact name (case is ignored)',
       }),
     ),
+    ...pageFields(CHANGES_MAX, 'Changes'),
   }),
   writes: null,
   run: (caller, input) => listChangesProgram({ id: caller.userId }, input),
@@ -908,7 +912,7 @@ const listChanges = defineTool({
 const listReview = defineTool({
   name: 'list_review',
   title: 'Review',
-  description: `What waits in Review for the token’s owner, exactly as their Review page lists it: how many cards wait (total) and how many of each kind (byKind), then the first ${String(REVIEW_MAX)}, newest first. Each card carries its kind, the record or space it is about (id, name, url; null for a card on several records), one line saying what is proposed, when it was proposed (at), and who or what proposed it (by). A sensitive record is named and what is proposed for it is withheld. An unknown record or space is refused by name.`,
+  description: `What waits in Review for the token’s owner, exactly as their Review page lists it: how many cards wait (total) and how many of each kind (byKind), then at most ${String(REVIEW_MAX)} of them, newest first. ${NEXT_PAGE} Each card carries its kind, the record or space it is about (id, name, url; null for a card on several records), one line saying what is proposed, when it was proposed (at), and who or what proposed it (by). A sensitive record is named and what is proposed for it is withheld. An unknown record or space is refused by name.`,
   decoder: Schema.Struct({
     record: Schema.optional(
       recordRef.annotate({
@@ -922,6 +926,7 @@ const listReview = defineTool({
           'Only the cards in this space, as Review’s space filter reads them: its id, or its exact name',
       }),
     ),
+    ...pageFields(REVIEW_MAX, 'Cards'),
   }),
   writes: null,
   run: (caller, input) => listReviewProgram({ id: caller.userId }, input),
@@ -944,13 +949,14 @@ const listReview = defineTool({
 const listProposals = defineTool({
   name: 'list_proposals',
   title: 'My proposals',
-  description: `What this token has proposed into Review, newest first, at most ${String(REVIEW_MAX)}, with total counting them all; another token’s proposals, even its owner’s, are not listed. Each carries its id, kind, one line saying what was proposed, the record it is about (id, name, url; null for one with no record yet), its status (open, accepted or rejected), when it was proposed (at), and for a decided one who decided it and when. A sensitive record is named and what was proposed for it is withheld.`,
+  description: `What this token has proposed into Review, newest first, at most ${String(REVIEW_MAX)}, with total counting them all; another token’s proposals, even its owner’s, are not listed. Each carries its id, kind, one line saying what was proposed, the record it is about (id, name, url; null for one with no record yet), its status (open, accepted or rejected), when it was proposed (at), and for a decided one who decided it and when. A sensitive record is named and what was proposed for it is withheld. ${NEXT_PAGE}`,
   decoder: Schema.Struct({
     status: Schema.optional(
       Schema.Literals(PROPOSAL_STATUSES).annotate({
         description: 'Only the proposals with this status; omit for all',
       }),
     ),
+    ...pageFields(REVIEW_MAX, 'Proposals'),
   }),
   writes: null,
   run: (caller, input) =>

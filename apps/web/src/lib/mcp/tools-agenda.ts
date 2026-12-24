@@ -17,6 +17,8 @@ import {
 } from '#/lib/interactions/meeting-read'
 import { NO_MEETING_FILTERS } from '#/lib/meetings/filter'
 import { appOrigin, recordUrl } from './record-url'
+import { pageMore, pageWindow } from './paging'
+import type { PageInput, PageMore } from './paging'
 
 /**
  * `list_tasks` and `list_meetings`: the Tasks and Meetings pages' own reads,
@@ -25,7 +27,10 @@ import { appOrigin, recordUrl } from './record-url'
  * server's, since a token carries no time zone.
  */
 
-/** At most this many tasks or meetings per answer; `total` counts them all. */
+/**
+ * At most this many tasks or meetings per answer, and the default page;
+ * `total` counts them all.
+ */
 export const AGENDA_MAX = 50
 
 type Reader = { id: string }
@@ -72,7 +77,7 @@ const recordOf = (
 // ---------------------------------------------------------------------------
 // list_tasks
 
-export type ListTasksInput = {
+export type ListTasksInput = PageInput & {
   readonly whose?: 'mine' | 'everyone' | undefined
   readonly status?: 'open' | 'done' | undefined
   readonly due?: 'overdue' | 'today' | 'this_week' | DayRange | undefined
@@ -89,7 +94,7 @@ export type AgendaTask = {
   about: Array<AgendaRecord>
 }
 
-export type ListTasksAnswer = {
+export type ListTasksAnswer = PageMore & {
   /** The day `overdue`, `today` and `this_week` are counted from. */
   today: string
   total: number
@@ -111,8 +116,9 @@ const DUE_CHIPS: Readonly<
 
 /**
  * The Tasks page's read, `listTasksProgram`, with the tool's words: Open
- * soonest due first, Done most recently closed first, at most `AGENDA_MAX`.
- * `due` is Open's alone, as on the page, so asking it of Done refuses.
+ * soonest due first, Done most recently closed first, each with the id
+ * last, a page of at most `AGENDA_MAX` from `offset`. `due` is Open's alone,
+ * as on the page, so asking it of Done refuses.
  */
 export const listTasksToolProgram = Effect.fn('listTasksToolProgram')(
   function* (
@@ -134,6 +140,7 @@ export const listTasksToolProgram = Effect.fn('listTasksToolProgram')(
             kinds: TASK_RECORD_KINDS,
           })
     const today = utcToday()
+    const page = pageWindow(input, AGENDA_MAX)
     const read = yield* listTasksProgram({
       ...taskReadOf(
         {
@@ -147,12 +154,20 @@ export const listTasksToolProgram = Effect.fn('listTasksToolProgram')(
         reader.id,
       ),
       dueBetween: range,
+      skip: page.offset,
     }).pipe(Effect.mapError((cause) => new McpToolQueryFailed({ cause })))
+    // Open reads whole and is cut here; Done's window already starts at the
+    // offset. `shown` counts the tab either way.
+    const rows =
+      status === 'open'
+        ? read.rows.slice(page.offset, page.offset + page.limit)
+        : read.rows.slice(0, page.limit)
     const origin = appOrigin()
     return {
       today,
       total: read.shown,
-      tasks: read.rows.slice(0, AGENDA_MAX).map((t) => ({
+      ...pageMore(page.offset, rows.length, read.shown),
+      tasks: rows.map((t) => ({
         id: t.id,
         text: t.content,
         due: t.dueDate,
@@ -168,7 +183,7 @@ export const listTasksToolProgram = Effect.fn('listTasksToolProgram')(
 // ---------------------------------------------------------------------------
 // list_meetings
 
-export type ListMeetingsInput = {
+export type ListMeetingsInput = PageInput & {
   readonly from?: string | undefined
   readonly to?: string | undefined
   readonly whose?: 'mine' | 'everyone' | undefined
@@ -189,7 +204,7 @@ export type AgendaMeeting = {
   url: string | null
 }
 
-export type ListMeetingsAnswer = {
+export type ListMeetingsAnswer = PageMore & {
   from: string
   to: string
   total: number
@@ -202,7 +217,8 @@ export type ListMeetingsAnswer = {
  * - Upcoming is everything not yet ended at its `now`; read with `now` at
  *   the start of `from`, its agenda (`rows`, before `until`) is the range,
  *   once the few that began the day before are dropped. Its rows are read
- *   whole, so their count is the total.
+ *   whole in start order with the id last, so their count is the total and
+ *   a page is a slice of them.
  * - The write-up comes from `readableWriteUpsProgram`, canRead as the owner:
  *   someone else's private one is not named.
  */
@@ -242,7 +258,8 @@ export const listMeetingsToolProgram = Effect.fn('listMeetingsToolProgram')(
     const inRange = page.rows.filter(
       (m) => Date.parse(m.startsAt) >= start.getTime(),
     )
-    const shown = inRange.slice(0, AGENDA_MAX)
+    const cut = pageWindow(input, AGENDA_MAX)
+    const shown = inRange.slice(cut.offset, cut.offset + cut.limit)
     const [records, writeUps] = yield* Effect.all([
       meetingRecordsProgram(shown.map((m) => m.id)),
       readableWriteUpsProgram(
@@ -255,6 +272,7 @@ export const listMeetingsToolProgram = Effect.fn('listMeetingsToolProgram')(
       from,
       to,
       total: inRange.length,
+      ...pageMore(cut.offset, shown.length, inRange.length),
       meetings: shown.map((m) => {
         const writeUp = m.noteId === null ? undefined : writeUps.get(m.noteId)
         return {

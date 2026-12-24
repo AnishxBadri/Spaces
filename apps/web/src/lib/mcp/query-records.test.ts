@@ -362,3 +362,55 @@ describe('query_records — canRead as the token’s user', () => {
     expect(theirs.total).toBe(2)
   })
 })
+
+describe('query_records — paging', () => {
+  it('pages 120 matches by offset, each once, and leaves out what canRead refuses', async () => {
+    const born = await db.execute<{ id: string }>(sql`
+      with born as (
+        insert into entity (kind, canonical_name, values)
+        select 'company', 'Paged ' || g || ${` ${tag}`}, '{"location": "paged"}'::jsonb
+        from generate_series(1, 120) g
+        returning id
+      )
+      insert into company (entity_id) select id from born returning entity_id as id
+    `)
+    const seeded = born.rows.map((r) => r.id)
+    const hidden = await aCompany('Paged hidden', { location: 'paged' })
+    await db.insert(note).values({
+      entityId: hidden,
+      authorId: TEAMMATE.id,
+      visibility: 'private',
+    })
+
+    const asked = { object: 'companies', conditions: { location: 'paged' } }
+    const first = await run(asked)
+    expect(first).toMatchObject({ total: 120, has_more: true, next_offset: 50 })
+    expect(first.rows).toHaveLength(50)
+
+    // Created in one statement, so the newest-first order ties throughout
+    // and the id alone keeps the pages apart.
+    const seen: Array<string> = []
+    let offset: number | undefined = 0
+    while (offset !== undefined) {
+      const page = await run({ ...asked, offset })
+      expect(page.total).toBe(120)
+      seen.push(...ids(page))
+      offset = page.has_more ? page.next_offset : undefined
+    }
+    expect(seen).toHaveLength(120)
+    expect(new Set(seen)).toEqual(new Set(seeded))
+    expect(seen).not.toContain(hidden)
+
+    const past = await run({ ...asked, offset: 500 })
+    expect(past.rows).toEqual([])
+    expect(past.has_more).toBe(false)
+    expect(past).not.toHaveProperty('next_offset')
+    expect(past.total).toBe(120)
+
+    // The note's author reads the record, in a page and in the total.
+    const theirs = await run({ ...asked, offset: 100 }, { id: TEAMMATE.id })
+    expect(theirs.total).toBe(121)
+    expect(theirs.rows).toHaveLength(21)
+    expect(theirs.has_more).toBe(false)
+  })
+})

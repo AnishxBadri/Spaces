@@ -54,6 +54,8 @@ import {
   resolveEntityRefProgram,
 } from '@spaces/core/writes/read/record'
 import { appOrigin, recordUrl } from './record-url'
+import { offsetField, pageMore } from './paging'
+import type { PageMore } from './paging'
 
 /**
  * The MCP surface's read tools beyond `get_record`:
@@ -72,8 +74,9 @@ import { appOrigin, recordUrl } from './record-url'
  *   config (select/status options, reference targets, currency codes). Read
  *   from the database on every call, so an object or attribute created a
  *   minute ago is in the next answer with no restart.
- * - `query_records(object, conditions, sort, limit)` — the views compiler
- *   behind a door: computed filters, order and counts.
+ * - `query_records(object, conditions, sort, limit, offset)` — the views
+ *   compiler behind a door: computed filters, order and counts, paged by
+ *   offset in the plan's order with the id last.
  * - `portfolio_summary(asOf?)` and `holding_detail(holdingId, asOf?)` — the
  *   portfolio loaders and the pure libs, so money is computed too; sensitive
  *   holdings are absent.
@@ -425,6 +428,7 @@ export const queryRecordsInput = Schema.Struct({
       description: `Rows to return; default 50, at most ${String(QUERY_RECORDS_MAX)} (more is clamped)`,
     }),
   ),
+  offset: offsetField('Rows'),
 })
 export type QueryRecordsInput = typeof queryRecordsInput.Type
 
@@ -439,7 +443,7 @@ export type QueryRecordsRow = {
   url: string | null
 }
 
-export type QueryRecordsResult = {
+export type QueryRecordsResult = PageMore & {
   object: string
   /** Every readable record that matches, not only the rows returned. */
   total: number
@@ -585,6 +589,8 @@ export type CompiledRecordQuery = {
   where: SQL
   plan: SortPlan
   limit: number
+  /** Rows skipped before the page, in the plan's order (the id last). */
+  offset: number
 }
 
 /** The page statement, unexecuted, so a plan test can EXPLAIN it. */
@@ -600,6 +606,7 @@ export const recordsPageStatement = (q: CompiledRecordQuery) =>
     .where(q.where)
     .orderBy(orderByPage(q.plan))
     .limit(q.limit)
+    .offset(q.offset)
 
 /**
  * Conditions, space and sort compiled over the object's list scope as the
@@ -668,6 +675,7 @@ export const compileRecordQueryProgram = Effect.fn('compileRecordQueryProgram')(
         ) ?? sql`true`,
       plan,
       limit: Math.min(clampLimit(input.limit), QUERY_RECORDS_MAX),
+      offset: input.offset ?? 0,
     }
   },
 )
@@ -686,9 +694,11 @@ export const queryRecordsProgram = Effect.fn('queryRecordsProgram')(function* (
   )
   const { kind } = scopeOf(q.object)
   const origin = appOrigin()
+  const total = counted.at(0)?.total ?? 0
   return {
     object: q.object.slug,
-    total: counted.at(0)?.total ?? 0,
+    total,
+    ...pageMore(q.offset, rows.length, total),
     rows: rows.map((r) => ({
       ...r,
       url: recordUrl({ kind, id: r.id, objectSlug: q.object.slug }, origin),

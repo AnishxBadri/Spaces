@@ -671,6 +671,7 @@ describe('SPA-28: search_records and list_registry', () => {
       'conditions',
       'limit',
       'object',
+      'offset',
       'sort',
     ])
     expect(tool?.inputSchema.required).toEqual(['object'])
