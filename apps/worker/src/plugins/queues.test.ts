@@ -570,7 +570,11 @@ describe('release and re-enable', () => {
     await Effect.runPromise(host.wire(loaded))
     expect(await settled('plugin.echo.echo', id)).toBe('completed')
     expect(await scheduleRows('plugin.syncer.')).toHaveLength(1)
-    const runs = await runsOf('plugin.echo.echo', echo.id)
+    // pg-boss settles before runJob closes the row; wait for the row.
+    const runs = await waitFor(
+      () => runsOf('plugin.echo.echo', echo.id),
+      (rows) => rows.length > 0 && rows.every((r) => r.status !== 'running'),
+    )
     expect(runs.map((r) => [r.entityId, r.status])).toEqual([
       [companyId, 'succeeded'],
     ])
