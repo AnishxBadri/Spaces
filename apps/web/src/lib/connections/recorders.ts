@@ -29,8 +29,8 @@ import type {
  * You → Meeting notes: the reader's recorder keys, their folders
  * with a tick each and the two private opt-ins.
  * - The user is always the session's; another member's key is never read.
- * - `SPACES_FAKE_PROVIDERS=1` is the only switch to the fake Granola, as it
- *   is in the worker.
+ * - `SPACES_FAKE_PROVIDERS=1` is the only switch to the fake recorders, as
+ *   it is in the worker: each request goes to the fake whose API it names.
  */
 
 let fake: FetchLike | null = null
@@ -39,8 +39,12 @@ let fake: FetchLike | null = null
 const keyedOptions = async (): Promise<KeyedOptions> => {
   if (process.env.SPACES_FAKE_PROVIDERS !== '1') return {}
   if (fake === null) {
-    const { makeFakeGranolaApi } = await import('@spaces/sdk/testing')
-    fake = makeFakeGranolaApi().fetch
+    const { FATHOM_API, makeFakeFathomApi, makeFakeGranolaApi } =
+      await import('@spaces/sdk/testing')
+    const granola = makeFakeGranolaApi().fetch
+    const fathom = makeFakeFathomApi().fetch
+    fake = (url, init) =>
+      url.startsWith(FATHOM_API) ? fathom(url, init) : granola(url, init)
   }
   return { fetch: fake }
 }

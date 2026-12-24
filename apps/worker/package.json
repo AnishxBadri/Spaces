@@ -42,6 +42,7 @@
     "@spaces/plugin-box": "workspace:*",
     "@spaces/plugin-discover": "workspace:*",
     "@spaces/plugin-echo": "workspace:*",
+    "@spaces/plugin-fathom": "workspace:*",
     "@spaces/plugin-gatecrasher": "workspace:*",
     "@spaces/plugin-gmail": "workspace:*",
     "@spaces/plugin-google-calendar": "workspace:*",

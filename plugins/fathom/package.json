@@ -1,0 +1,29 @@
+{
+  "//": "Fathom, the second keyed recorder: one `schedule` job runs once per member who pasted their own Fathom key, lists that member's meetings created since the last run, and hands each to Content.logRecordedNote keyed on its recording_id — the host matches it to the calendar meeting by time and attendees, or births a call. Fathom has no folders, so every meeting the key reads is shared; the transcript is asked for only when the member opted in. Depends on @spaces/sdk only; effect is a peer the host provides.",
+  "name": "@spaces/plugin-fathom",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "pack:plugin": "spaces-plugin-pack .",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@spaces/sdk": "workspace:*"
+  },
+  "peerDependencies": {
+    "effect": "4.0.0-rc.112"
+  },
+  "devDependencies": {
+    "@spaces/config": "workspace:*",
+    "@types/node": "^22.10.2",
+    "effect": "4.0.0-rc.112",
+    "eslint": "^9.20.0",
+    "typescript": "^6.0.2",
+    "vite": "^8.1.5",
+    "vitest": "^4.1.10"
+  }
+}

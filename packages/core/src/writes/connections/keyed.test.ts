@@ -4,8 +4,10 @@ import { describe, expect, it } from 'vitest'
 import { db } from '@spaces/db'
 import { accountConnection, user } from '@spaces/db/schema'
 import {
+  FAKE_FATHOM_KEY,
   FAKE_GRANOLA_KEY,
   FAKE_GRANOLA_OWNER,
+  makeFakeFathomApi,
   makeFakeGranolaApi,
 } from '@spaces/sdk/testing'
 import { FIXTURE_ACTOR } from '../../../vitest.seed'
@@ -210,5 +212,76 @@ describe('Disconnect', () => {
         .from(accountConnection)
         .where(eq(accountConnection.id, connectionId)),
     ).toEqual([])
+  })
+})
+
+describe('pasting a Fathom key', () => {
+  const connectFathom = (
+    userId: string,
+    key: string,
+    api = makeFakeFathomApi(),
+  ) =>
+    Effect.runPromiseExit(
+      connectKeyProgram(
+        { userId, provider: 'fathom', key },
+        { fetch: api.fetch },
+      ),
+    )
+
+  it("proves the key against /meetings in X-Api-Key and files it under the member's own address", async () => {
+    const userId = await member()
+    const api = makeFakeFathomApi()
+    const { connectionId, email } = valueOf(
+      await connectFathom(userId, FAKE_FATHOM_KEY, api),
+    )
+    expect(email).toBe(`${userId}@fund.example`.toLowerCase())
+    expect(api.requests.map((r) => r.path)).toEqual(['/meetings'])
+    const row = (
+      await db
+        .select()
+        .from(accountConnection)
+        .where(eq(accountConnection.id, connectionId))
+    ).at(0)
+    expect(row).toMatchObject({
+      provider: 'fathom',
+      product: 'notes',
+      externalEmail: email,
+    })
+    const key = await Effect.runPromise(accessTokenFor(connectionId))
+    expect(Redacted.value(key)).toBe(FAKE_FATHOM_KEY)
+  })
+
+  it('a key Fathom refuses writes nothing', async () => {
+    const userId = await member()
+    const exit = await connectFathom(userId, 'fth_wrong')
+    expect(Exit.isFailure(exit)).toBe(true)
+    expect(String(Exit.isFailure(exit) ? exit.cause : '')).toMatch(
+      /Fathom refused the key/,
+    )
+    expect(
+      await db
+        .select({ id: accountConnection.id })
+        .from(accountConnection)
+        .where(eq(accountConnection.userId, userId)),
+    ).toEqual([])
+  })
+
+  it('has no folders to list, so the provider is not asked again', async () => {
+    const userId = await member()
+    const api = makeFakeFathomApi()
+    const { connectionId } = valueOf(
+      await connectFathom(userId, FAKE_FATHOM_KEY, api),
+    )
+    const account = valueOf(
+      await Effect.runPromiseExit(
+        recorderAccountProgram(userId, connectionId, { fetch: api.fetch }),
+      ),
+    )
+    expect(account).toMatchObject({
+      provider: 'fathom',
+      folders: [],
+      foldersError: null,
+    })
+    expect(api.requests).toHaveLength(1)
   })
 })

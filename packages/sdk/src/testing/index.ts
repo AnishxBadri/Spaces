@@ -1023,6 +1023,27 @@ export type {
   GranolaApiRequest,
 } from './fake-granola-api.ts'
 
+// Fathom's external API over a fake member's recordings — a keyed recorder with no folders
+export {
+  makeFakeFathomApi,
+  fakeFathomSeed,
+  signFathomDelivery,
+  FATHOM_API,
+  FAKE_FATHOM_KEY,
+  FAKE_FATHOM_OWNER,
+  FAKE_FATHOM_TEAM,
+} from './fake-fathom-api.ts'
+export type {
+  FakeFathomApi,
+  FakeFathomApiOptions,
+  FakeFathomActionItem,
+  FakeFathomMeeting,
+  FakeFathomPerson,
+  FakeFathomTranscriptLine,
+  FakeFathomWebhook,
+  FathomApiRequest,
+} from './fake-fathom-api.ts'
+
 // Gmail's messages, history, labels, batch and send endpoints over a fake mailbox
 export {
   makeFakeGmailApi,

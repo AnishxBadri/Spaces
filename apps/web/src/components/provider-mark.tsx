@@ -20,6 +20,7 @@ export type Brand =
   | 'apollo'
   | 'exa'
   | 'granola'
+  | 'fathom'
   | 'anthropic'
   | 'openai'
   | 'openrouter'
@@ -95,6 +96,7 @@ const MARK: Record<Brand, Mark> = {
   apollo: { kind: 'icon', src: '/brands/apollo.png' },
   exa: { kind: 'icon', src: '/brands/exa.png' },
   granola: { kind: 'icon', src: '/brands/granola.png' },
+  fathom: { kind: 'icon', src: '/brands/fathom.png' },
   anthropic: {
     kind: 'vector',
     viewBox: SIMPLE_ICONS,
@@ -168,6 +170,7 @@ const BRAND_NAME: Record<Brand, string> = {
   apollo: 'Apollo',
   exa: 'Exa',
   granola: 'Granola',
+  fathom: 'Fathom',
   anthropic: 'Anthropic',
   openai: 'OpenAI',
   openrouter: 'OpenRouter',

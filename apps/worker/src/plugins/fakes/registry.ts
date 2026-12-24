@@ -5,6 +5,7 @@ import {
   makeFakeBoxApi,
   makeFakeCalendarApi,
   makeFakeDriveApi,
+  makeFakeFathomApi,
   makeFakeGmailApi,
   makeFakeGranolaApi,
 } from '@spaces/sdk/testing'
@@ -12,6 +13,7 @@ import type {
   FakeBoxApi,
   FakeCalendarApi,
   FakeDriveApi,
+  FakeFathomApi,
   FakeGmailApi,
   FakeGranolaApi,
   WorldFeed,
@@ -28,8 +30,8 @@ import type { FakeProviders, StandIn } from './switch'
  * The fakes `SPACES_FAKE_PROVIDERS=1` stands in with, found in the
  * workspace: a cassette for each plugin that commits
  * `plugins/<id>/fixtures/cassette/cassette.json`, and a stateful fake API
- * for each plugin in `STATEFUL`, `BOXES`, `CALENDARS`, `MAILBOXES` or
- * `RECORDERS` whose
+ * for each plugin in `STATEFUL`, `BOXES`, `CALENDARS`, `MAILBOXES`,
+ * `RECORDERS` or `MEETING_RECORDERS` whose
  * package is there. Outside a
  * workspace (the image) there are none, so every plugin runs live.
  */
@@ -89,12 +91,21 @@ const RECORDERS: {
     world ? makeFakeGranolaApi({ seed: [] }) : makeFakeGranolaApi(),
 }
 
+/** A keyed recorder with no folders: the member's meetings, newest first. */
+const MEETING_RECORDERS: {
+  readonly [pluginId: string]: (world: boolean) => FakeFathomApi
+} = {
+  fathom: (world) =>
+    world ? makeFakeFathomApi({ seed: [] }) : makeFakeFathomApi(),
+}
+
 /** The world file's name for the provider each faked plugin talks to. */
 const WORLD_PROVIDER: { readonly [pluginId: string]: WorldProvider } = {
   'google-drive': 'drive',
   'google-calendar': 'calendar',
   gmail: 'gmail',
   granola: 'granola',
+  fathom: 'fathom',
 }
 
 const PLUGIN_ID = /^[a-z0-9][a-z0-9-]*$/
@@ -118,6 +129,8 @@ export const cassetteProviders = (
   readonly gmail: (pluginId: string) => FakeGmailApi | null
   /** The fake recorder behind a stand-in; null when there is none. */
   readonly granola: (pluginId: string) => FakeGranolaApi | null
+  /** The fake Fathom behind a stand-in; null when there is none. */
+  readonly fathom: (pluginId: string) => FakeFathomApi | null
 } => {
   const world = options.world ?? null
   const filled = world !== null
@@ -127,6 +140,7 @@ export const cassetteProviders = (
   const calendars = new Map<string, FakeCalendarApi | null>()
   const mailboxes = new Map<string, FakeGmailApi | null>()
   const recorders = new Map<string, FakeGranolaApi | null>()
+  const meetingRecorders = new Map<string, FakeFathomApi | null>()
   const inWorkspace = (pluginId: string) =>
     root !== null && PLUGIN_ID.test(pluginId)
       ? path.join(root, 'plugins', pluginId)
@@ -210,17 +224,33 @@ export const cassetteProviders = (
     recorders.set(pluginId, fake)
     return fake
   }
+  const fathom = (pluginId: string): FakeFathomApi | null => {
+    const cached = meetingRecorders.get(pluginId)
+    if (cached !== undefined) return cached
+    const make = Object.hasOwn(MEETING_RECORDERS, pluginId)
+      ? MEETING_RECORDERS[pluginId]
+      : undefined
+    const dir = inWorkspace(pluginId)
+    const fake =
+      make !== undefined && dir !== null && existsSync(dir)
+        ? make(filled)
+        : null
+    meetingRecorders.set(pluginId, fake)
+    return fake
+  }
   /** The fakes a world line for this plugin's provider is applied to. */
   const targets = (pluginId: string) => {
     const drive = api(pluginId)
     const events = calendar(pluginId)
     const mailbox = gmail(pluginId)
     const recorder = granola(pluginId)
+    const meetings = fathom(pluginId)
     return {
       ...(drive === null ? {} : { drive }),
       ...(events === null ? {} : { calendar: events }),
       ...(mailbox === null ? {} : { gmail: mailbox }),
       ...(recorder === null ? {} : { granola: recorder }),
+      ...(meetings === null ? {} : { fathom: meetings }),
     }
   }
   return {
@@ -230,13 +260,15 @@ export const cassetteProviders = (
     calendar,
     gmail,
     granola,
+    fathom,
     standIn: (pluginId): StandIn | null => {
       const stateful =
         api(pluginId) ??
         box(pluginId) ??
         calendar(pluginId) ??
         gmail(pluginId) ??
-        granola(pluginId)
+        granola(pluginId) ??
+        fathom(pluginId)
       if (stateful !== null) {
         const feedName = Object.hasOwn(WORLD_PROVIDER, pluginId)
           ? WORLD_PROVIDER[pluginId]
