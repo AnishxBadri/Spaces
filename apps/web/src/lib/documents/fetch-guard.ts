@@ -1,4 +1,5 @@
 import { Effect } from 'effect'
+import { fakeProvidersOn, fakeWeb } from '#/lib/fakes/world'
 
 /**
  * **The one URL guard** (SSRF). A self-hosted server sits beside metadata
@@ -312,19 +313,21 @@ async function walkHops(
 
     let res: Response
     try {
-      res = await fetch(target, {
-        redirect: 'manual',
-        signal,
-        headers: {
-          // Named honestly. A server that would rather not be read by a
-          // self-hosted archiver can say so in robots.txt or in a 403, and
-          // a pretend browser string would make that impossible.
-          'user-agent': 'Spaces/1.0 (+self-hosted document clipper)',
-          accept:
-            'text/html,application/xhtml+xml,application/pdf;q=0.9,*/*;q=0.8',
-          ...headers,
-        },
-      })
+      const sent = {
+        // Named honestly. A server that would rather not be read by a
+        // self-hosted archiver can say so in robots.txt or in a 403, and
+        // a pretend browser string would make that impossible.
+        'user-agent': 'Spaces/1.0 (+self-hosted document clipper)',
+        accept:
+          'text/html,application/xhtml+xml,application/pdf;q=0.9,*/*;q=0.8',
+        ...headers,
+      }
+      // After the table, so a simulated run refuses what a live one does.
+      const simulated = fakeProvidersOn() ? await fakeWeb() : null
+      res =
+        simulated !== null
+          ? simulated(target, { headers: sent })
+          : await fetch(target, { redirect: 'manual', signal, headers: sent })
     } catch (err) {
       return signal.aborted
         ? {

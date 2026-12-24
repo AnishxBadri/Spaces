@@ -33,6 +33,7 @@ export const SIM_PLUGINS = [
   'google-calendar',
   'google-drive',
   'granola',
+  'fathom',
   'apollo',
   'exa',
 ] as const

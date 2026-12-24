@@ -200,6 +200,7 @@
         "@spaces/plugin-google-calendar#build",
         "@spaces/plugin-google-drive#build",
         "@spaces/plugin-granola#build",
+        "@spaces/plugin-fathom#build",
         "@spaces/plugin-apollo#build",
         "@spaces/plugin-exa#build"
       ],

@@ -16,6 +16,9 @@ import type {
  *   empty and take its lines as each comes due, so this process and the
  *   worker, which reads the same file, hold the same mailbox and tree.
  *   Without one they hold the fakes' built-in demo data.
+ * - With a world file, the web a guarded fetch reads is the file's too: a
+ *   page it names is served, any other address is a 404, and nothing
+ *   leaves the machine. Without one the real web is read, as in dev.
  * - Nothing here is imported unless the flag is on: the fakes ship with the
  *   SDK's test support, which a live process never loads.
  */
@@ -111,4 +114,35 @@ export const fakeDriveItems = async (): Promise<
   const { FAKE_DRIVE_SEED, worldDriveItems } =
     await import('@spaces/sdk/testing')
   return world === null ? FAKE_DRIVE_SEED : worldDriveItems(world.due())
+}
+
+/** A fetch over the simulated web, shaped as the guard calls the real one. */
+export type FakeWeb = (
+  url: string,
+  init: { readonly headers: Readonly<Record<string, string>> },
+) => Response
+
+/**
+ * The simulated web, when a world file is named; null when the real one is
+ * to be read. A page with an `etag` answers 304 to a request that carries it,
+ * as a feed's host does.
+ */
+export const fakeWeb = async (): Promise<FakeWeb | null> => {
+  const world = await worldFeed()
+  if (world === null) return null
+  return (url, init) => {
+    const page = world.webPage(url)
+    if (page === null) return new Response(null, { status: 404 })
+    const headers = { 'content-type': page.contentType, ...page.headers }
+    if (
+      Object.hasOwn(page.headers, 'etag') &&
+      init.headers['if-none-match'] === page.headers.etag
+    )
+      return new Response(null, { status: 304, headers })
+    const empty = page.status === 204 || page.status === 304
+    return new Response(empty ? null : page.body, {
+      status: page.status,
+      headers,
+    })
+  }
 }

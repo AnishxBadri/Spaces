@@ -201,6 +201,21 @@ const worldOp = Schema.Union([
   Schema.Struct(on('drive', 'evictCursors')),
   Schema.Struct(on('drive', 'revoke')),
   Schema.Struct(on('drive', 'restore')),
+  // A page of the simulated web: what the address serves from now on. The
+  // newest line that is due wins, so a later line is how a feed gains an
+  // item or a company's site changes.
+  Schema.Struct({
+    ...on('web', 'page'),
+    /** Matched whole; its query in any order. */
+    url: nonEmpty,
+    /** 200 when absent. */
+    status: Schema.optionalKey(Schema.Int),
+    /** `text/html; charset=utf-8` when absent. */
+    contentType: Schema.optionalKey(nonEmpty),
+    /** Further response headers: a feed's `etag`, a redirect's `location`. */
+    headers: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+    body: text,
+  }),
   // What a keyed provider (an enricher, a search) answers one request from
   // now on. The newest matching line that is due wins, so a later line is
   // how a company's profile changes over time.
@@ -319,7 +334,8 @@ const apply = (targets: WorldTargets, entry: Line, now: number): void => {
       return
     }
     case 'http':
-      // Read at request time (`httpAnswer`), never applied to a fake.
+    case 'web':
+      // Read at request time (`httpAnswer`, `webPage`), never applied to a fake.
       return
     case 'fathom': {
       const api = targets.fathom
@@ -353,6 +369,14 @@ export type WorldSource = {
   readonly text: () => string
 }
 
+/** One answer of the simulated web. */
+export type WorldPage = {
+  readonly status: number
+  readonly contentType: string
+  readonly headers: Readonly<Record<string, string>>
+  readonly body: string
+}
+
 export type WorldFeed = {
   /**
    * Applies to `provider`'s fake every line of its that is due and not yet
@@ -362,6 +386,11 @@ export type WorldFeed = {
   readonly catchUp: (provider: WorldProvider, targets: WorldTargets) => number
   /** Every line that is due now, in file order — applied or not. */
   readonly due: () => ReadonlyArray<WorldOp>
+  /**
+   * What the simulated web serves at `url`: the newest due `web` line for
+   * it, or null when the world has no such page.
+   */
+  readonly webPage: (url: string) => WorldPage | null
   /**
    * What the world says `plugin`'s provider answers this request: the newest
    * due `http` line matching it, or null when the world says nothing.
@@ -430,6 +459,24 @@ export const makeWorldFeed = (
       return current()
         .filter((entry) => entry.due === null || entry.due <= now)
         .map((entry) => entry.op)
+    },
+    webPage: (raw) => {
+      const now = clock()
+      const url = canonicalUrl(raw)
+      let found: WorldPage | null = null
+      for (const entry of current()) {
+        const op = entry.op
+        if (op.provider !== 'web') continue
+        if (entry.due !== null && entry.due > now) continue
+        if (canonicalUrl(op.url) !== url) continue
+        found = {
+          status: op.status ?? 200,
+          contentType: op.contentType ?? 'text/html; charset=utf-8',
+          headers: op.headers ?? {},
+          body: op.body,
+        }
+      }
+      return found
     },
     httpAnswer: (plugin, request) => {
       const now = clock()

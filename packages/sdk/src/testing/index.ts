@@ -1105,6 +1105,7 @@ export {
 export type {
   WorldFeed,
   WorldOp,
+  WorldPage,
   WorldProvider,
   WorldSource,
   WorldTargets,
