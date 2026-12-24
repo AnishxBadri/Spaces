@@ -356,9 +356,9 @@ describe('gmail with the fakes on', () => {
       ).at(0),
     ).toEqual({ status: 'error', errorReason: reason })
     // Never retried: no second run follows the refusal.
-    const count = (await runs(row.id)).length
+    const runsBefore = (await runs(row.id)).length
     await new Promise((resolve) => setTimeout(resolve, 2_000))
-    expect(await runs(row.id)).toHaveLength(count)
+    expect(await runs(row.id)).toHaveLength(runsBefore)
   }, 60_000)
 
   it('ships the host’s default blocklist as its settings’ defaults', () => {
