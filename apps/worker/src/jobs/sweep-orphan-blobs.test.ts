@@ -5,6 +5,22 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
 import { Enqueue } from '@spaces/core/queue/enqueue'
 import { enqueue as stubSend } from '#web/test/queue-stub'
+import { db } from '@spaces/db'
+import { user } from '@spaces/db/schema/auth'
+import {
+  company,
+  entity,
+  pendingBlob,
+  documentRevision,
+  extractionCache,
+} from '@spaces/db/schema'
+import { Effect } from 'effect'
+import { prepareBlobUploadProgram } from '@spaces/core/writes/documents/prepare'
+import { storage } from '@spaces/core/writes/storage'
+import { eq } from 'drizzle-orm'
+import { runSweepOrphanBlobsJob } from './sweep-orphan-blobs'
+import { birthDocumentProgram } from '@spaces/core/writes/documents/birth'
+import { deleteDocumentWithBlobGc } from '#web/lib/server/shared'
 
 /**
  * The orphan-blob sweep — the half of blob GC that runs from the upload's
@@ -29,16 +45,12 @@ vi.mock('#web/lib/queue', () => import('#web/test/queue-stub'))
 const stubEnqueue = Enqueue.fromSender({ enqueue: stubSend })
 
 async function actorId(): Promise<string> {
-  const { db } = await import('@spaces/db')
-  const { user } = await import('@spaces/db/schema/auth')
   const [actor] = await db.select({ id: user.id }).from(user).limit(1)
   expect(actor).toBeTruthy()
   return actor.id
 }
 
 async function aCompany(tag: string): Promise<string> {
-  const { db } = await import('@spaces/db')
-  const { company, entity } = await import('@spaces/db/schema')
   const [ent] = await db
     .insert(entity)
     .values({ kind: 'company', canonicalName: `Ohmium ${tag}` })
@@ -56,10 +68,6 @@ function shaOf(tag: string): { sha: string; bytes: Buffer } {
 async function prepareAndPut(
   tag: string,
 ): Promise<{ sha: string; alreadyStored: boolean }> {
-  const { Effect } = await import('effect')
-  const { prepareBlobUploadProgram } =
-    await import('@spaces/core/writes/documents/prepare')
-  const { storage } = await import('@spaces/core/writes/storage')
   const { sha, bytes } = shaOf(tag)
   const out = await Effect.runPromise(
     prepareBlobUploadProgram({
@@ -75,9 +83,6 @@ async function prepareAndPut(
 }
 
 async function pendingRows(sha: string): Promise<Array<{ sha: string }>> {
-  const { db } = await import('@spaces/db')
-  const { pendingBlob } = await import('@spaces/db/schema')
-  const { eq } = await import('drizzle-orm')
   return db
     .select({ sha: pendingBlob.sha })
     .from(pendingBlob)
@@ -86,9 +91,6 @@ async function pendingRows(sha: string): Promise<Array<{ sha: string }>> {
 
 /** Age a pending row by rewriting its clock — a day of waiting, in one line. */
 async function agePendingBy(sha: string, ms: number): Promise<void> {
-  const { db } = await import('@spaces/db')
-  const { pendingBlob } = await import('@spaces/db/schema')
-  const { eq } = await import('drizzle-orm')
   await db
     .update(pendingBlob)
     .set({ preparedAt: new Date(Date.now() - ms) })
@@ -96,14 +98,10 @@ async function agePendingBy(sha: string, ms: number): Promise<void> {
 }
 
 async function sweep(graceMs?: number) {
-  const { runSweepOrphanBlobsJob } = await import('./sweep-orphan-blobs')
   return runSweepOrphanBlobsJob(graceMs === undefined ? {} : { graceMs })
 }
 
 async function fileIt(sha: string, tag: string, entityId: string) {
-  const { Effect } = await import('effect')
-  const { birthDocumentProgram } =
-    await import('@spaces/core/writes/documents/birth')
   return Effect.runPromise(
     birthDocumentProgram({
       blobSha: sha,
@@ -122,7 +120,6 @@ async function fileIt(sha: string, tag: string, entityId: string) {
 
 describe('a prepare with no finalize', () => {
   it('leaves the bytes and a pending row, and the grace period decides', async () => {
-    const { storage } = await import('@spaces/core/writes/storage')
     const tag = randomUUID().slice(0, 8)
     const { sha } = await prepareAndPut(tag)
 
@@ -149,10 +146,6 @@ describe('a prepare with no finalize', () => {
   })
 
   it('never takes the bytes of a record’s picture', async () => {
-    const { db } = await import('@spaces/db')
-    const { entity } = await import('@spaces/db/schema')
-    const { eq } = await import('drizzle-orm')
-    const { storage } = await import('@spaces/core/writes/storage')
     const tag = randomUUID().slice(0, 8)
     const { sha } = await prepareAndPut(tag)
     const co = await aCompany(tag)
@@ -175,7 +168,6 @@ describe('a prepare with no finalize', () => {
 
 describe('a prepare followed by a finalize', () => {
   it('leaves no pending row, and the sweep never touches a filed blob', async () => {
-    const { storage } = await import('@spaces/core/writes/storage')
     const tag = randomUUID().slice(0, 8)
     const { sha } = await prepareAndPut(tag)
     expect(await pendingRows(sha)).toEqual([{ sha }])
@@ -196,8 +188,6 @@ describe('a prepare followed by a finalize', () => {
 
     // And a stale pending row on a filed digest is kept, not reclaimed: the
     // bytes belong to a document row whatever this table says.
-    const { db } = await import('@spaces/db')
-    const { pendingBlob } = await import('@spaces/db/schema')
     await db.insert(pendingBlob).values({ sha, sizeBytes: 11 })
     await agePendingBy(sha, 25 * 60 * 60 * 1000)
     const second_run = await sweep()
@@ -211,8 +201,6 @@ describe('a prepare followed by a finalize', () => {
   })
 
   it('survives one of two rows being deleted, and goes with the last', async () => {
-    const { storage } = await import('@spaces/core/writes/storage')
-    const { deleteDocumentWithBlobGc } = await import('#web/lib/server/shared')
     const tag = randomUUID().slice(0, 8)
     const { sha } = await prepareAndPut(tag)
     const first = await fileIt(sha, `${tag}-a`, await aCompany(`a-${tag}`))
@@ -226,10 +214,6 @@ describe('a prepare followed by a finalize', () => {
   })
 
   it('keeps bytes another document’s revision names, and takes a deleted document’s own history', async () => {
-    const { db } = await import('@spaces/db')
-    const { documentRevision } = await import('@spaces/db/schema')
-    const { storage } = await import('@spaces/core/writes/storage')
-    const { deleteDocumentWithBlobGc } = await import('#web/lib/server/shared')
     const tag = randomUUID().slice(0, 8)
     const shared = await prepareAndPut(`s-${tag}`)
     const own = await prepareAndPut(`o-${tag}`)
@@ -250,8 +234,6 @@ describe('a prepare followed by a finalize', () => {
       { documentId: followed.id, blobSha: own.sha, externalRevisionId: '2' },
     ])
     // Its bytes were once the row's current ones: the intent was spent then.
-    const { pendingBlob } = await import('@spaces/db/schema')
-    const { eq } = await import('drizzle-orm')
     await db.delete(pendingBlob).where(eq(pendingBlob.sha, own.sha))
 
     // The holder's bytes are still another document's prior revision.
@@ -267,10 +249,6 @@ describe('a prepare followed by a finalize', () => {
   it('takes the blob’s cached extractions with the bytes, and leaves a filed blob’s alone', async () => {
     // Answers keyed by the sha go through the same reclaim the bytes do, so
     // neither direction of GC can strand one.
-    const { db } = await import('@spaces/db')
-    const { extractionCache } = await import('@spaces/db/schema')
-    const { eq } = await import('drizzle-orm')
-    const { storage } = await import('@spaces/core/writes/storage')
     const cached = (sha: string) =>
       db
         .select({ sha: extractionCache.blobSha })
@@ -304,9 +282,6 @@ describe('a prepare followed by a finalize', () => {
 
 describe('the alreadyStored short circuit', () => {
   it('writes no pending row when the store already holds the blob', async () => {
-    const { db } = await import('@spaces/db')
-    const { pendingBlob } = await import('@spaces/db/schema')
-    const { storage } = await import('@spaces/core/writes/storage')
     const tag = randomUUID().slice(0, 8)
     const { sha, bytes } = shaOf(tag)
 
@@ -317,9 +292,6 @@ describe('the alreadyStored short circuit', () => {
 
     // Re-uploading it: the prepare short-circuits and must leave the table
     // alone. A row here would put a known deck's bytes on the sweep's list.
-    const { Effect } = await import('effect')
-    const { prepareBlobUploadProgram } =
-      await import('@spaces/core/writes/documents/prepare')
     const out = await Effect.runPromise(
       prepareBlobUploadProgram({
         sha,
@@ -349,7 +321,6 @@ describe('the alreadyStored short circuit', () => {
 
     // The operator tries again. A second prepare is an upload starting over,
     // so it must not inherit the abandoned attempt's remaining grace.
-    const { storage } = await import('@spaces/core/writes/storage')
     await storage().delete(sha)
     await prepareAndPut(tag)
 

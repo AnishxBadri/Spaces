@@ -1,11 +1,24 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { Readable } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { minimalPdf } from '#web/test/minimal-pdf'
 import { JobContext } from '../run-job'
 import { CLIP_MAX_BYTES, clipDocument } from './clip-document'
 import { Enqueue } from '@spaces/core/queue/enqueue'
-import { enqueue as stubSend } from '#web/test/queue-stub'
+import { enqueue as stubSend, enqueued } from '#web/test/queue-stub'
+import { db } from '@spaces/db'
+import { user } from '@spaces/db/schema/auth'
+import { Effect, Exit, Cause, Option } from 'effect'
+import { clipUrlProgram } from '#web/lib/documents/clip'
+import { QUEUES } from '@spaces/core/queue/names'
+import { document, entity } from '@spaces/db/schema'
+import { eq, sql, and } from 'drizzle-orm'
+import { storage } from '@spaces/core/writes/storage'
+import { blobIsReferenced } from '#web/lib/documents/blob-refs'
+import { intakeDocumentProgram } from '@spaces/core/writes/documents/intake'
+import { createSpaceRow } from '#web/lib/server/shared'
+import { listDocumentsProgram } from '#web/lib/documents/shelf'
+import { spaceSourcesProgram } from '#web/lib/documents/space-sources'
 
 /**
  * document.clip driven end to end: the row from `clipUrlProgram`, a stubbed
@@ -26,7 +39,6 @@ vi.mock('#web/lib/queue', () => import('#web/test/queue-stub'))
 const stubEnqueue = Enqueue.fromSender({ enqueue: stubSend })
 
 beforeEach(async () => {
-  const { enqueued } = await import('#web/test/queue-stub')
   enqueued.length = 0
 })
 
@@ -89,8 +101,6 @@ function stubFetch(answer: (url: string) => Response): void {
 }
 
 async function actorId(): Promise<string> {
-  const { db } = await import('@spaces/db')
-  const { user } = await import('@spaces/db/schema/auth')
   const [actor] = await db.select({ id: user.id }).from(user).limit(1)
   expect(actor).toBeTruthy()
   return actor.id
@@ -101,8 +111,6 @@ async function aClip(
   url: string,
   spaceId?: string | undefined,
 ): Promise<string> {
-  const { Effect } = await import('effect')
-  const { clipUrlProgram } = await import('#web/lib/documents/clip')
   const { id } = await Effect.runPromise(
     clipUrlProgram({
       url,
@@ -116,8 +124,6 @@ async function aClip(
 
 /** Exactly what `runJob` would run, minus the ledger it writes around it. */
 async function runClip(documentId: string): Promise<'ok' | string> {
-  const { Effect, Exit, Cause, Option } = await import('effect')
-  const { QUEUES } = await import('@spaces/core/queue/names')
   const exit = await Effect.runPromiseExit(
     Effect.provideService(
       clipDocument.run({ documentId }),
@@ -140,9 +146,6 @@ async function runClip(documentId: string): Promise<'ok' | string> {
 }
 
 async function rowOf(id: string) {
-  const { db } = await import('@spaces/db')
-  const { document, entity } = await import('@spaces/db/schema')
-  const { eq, sql } = await import('drizzle-orm')
   return (
     await db
       .select({
@@ -196,9 +199,6 @@ describe('clipDocument', () => {
   })
 
   it('is findable by a phrase from the body through the tsv', async () => {
-    const { db } = await import('@spaces/db')
-    const { document } = await import('@spaces/db/schema')
-    const { and, eq, sql } = await import('drizzle-orm')
     stubFetch(() =>
       response(
         { status: 200, headers: { 'content-type': 'text/html' } },
@@ -299,10 +299,6 @@ describe('clipDocument', () => {
    */
   describe('a PDF response', () => {
     it('hashes, stores and enqueues extraction — the same row shape as an upload', async () => {
-      const { storage } = await import('@spaces/core/writes/storage')
-      const { QUEUES } = await import('@spaces/core/queue/names')
-      const { enqueued } = await import('#web/test/queue-stub')
-
       const bytes = minimalPdf('Ohmium seed deck')
       const sha = createHash('sha256').update(bytes).digest('hex')
       stubFetch(() =>
@@ -341,7 +337,6 @@ describe('clipDocument', () => {
     })
 
     it('reads the magic bytes when the server mislabels the type', async () => {
-      const { storage } = await import('@spaces/core/writes/storage')
       const bytes = minimalPdf('Mislabelled')
       const sha = createHash('sha256').update(bytes).digest('hex')
       stubFetch(() =>
@@ -368,12 +363,6 @@ describe('clipDocument', () => {
     })
 
     it('shares one blob with an identical uploaded file', async () => {
-      const { storage } = await import('@spaces/core/writes/storage')
-      const { blobIsReferenced } = await import('#web/lib/documents/blob-refs')
-      const { intakeDocumentProgram } =
-        await import('@spaces/core/writes/documents/intake')
-      const { Effect } = await import('effect')
-
       const bytes = minimalPdf('The very same deck')
       const sha = createHash('sha256').update(bytes).digest('hex')
 
@@ -414,9 +403,6 @@ describe('clipDocument', () => {
     })
 
     it('records a PDF over the byte cap as failed, storing nothing', async () => {
-      const { storage } = await import('@spaces/core/writes/storage')
-      const { enqueued } = await import('#web/test/queue-stub')
-
       // One byte past the cap. `guardedFetch` counts off the stream, so the
       // refusal happens before the job ever sees bytes to hash.
       const oversize = Buffer.concat([
@@ -458,14 +444,6 @@ describe('clipDocument', () => {
    */
   describe('the shape the reading surfaces get back', () => {
     it('carries blobSha and url on the shelf and the space lane, for an article and for a PDF', async () => {
-      const { randomUUID } = await import('node:crypto')
-      const { Effect } = await import('effect')
-      const { createSpaceRow } = await import('#web/lib/server/shared')
-      const { listDocumentsProgram } = await import('#web/lib/documents/shelf')
-      const { spaceSourcesProgram } =
-        await import('#web/lib/documents/space-sources')
-      const { storage } = await import('@spaces/core/writes/storage')
-
       const tag = randomUUID().slice(0, 8)
       const spaceId = await createSpaceRow(
         `Hydrogen ${tag}`,
@@ -525,7 +503,6 @@ describe('clipDocument', () => {
   })
 
   it('completes quietly when the document vanished before the job ran', async () => {
-    const { randomUUID } = await import('node:crypto')
     stubFetch(() => response({ status: 200 }))
     expect(await runClip(randomUUID())).toBe('ok')
   })

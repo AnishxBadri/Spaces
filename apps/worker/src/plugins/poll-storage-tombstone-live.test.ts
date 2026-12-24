@@ -34,6 +34,7 @@ import { JobContext } from '../run-job'
 import type { JobFailure, JobResult } from '../run-job'
 import { pollStorageChanges } from '../jobs/poll-storage-changes'
 import { syncStorageBinding } from '../jobs/sync-storage-binding'
+import { deleteDocumentWithBlobGc } from '#web/lib/server/shared'
 
 vi.mock('#web/lib/queue', () => import('#web/test/queue-stub'))
 
@@ -290,7 +291,6 @@ const tombstones = () =>
 
 /** The app's delete: the one the Files tab's server fn calls. */
 const deleteInApp = async (documentId: string) => {
-  const { deleteDocumentWithBlobGc } = await import('#web/lib/server/shared')
   await deleteDocumentWithBlobGc(documentId)
 }
 

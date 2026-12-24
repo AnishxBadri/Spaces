@@ -7,7 +7,13 @@ import { minimalPdf } from '#web/test/minimal-pdf'
 import { JobContext } from '../run-job'
 import { ExtractionStore, extractDocument } from './extract-document'
 import { Enqueue } from '@spaces/core/queue/enqueue'
-import { enqueue as stubSend } from '#web/test/queue-stub'
+import { enqueue as stubSend, enqueued } from '#web/test/queue-stub'
+import { db } from '@spaces/db'
+import { user } from '@spaces/db/schema/auth'
+import { company, entity, document } from '@spaces/db/schema'
+import { intakeDocumentProgram } from '@spaces/core/writes/documents/intake'
+import { eq } from 'drizzle-orm'
+import { storage } from '@spaces/core/writes/storage'
 
 /**
  * The worker half of the arrival test: a fixture PDF that arrived through the
@@ -27,21 +33,16 @@ vi.mock('#web/lib/queue', () => import('#web/test/queue-stub'))
 const stubEnqueue = Enqueue.fromSender({ enqueue: stubSend })
 
 beforeEach(async () => {
-  const { enqueued } = await import('#web/test/queue-stub')
   enqueued.length = 0
 })
 
 async function actorId(): Promise<string> {
-  const { db } = await import('@spaces/db')
-  const { user } = await import('@spaces/db/schema/auth')
   const [actor] = await db.select({ id: user.id }).from(user).limit(1)
   expect(actor).toBeTruthy()
   return actor.id
 }
 
 async function aCompany(tag: string): Promise<string> {
-  const { db } = await import('@spaces/db')
-  const { company, entity } = await import('@spaces/db/schema')
   const [ent] = await db
     .insert(entity)
     .values({ kind: 'company', canonicalName: `Ohmium ${tag}` })
@@ -57,8 +58,6 @@ describe('a server-lane arrival, through the existing extract job', () => {
     const bytes = minimalPdf(phrase)
     const companyId = await aCompany(tag)
 
-    const { intakeDocumentProgram } =
-      await import('@spaces/core/writes/documents/intake')
     const { id } = await Effect.runPromise(
       intakeDocumentProgram({
         stream: Readable.from([bytes]),
@@ -74,7 +73,6 @@ describe('a server-lane arrival, through the existing extract job', () => {
       }).pipe(Effect.provide(stubEnqueue)),
     )
 
-    const { enqueued } = await import('#web/test/queue-stub')
     expect(enqueued).toEqual([
       { name: QUEUES.extractDocument, data: { documentId: id } },
     ])
@@ -96,9 +94,6 @@ describe('a server-lane arrival, through the existing extract job', () => {
       ),
     )
 
-    const { db } = await import('@spaces/db')
-    const { document } = await import('@spaces/db/schema')
-    const { eq } = await import('drizzle-orm')
     const row = (
       await db
         .select({
@@ -116,7 +111,6 @@ describe('a server-lane arrival, through the existing extract job', () => {
     // The provider's own tree, stored verbatim — a label, never a key.
     expect(row?.sourcePath).toBe('Data room/Legal/SHA.pdf')
 
-    const { storage } = await import('@spaces/core/writes/storage')
     if (row?.blobSha) await storage().delete(row.blobSha)
   })
 })

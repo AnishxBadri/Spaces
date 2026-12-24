@@ -43,6 +43,11 @@ import {
   exportDocumentRetry,
 } from '../jobs/export-document'
 import { pollStorageChanges } from '../jobs/poll-storage-changes'
+import {
+  fileDocumentProgram,
+  unfileDocumentProgram,
+} from '#web/lib/documents/refile'
+import { deleteDocumentWithBlobGc } from '#web/lib/server/shared'
 
 vi.mock('#web/lib/queue', () => import('#web/test/queue-stub'))
 
@@ -346,7 +351,6 @@ const waiting = () => Effect.runPromise(waitingExportsProgram())
 
 /** The Files tab's file and unfile: the app's own re-file. */
 const fileOn = async (documentId: string, entityId: string) => {
-  const { fileDocumentProgram } = await import('#web/lib/documents/refile')
   await Effect.runPromise(
     fileDocumentProgram(FIXTURE_ACTOR.id, {
       documentId,
@@ -356,7 +360,6 @@ const fileOn = async (documentId: string, entityId: string) => {
 }
 
 const unfileFrom = async (documentId: string, entityId: string) => {
-  const { unfileDocumentProgram } = await import('#web/lib/documents/refile')
   await Effect.runPromise(
     unfileDocumentProgram(FIXTURE_ACTOR.id, {
       documentId,
@@ -366,7 +369,6 @@ const unfileFrom = async (documentId: string, entityId: string) => {
 }
 
 const deleteInApp = async (documentId: string) => {
-  const { deleteDocumentWithBlobGc } = await import('#web/lib/server/shared')
   await deleteDocumentWithBlobGc(documentId)
 }
 

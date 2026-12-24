@@ -7,7 +7,13 @@ import { minimalPdf } from '#web/test/minimal-pdf'
 import { JobContext } from '../run-job'
 import { ExtractionStore, extractDocument } from './extract-document'
 import { Enqueue } from '@spaces/core/queue/enqueue'
-import { enqueue as stubSend } from '#web/test/queue-stub'
+import { enqueue as stubSend, enqueued } from '#web/test/queue-stub'
+import { db } from '@spaces/db'
+import { user } from '@spaces/db/schema/auth'
+import { entity, space, term, link, document } from '@spaces/db/schema'
+import { and, eq } from 'drizzle-orm'
+import { intakeDocumentProgram } from '@spaces/core/writes/documents/intake'
+import { storage } from '@spaces/core/writes/storage'
 
 /**
  * Extraction of a deck that mentions a glossary term links the document to
@@ -24,20 +30,15 @@ vi.mock('#web/lib/queue', () => import('#web/test/queue-stub'))
 const stubEnqueue = Enqueue.fromSender({ enqueue: stubSend })
 
 beforeEach(async () => {
-  const { enqueued } = await import('#web/test/queue-stub')
   enqueued.length = 0
 })
 
 async function actorId(): Promise<string> {
-  const { db } = await import('@spaces/db')
-  const { user } = await import('@spaces/db/schema/auth')
   const [actor] = await db.select({ id: user.id }).from(user).limit(1)
   return actor.id
 }
 
 async function makeSpace(name: string): Promise<string> {
-  const { db } = await import('@spaces/db')
-  const { entity, space } = await import('@spaces/db/schema')
   const [ent] = await db
     .insert(entity)
     .values({ kind: 'space', canonicalName: name })
@@ -48,8 +49,6 @@ async function makeSpace(name: string): Promise<string> {
 }
 
 async function makeTerm(name: string, spaceId: string | null) {
-  const { db } = await import('@spaces/db')
-  const { entity, term } = await import('@spaces/db/schema')
   const [ent] = await db
     .insert(entity)
     .values({ kind: 'term', canonicalName: name })
@@ -77,9 +76,6 @@ function extract(documentId: string, attempt: string) {
 }
 
 async function mentionsFrom(fromId: string) {
-  const { db } = await import('@spaces/db')
-  const { link } = await import('@spaces/db/schema')
-  const { and, eq } = await import('drizzle-orm')
   return db
     .select({
       id: link.id,
@@ -100,8 +96,6 @@ describe('document extraction links the glossary terms the deck mentions', () =>
     // Mentioned in the deck, but scoped to a space the deck is not filed in.
     await makeTerm('IND', bio)
 
-    const { intakeDocumentProgram } =
-      await import('@spaces/core/writes/documents/intake')
     const { id } = await Effect.runPromise(
       intakeDocumentProgram({
         stream: Readable.from([
@@ -130,9 +124,6 @@ describe('document extraction links the glossary terms the deck mentions', () =>
     await extract(id, `${tag}-2`)
     expect(await mentionsFrom(id)).toEqual(first)
 
-    const { db } = await import('@spaces/db')
-    const { document } = await import('@spaces/db/schema')
-    const { eq } = await import('drizzle-orm')
     const row = (
       await db
         .select({
@@ -144,7 +135,6 @@ describe('document extraction links the glossary terms the deck mentions', () =>
     ).at(0)
     expect(row?.extractionStatus).toBe('done')
 
-    const { storage } = await import('@spaces/core/writes/storage')
     if (row?.blobSha) await storage().delete(row.blobSha)
   })
 })

@@ -12,6 +12,10 @@ import {
 } from '@spaces/core/queue/job-status'
 import type { JobStatusEvent } from '@spaces/core/queue/job-status'
 import type { JobHost, JobOutcome } from './run-job'
+import { resolveEntity } from '@spaces/core/writes/entities/resolve'
+import { db } from '@spaces/db'
+import { jobRun } from '@spaces/db/schema'
+import { eq } from 'drizzle-orm'
 
 /**
  * `job_status`: the ledger announces a plugin queue's row when it opens and
@@ -116,7 +120,6 @@ const job = (name: string, fail: boolean) =>
   })
 
 const seedCompany = async () => {
-  const { resolveEntity } = await import('@spaces/core/writes/entities/resolve')
   return (
     await resolveEntity({
       kind: 'company',
@@ -147,9 +150,6 @@ describe('the job_status announcement', () => {
       summary: 'filled 2 fields',
     })
 
-    const { db } = await import('@spaces/db')
-    const { jobRun } = await import('@spaces/db/schema')
-    const { eq } = await import('drizzle-orm')
     const row = (
       await db.select().from(jobRun).where(eq(jobRun.queue, queue))
     ).at(0)

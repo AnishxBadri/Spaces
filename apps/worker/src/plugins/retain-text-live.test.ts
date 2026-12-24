@@ -37,6 +37,7 @@ import type { JobFailure, JobResult } from '../run-job'
 import { ExtractionStore, extractDocument } from '../jobs/extract-document'
 import { fetchRemoteBytes, retainBackfill } from '../jobs/restore-bytes'
 import { syncStorageBinding } from '../jobs/sync-storage-binding'
+import { deleteDocumentWithBlobGc } from '#web/lib/server/shared'
 
 vi.mock('#web/lib/queue', () => import('#web/test/queue-stub'))
 
@@ -353,7 +354,6 @@ describe('retain: text', () => {
     expect(await blobIsReferenced(sha)).toBe(false)
 
     // A stored row on the same sha (an upload of the same file).
-    const { deleteDocumentWithBlobGc } = await import('#web/lib/server/shared')
     await storage().put(sha, Buffer.from(ALPHA()), {})
     const docEntity = (
       await db

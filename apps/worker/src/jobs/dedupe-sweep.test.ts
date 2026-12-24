@@ -1,4 +1,4 @@
-import { Result, Schema } from 'effect'
+import { Result, Schema, Effect, Layer } from 'effect'
 import { randomUUID } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { decodeJobData } from '../job-data'
@@ -10,6 +10,19 @@ import {
   dedupeSweep,
   runDedupeSweepJob,
 } from './dedupe-sweep'
+import { db } from '@spaces/db'
+import { user } from '@spaces/db/schema/auth'
+import { sql, eq } from 'drizzle-orm'
+import {
+  createObjectProgram,
+  createRecordProgram,
+} from '@spaces/core/writes/attributes/object-registry'
+import { entity, entityAlias, duplicateCandidate } from '@spaces/db/schema'
+import { normalizeName } from '@spaces/sdk/identity'
+import { renameRecordProgram } from '@spaces/core/writes/entities/rename'
+import { MERGEABLE } from '@spaces/core/writes/entities/merge'
+import { objectIdForKindAsync } from '@spaces/core/writes/attributes/objects'
+import { QUEUES } from '@spaces/core/queue/names'
 
 /**
  * The nightly sweep, driven directly against this worker's test database
@@ -24,8 +37,6 @@ import {
 const pair = (x: string, y: string) => (x < y ? [x, y] : [y, x])
 
 async function actorId(): Promise<string> {
-  const { db } = await import('@spaces/db')
-  const { user } = await import('@spaces/db/schema/auth')
   const [row] = await db.select({ id: user.id }).from(user).limit(1)
   expect(row).toBeTruthy()
   return row.id
@@ -33,8 +44,6 @@ async function actorId(): Promise<string> {
 
 /** The measured score, straight from the extension the sweep queries. */
 async function similarity(a: string, b: string): Promise<number> {
-  const { db } = await import('@spaces/db')
-  const { sql } = await import('drizzle-orm')
   const rows = await db.execute<{ s: number }>(
     sql`select similarity(${a}, ${b}) as s`,
   )
@@ -42,16 +51,10 @@ async function similarity(a: string, b: string): Promise<number> {
 }
 
 async function newObject(singular: string, plural: string, createdBy: string) {
-  const { Effect } = await import('effect')
-  const { createObjectProgram } =
-    await import('@spaces/core/writes/attributes/object-registry')
   return Effect.runPromise(createObjectProgram({ singular, plural, createdBy }))
 }
 
 async function newRecord(objectId: string, name: string, userId: string) {
-  const { Effect } = await import('effect')
-  const { createRecordProgram } =
-    await import('@spaces/core/writes/attributes/object-registry')
   return Effect.runPromise(
     createRecordProgram({
       objectId,
@@ -72,9 +75,6 @@ async function born(
   name: string,
   kind: 'company' | 'person' | 'custom' | 'deal' = 'custom',
 ): Promise<string> {
-  const { db } = await import('@spaces/db')
-  const { entity, entityAlias } = await import('@spaces/db/schema')
-  const { normalizeName } = await import('@spaces/sdk/identity')
   const [row] = await db
     .insert(entity)
     .values({ kind, objectId, canonicalName: name })
@@ -89,9 +89,6 @@ async function born(
 }
 
 async function candidatesIn(objectId: string) {
-  const { db } = await import('@spaces/db')
-  const { duplicateCandidate, entity } = await import('@spaces/db/schema')
-  const { eq } = await import('drizzle-orm')
   return db
     .select({
       id: duplicateCandidate.id,
@@ -129,11 +126,6 @@ describe('dedupeSweepData', () => {
 
 describe('dedupe sweep job', () => {
   it('finds two records renamed into similarity after birth', async () => {
-    const { Effect } = await import('effect')
-    const { renameRecordProgram } =
-      await import('@spaces/core/writes/entities/rename')
-    const { normalizeName } = await import('@spaces/sdk/identity')
-
     const me = await actorId()
     const tag = randomUUID().slice(0, 8)
     const funds = await newObject(`Fund ${tag}`, `Funds ${tag}`, me)
@@ -182,10 +174,6 @@ describe('dedupe sweep job', () => {
   })
 
   it('never re-suggests a dismissed pair — run, dismiss, run again', async () => {
-    const { db } = await import('@spaces/db')
-    const { duplicateCandidate } = await import('@spaces/db/schema')
-    const { eq } = await import('drizzle-orm')
-
     const me = await actorId()
     const tag = randomUUID().slice(0, 8)
     const vendors = await newObject(`Vendor ${tag}`, `Vendors ${tag}`, me)
@@ -226,9 +214,6 @@ describe('dedupe sweep job', () => {
 
     // One record holding two similar aliases of its own: the rename case,
     // and the self-pair the `a < b` join can never emit.
-    const { db } = await import('@spaces/db')
-    const { entityAlias } = await import('@spaces/db/schema')
-    const { normalizeName } = await import('@spaces/sdk/identity')
     const solo = await born(left.id, 'Bramble Ventures')
     await db.insert(entityAlias).values({
       entityId: solo,
@@ -244,13 +229,6 @@ describe('dedupe sweep job', () => {
   })
 
   it('skips merged losers and kinds the merge executor refuses', async () => {
-    const { db } = await import('@spaces/db')
-    const { entity } = await import('@spaces/db/schema')
-    const { eq } = await import('drizzle-orm')
-    const { MERGEABLE } = await import('@spaces/core/writes/entities/merge')
-    const { objectIdForKindAsync } =
-      await import('@spaces/core/writes/attributes/objects')
-
     const me = await actorId()
     const tag = randomUUID().slice(0, 8)
     const trusts = await newObject(`Trust ${tag}`, `Trusts ${tag}`, me)
@@ -371,8 +349,6 @@ function fakeJob(data: object): JobWithMetadata<object> {
  */
 describe('dedupeSweep JobDef', () => {
   it('registers on the dedupe queue and completes a run', async () => {
-    const { QUEUES } = await import('@spaces/core/queue/names')
-    const { Layer } = await import('effect')
     expect(dedupeSweep.name).toBe(QUEUES.dedupeSweep)
 
     const calls: Array<{ call: string; output: JobOutcome }> = []
