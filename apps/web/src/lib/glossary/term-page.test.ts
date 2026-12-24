@@ -305,6 +305,32 @@ describe('termPageProgram', () => {
     expect(await d.page(randomUUID())).toBeNull()
   })
 
+  it('hands the day the live definition was written, the history’s live row, and none once cleared', async () => {
+    const d = await deps()
+    const { db } = await import('@spaces/db')
+    const { setTermDefinitionLine } =
+      await import('@spaces/core/writes/standing/write')
+    const { termDefinitionHistoryProgram } = await import('./term-page')
+    const term = await d.newTerm('ARR')
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    await db.transaction((tx) =>
+      setTermDefinitionLine(tx, d.me, term, 'Annualised recurring revenue.'),
+    )
+
+    const since = (await d.page(term))?.term.definitionSince
+    const rows = await Effect.runPromise(termDefinitionHistoryProgram(term))
+    expect(rows.map((r) => r.kind === 'wording' && r.text)).toEqual([
+      'Annualised recurring revenue.',
+      'ARR, defined.',
+    ])
+    expect(rows.at(0)).toMatchObject({ from: since, to: null })
+
+    await db.transaction((tx) => setTermDefinitionLine(tx, d.me, term, ''))
+    const cleared = (await d.page(term))?.term
+    expect(cleared?.definitionMd).toBe('')
+    expect(cleared?.definitionSince).toBeNull()
+  })
+
   it('cuts snippets with the exported HEADLINE_OPTIONS and applies canRead through canReadNoteSql', () => {
     // Read from source: a second options string or a hand-rolled
     // visibility clause would read as a different product.

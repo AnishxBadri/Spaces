@@ -29,7 +29,7 @@ export const DEFAULT_SPACE_TAB: SpaceTab = 'overview'
  */
 export const spaceSearch = searchValidator(
   Schema.Struct({
-    ...pageModalSearchShape,
+    ...pageModalSearchShape('criteria-history'),
     tab: caught(Schema.Literals(SPACE_TABS)),
     into: caught(uuidString),
     /** A watch the Watching lane marks: where "Already watching this" lands. */

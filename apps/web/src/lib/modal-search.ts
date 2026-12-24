@@ -27,15 +27,19 @@ export const composeSearchShape = {
 
 /**
  * A window a page opens over itself with no id of its own, because the page
- * is its subject: `?modal=criteria-history` over a space. Only the route it
- * belongs to spreads its key, so every other route reads it as no window.
+ * is its subject: `?modal=criteria-history` over a space,
+ * `?modal=definition-history` over a term. Each route spreads only its own
+ * key, so every other route, and every other key, reads as no window.
  */
-export const PAGE_MODALS = ['criteria-history'] as const
+export const PAGE_MODALS = ['criteria-history', 'definition-history'] as const
 export type PageModal = (typeof PAGE_MODALS)[number]
 
-export const pageModalSearchShape = {
-  modal: caught(Schema.Literals(PAGE_MODALS)),
-}
+/** The search shape that reads one page's own window and nothing else. */
+export const pageModalSearchShape = <TModal extends PageModal>(
+  modal: TModal,
+) => ({
+  modal: caught(Schema.Literal(modal)),
+})
 
 /** Whether the search opens this page's own `modal` window. */
 export function pageModalOpen(

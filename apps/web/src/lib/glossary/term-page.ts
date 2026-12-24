@@ -4,7 +4,13 @@ import { FAILURE_LINES } from '#/lib/failures'
 import { sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { db } from '@spaces/db'
-import { liveDefinition } from '@spaces/core/writes/standing/read'
+import {
+  lineHistory,
+  liveDefinition,
+  liveDefinitionSince,
+} from '@spaces/core/writes/standing/read'
+import { historyRows } from '@spaces/core/standing/history'
+import type { HistoryRow } from '@spaces/core/standing/history'
 import {
   HEADLINE_OPTIONS,
   canReadNoteSql,
@@ -72,6 +78,8 @@ export type TermPage = {
     name: string
     aliases: Array<string>
     definitionMd: string
+    /** ISO instant the live definition was written; null with none. */
+    definitionSince: string | null
     space: { id: string; name: string } | null
   }
   mentions: { rows: Array<TermMention>; total: number }
@@ -123,6 +131,7 @@ type HeadRow = {
   name: string
   aliases: Array<string>
   definition_md: string
+  definition_since: string | null
   space_id: string | null
   space_name: string | null
 }
@@ -147,6 +156,7 @@ export const termPageProgram = Effect.fn('termPageProgram')(function* (
     db.execute<HeadRow>(sql`
       select t.entity_id as id, t.name, t.aliases,
              ${liveDefinition(sql`t.entity_id`)} as definition_md,
+             ${liveDefinitionSince(sql`t.entity_id`)} as definition_since,
              t.space_id, se.canonical_name as space_name
       from term t
       join entity te on te.id = t.entity_id and te.merged_into_id is null
@@ -235,6 +245,7 @@ export const termPageProgram = Effect.fn('termPageProgram')(function* (
       name: head.name,
       aliases: head.aliases,
       definitionMd: head.definition_md,
+      definitionSince: head.definition_since,
       space:
         head.space_id && head.space_name !== null
           ? { id: head.space_id, name: head.space_name }
@@ -263,4 +274,18 @@ export const termPageProgram = Effect.fn('termPageProgram')(function* (
     },
     coMentioned: coRows.rows,
   }
+})
+
+/**
+ * Every wording a term's definition has held, newest first, with the
+ * stretches it held none between them: what the history window lists. It
+ * reveals no more than the term page's own definition does.
+ */
+export const termDefinitionHistoryProgram = Effect.fn(
+  'termDefinitionHistoryProgram',
+)(function* (
+  termId: string,
+): Effect.fn.Return<Array<HistoryRow>, TermPageFailed> {
+  const lines = yield* query(() => lineHistory(db, { termId }))
+  return historyRows(lines)
 })

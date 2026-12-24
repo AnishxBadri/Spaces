@@ -6,6 +6,7 @@ import {
 } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { Card } from '#/components/page-header'
+import { TermDefinition } from '#/components/term/term-definition'
 import {
   DitherMark,
   RecordBody,
@@ -21,14 +22,17 @@ import {
   TermMentions,
 } from '#/components/term/term-parts'
 import { createNote, getTermPage } from '#/lib/server-fns'
+import { termSearch } from '#/lib/glossary/term-search'
 
 /**
  * A term's page — the concept node. The record shape: the stamp, the serif
  * name with its `Terms / <space>` path, Write a note and the `···`, the body
  * left and the bone rail right. Nothing is filed, tagged or attached into a
  * term, and the term is edited where it is defined, in its space's glossary.
+ * `?modal=definition-history` opens the definition's history over the page.
  */
 export const Route = createFileRoute('/_app/terms/$termId')({
+  validateSearch: termSearch,
   loader: async ({ params }) => {
     const page = await getTermPage({ data: { termId: params.termId } })
     if (!page) throw notFound()
@@ -96,14 +100,12 @@ function TermPage() {
           </>
         }
       >
-        {/* The definition is the lead: someone wrote it, so it is serif. */}
-        <Card label="Definition" className="px-(--inset) py-4">
-          <p className="max-w-160 font-serif text-title">
-            {term.definitionMd || (
-              <span className="text-graphite">No definition yet.</span>
-            )}
-          </p>
-        </Card>
+        <TermDefinition
+          termId={term.id}
+          name={term.name}
+          definitionMd={term.definitionMd}
+          definitionSince={term.definitionSince}
+        />
         <Card>
           <TermMentions rows={mentions.rows} total={mentions.total} />
         </Card>

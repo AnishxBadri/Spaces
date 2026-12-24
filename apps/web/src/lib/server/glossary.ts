@@ -159,3 +159,14 @@ export const getTermPage = createServerFn()
     const { effectFn } = await import('./effect')
     return effectFn(termPageProgram)(u.id, data.termId)
   })
+
+/** A term's definition history, newest first, for its history window. */
+export const getTermDefinitionHistory = createServerFn()
+  .validator(input(Schema.Struct({ termId: uuid })))
+  .handler(async ({ data }) => {
+    await requireUser()
+    const { termDefinitionHistoryProgram } =
+      await import('../glossary/term-page')
+    const { effectFn } = await import('./effect')
+    return effectFn(termDefinitionHistoryProgram)(data.termId)
+  })

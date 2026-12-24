@@ -24,6 +24,19 @@ export const liveDefinition = (termId: SQLWrapper): SQL<string> =>
       and ${standingLine.endedAt} is null), '')`
 
 /**
+ * When a term's live definition was written, as an ISO instant (the string
+ * `lineHistory`'s live row starts from), or null when it has none.
+ */
+export const liveDefinitionSince = (termId: SQLWrapper): SQL<string | null> =>
+  sql<
+    string | null
+  >`(select to_char(${standingLine.createdAt} at time zone 'UTC',
+      'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') from ${standingLine}
+    where ${standingLine.kind} = 'definition'
+      and ${standingLine.termId} = ${termId}
+      and ${standingLine.endedAt} is null)`
+
+/**
  * The ordered path reads: every live line of a kind a record's spaces hold.
  * The caller hands its `db` so this module stays a set of query shapes; it
  * orders the rows by their nearness to the record.

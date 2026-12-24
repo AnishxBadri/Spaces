@@ -21,6 +21,7 @@ import { Route as TasksRoute } from './_app/tasks'
 import { Route as JoinRoute } from './join'
 import { Route as LoginRoute } from './login'
 import { Route as ResetRoute } from './reset'
+import { Route as TermRoute } from './_app/terms.$termId'
 
 /**
  * Every route's `validateSearch`, run the way the router runs it: through
@@ -676,9 +677,40 @@ describe('spaceSearch', () => {
       { modal: 'file', id: ID },
       { modal: undefined },
     ],
+    [
+      "{ modal: 'definition-history' }",
+      { modal: 'definition-history' },
+      { modal: undefined },
+    ],
   ]
   it.each(ROWS)('%s', (_, input, out) => {
     expect(verdict(spaceSearch, input)).toStrictEqual(out)
+  })
+})
+
+describe('TermRoute', () => {
+  const ROWS: Rows = [
+    ['{}', {}, {}],
+    [
+      "{ modal: 'definition-history' }",
+      { modal: 'definition-history' },
+      { modal: 'definition-history' },
+    ],
+    [
+      "{ modal: 'criteria-history' }",
+      { modal: 'criteria-history' },
+      { modal: undefined },
+    ],
+    ["{ modal: 'note' }", { modal: 'note' }, { modal: undefined }],
+    ['{ modal: 3 }', { modal: 3 }, { modal: undefined }],
+    [
+      "{ modal: 'definition-history', stray: 1 }",
+      { modal: 'definition-history', stray: 1 },
+      { modal: 'definition-history' },
+    ],
+  ]
+  it.each(ROWS)('%s', (_, input, out) => {
+    expect(verdict(TermRoute.options.validateSearch, input)).toStrictEqual(out)
   })
 })
 
