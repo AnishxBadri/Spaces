@@ -47,8 +47,8 @@ export const loadFakeProviders = async (
   const { cassetteProviders } = await import('./registry')
   const file = env[FAKE_WORLD_ENV]
   if (file === undefined || file === '') return cassetteProviders()
-  const { worldFeedFrom } = await import('./world')
-  return cassetteProviders(undefined, { world: worldFeedFrom(file) })
+  const { worldFeedFrom } = await import('#web/lib/fakes/world')
+  return cassetteProviders(undefined, { world: await worldFeedFrom(file) })
 }
 
 /** The fake standing in for `pluginId`, or null — the live provider. */

@@ -1,0 +1,96 @@
+import { readFileSync, statSync } from 'node:fs'
+import type {
+  FakeDriveSeedItem,
+  FakeGmailApi,
+  FakeGranolaApi,
+  WorldFeed,
+} from '@spaces/sdk/testing'
+
+/**
+ * The provider fakes the host itself answers from under
+ * `SPACES_FAKE_PROVIDERS=1`: the mailbox an attachment is fetched back from,
+ * the recorder a pasted key is checked against, the Drive a pick list shows.
+ *
+ * - `SPACES_FAKE_WORLD=<file>` names a world file. With one, the fakes start
+ *   empty and take its lines as each comes due, so this process and the
+ *   worker, which reads the same file, hold the same mailbox and tree.
+ *   Without one they hold the fakes' built-in demo data.
+ * - Nothing here is imported unless the flag is on: the fakes ship with the
+ *   SDK's test support, which a live process never loads.
+ */
+
+const FAKE_PROVIDERS_ENV = 'SPACES_FAKE_PROVIDERS'
+const FAKE_WORLD_ENV = 'SPACES_FAKE_WORLD'
+
+export const fakeProvidersOn = (): boolean =>
+  process.env[FAKE_PROVIDERS_ENV] === '1'
+
+/**
+ * The reader over the world file at `file`. A file that is not there yet
+ * reads as empty, so a run may start before its first line is written.
+ */
+export const worldFeedFrom = async (file: string): Promise<WorldFeed> => {
+  const { makeWorldFeed } = await import('@spaces/sdk/testing')
+  return makeWorldFeed({
+    version: () => {
+      const stat = statSync(file, { throwIfNoEntry: false })
+      return stat === undefined ? 'absent' : `${stat.size}:${stat.mtimeMs}`
+    },
+    text: () =>
+      statSync(file, { throwIfNoEntry: false }) === undefined
+        ? ''
+        : readFileSync(file, 'utf8'),
+  })
+}
+
+let feed: Promise<WorldFeed | null> | null = null
+
+/** This process's reader over the named world file; null when none is named. */
+const worldFeed = (): Promise<WorldFeed | null> => {
+  if (feed === null) {
+    const file = process.env[FAKE_WORLD_ENV]
+    feed =
+      file === undefined || file === ''
+        ? Promise.resolve(null)
+        : worldFeedFrom(file)
+  }
+  return feed
+}
+
+let mailbox: Promise<FakeGmailApi> | null = null
+
+/** The fake mailbox, holding every world line that is due. */
+export const fakeMailbox = async (): Promise<FakeGmailApi> => {
+  const world = await worldFeed()
+  if (mailbox === null)
+    mailbox = import('@spaces/sdk/testing').then(({ makeFakeGmailApi }) =>
+      makeFakeGmailApi(world === null ? {} : { seed: [] }),
+    )
+  const api = await mailbox
+  world?.catchUp('gmail', { gmail: api })
+  return api
+}
+
+let recorder: Promise<FakeGranolaApi> | null = null
+
+/** The fake recorder, holding every world line that is due. */
+export const fakeRecorder = async (): Promise<FakeGranolaApi> => {
+  const world = await worldFeed()
+  if (recorder === null)
+    recorder = import('@spaces/sdk/testing').then(({ makeFakeGranolaApi }) =>
+      makeFakeGranolaApi(world === null ? {} : { seed: [] }),
+    )
+  const api = await recorder
+  world?.catchUp('granola', { granola: api })
+  return api
+}
+
+/** The fake Drive's tree as it stands now, root first: what a pick list shows. */
+export const fakeDriveItems = async (): Promise<
+  ReadonlyArray<FakeDriveSeedItem>
+> => {
+  const world = await worldFeed()
+  const { FAKE_DRIVE_SEED, worldDriveItems } =
+    await import('@spaces/sdk/testing')
+  return world === null ? FAKE_DRIVE_SEED : worldDriveItems(world.due())
+}

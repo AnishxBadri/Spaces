@@ -10,6 +10,7 @@ import {
   interactionDocument,
 } from '@spaces/db/schema'
 import { accessTokenFor } from '@spaces/core/writes/connections/token'
+import { fakeMailbox, fakeProvidersOn } from '#/lib/fakes/world'
 import { attachmentPointerOf } from './attachment-pointer'
 import type { AttachmentPointer } from './attachment-pointer'
 
@@ -72,10 +73,11 @@ const rawMessage = Schema.Struct({ raw: Schema.NonEmptyString })
 const unavailable = (reason: string, retryable: boolean) =>
   new AttachmentUnavailable({ reason, retryable })
 
-const fetchFromGmail = Effect.fn('fetchFromGmail')(function* (
+/** The raw message from Gmail, under the connection's own token. */
+const askGmail = Effect.fn('askGmail')(function* (
   connectionId: string,
-  pointer: AttachmentPointer,
-): Effect.fn.Return<FetchedAttachment, AttachmentUnavailable> {
+  url: string,
+): Effect.fn.Return<Response, AttachmentUnavailable> {
   const token = yield* accessTokenFor(connectionId).pipe(
     Effect.mapError((e) =>
       e._tag === 'ProviderUnavailable'
@@ -83,20 +85,46 @@ const fetchFromGmail = Effect.fn('fetchFromGmail')(function* (
         : unavailable(RECONNECT, false),
     ),
   )
-  const response = yield* Effect.tryPromise({
+  return yield* Effect.tryPromise({
     try: () =>
-      fetch(
-        `${GMAIL_API}/users/me/messages/${encodeURIComponent(pointer.messageId)}?format=raw`,
-        {
-          headers: {
-            accept: 'application/json',
-            authorization: `Bearer ${Redacted.value(token)}`,
-          },
-          signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      fetch(url, {
+        headers: {
+          accept: 'application/json',
+          authorization: `Bearer ${Redacted.value(token)}`,
         },
-      ),
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      }),
     catch: () => unavailable('Gmail could not be reached', true),
   })
+})
+
+/**
+ * The raw message from the fake mailbox, which is where a faked sync read
+ * it: the connection holds no token Google would take.
+ */
+const askFake = (url: string) =>
+  Effect.tryPromise({
+    try: async () => {
+      const mailbox = await fakeMailbox()
+      return mailbox.fetch(url, {
+        method: 'GET',
+        headers: {
+          accept: 'application/json',
+          authorization: `Bearer ${mailbox.accessToken}`,
+        },
+      })
+    },
+    catch: () => unavailable('Gmail could not be reached', true),
+  })
+
+const fetchFromGmail = Effect.fn('fetchFromGmail')(function* (
+  connectionId: string,
+  pointer: AttachmentPointer,
+): Effect.fn.Return<FetchedAttachment, AttachmentUnavailable> {
+  const url = `${GMAIL_API}/users/me/messages/${encodeURIComponent(pointer.messageId)}?format=raw`
+  const response = fakeProvidersOn()
+    ? yield* askFake(url)
+    : yield* askGmail(connectionId, url)
   if (response.status === 404)
     return yield* unavailable('The email is no longer in Gmail', false)
   if (response.status === 401 || response.status === 403)

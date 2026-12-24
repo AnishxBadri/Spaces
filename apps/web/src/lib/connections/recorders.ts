@@ -12,7 +12,7 @@ import {
   saveRecorderSettingsProgram,
 } from '@spaces/core/writes/connections/keyed'
 import type { KeyedOptions } from '@spaces/core/writes/connections/keyed'
-import type { FetchLike } from '@spaces/core/writes/ports/http'
+import { fakeProvidersOn, fakeRecorder } from '#/lib/fakes/world'
 import { availableProgram } from '#/lib/integrations/install'
 import { integrationLedgerProgram } from '#/lib/integrations/ledger'
 import { effectFn } from '#/lib/server/effect'
@@ -33,16 +33,10 @@ import type {
  *   is in the worker.
  */
 
-let fake: FetchLike | null = null
-
 /** The provider transport: the fake when the flag is on, else the network. */
 const keyedOptions = async (): Promise<KeyedOptions> => {
-  if (process.env.SPACES_FAKE_PROVIDERS !== '1') return {}
-  if (fake === null) {
-    const { makeFakeGranolaApi } = await import('@spaces/sdk/testing')
-    fake = makeFakeGranolaApi().fetch
-  }
-  return { fetch: fake }
+  if (!fakeProvidersOn()) return {}
+  return { fetch: (await fakeRecorder()).fetch }
 }
 
 const offerOf = (

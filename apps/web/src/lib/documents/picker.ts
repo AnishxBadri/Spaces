@@ -8,6 +8,7 @@ import type { FakeDriveSeedItem } from '@spaces/sdk/testing'
 import { PROVIDERS } from '@spaces/core/providers/registry'
 import type { ProviderId } from '@spaces/core/providers/registry'
 import { connectHref } from '#/lib/connections/products'
+import { fakeDriveItems } from '#/lib/fakes/world'
 import type { ProviderTab } from '#/lib/connections/provider-view'
 import { activeConnectionFor } from './attach-link'
 import type { NoConnection } from './attach-link'
@@ -262,16 +263,14 @@ export const mintPickerTokenProgram = Effect.fn('mintPickerTokenProgram')(
     const found = yield* preflight(userId, provider, options)
     if (found._tag !== 'clear') return found
     if (options.fake) {
-      const { FAKE_DRIVE_SEED } = yield* Effect.promise(
-        () => import('@spaces/sdk/testing'),
-      )
+      const items = yield* Effect.promise(() => fakeDriveItems())
       return {
         _tag: 'fake',
         account: found.account,
         files:
           mode === 'folders'
-            ? fakePickerFolders(FAKE_DRIVE_SEED)
-            : fakePickerFiles(FAKE_DRIVE_SEED),
+            ? fakePickerFolders(items)
+            : fakePickerFiles(items),
       }
     }
     if (found.settings === null)
