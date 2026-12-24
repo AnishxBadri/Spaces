@@ -1,7 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { Effect, Layer, Schema } from 'effect'
+import { asc, eq } from 'drizzle-orm'
 import { describe, expect, it, vi } from 'vitest'
 import type { JobWithMetadata } from 'pg-boss'
+import { db } from '@spaces/db'
+import { document, entity, integration, jobRun } from '@spaces/db/schema'
+import { ExtractionStore, extractDocument } from './jobs/extract-document'
+import { JobRetryable, runJob } from './run-job'
 import type { JobHost, JobOutcome } from './run-job'
 
 /**
@@ -9,9 +14,9 @@ import type { JobHost, JobOutcome } from './run-job'
  * row per attempt with a duration on each. The settlement logic is tested
  * against a fake JobHost elsewhere.
  *
- * Everything is imported dynamically: `@spaces/db` builds its pool from
- * `process.env.DATABASE_URL` at import time, and `vitest.setup.ts` rewrites
- * that to this worker's database before the file runs.
+ * Imported statically, so the cold load of the extraction job's module graph
+ * is paid at collection and not inside a test's timeout; `vitest.setup.ts`
+ * points `DATABASE_URL` at this worker's database before the file loads.
  */
 
 // The real ExtractionStore enqueues `document.embed` after a successful
@@ -72,10 +77,6 @@ function silentHost(): JobHost {
 
 describe('runJob — the job_run ledger', () => {
   it('writes one row per pg-boss attempt, each with a duration', async () => {
-    const { JobRetryable, runJob } = await import('./run-job')
-    const { db } = await import('@spaces/db')
-    const { jobRun } = await import('@spaces/db/schema')
-    const { asc, eq } = await import('drizzle-orm')
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
 
     const queue = `test.ledger-${randomUUID().slice(0, 8)}`
@@ -114,7 +115,6 @@ describe('runJob — the job_run ledger', () => {
   })
 
   it('carries no tokens column — ai_usage is the token ledger', async () => {
-    const { db } = await import('@spaces/db')
     const columns = await db.$client.query(
       "select column_name from information_schema.columns where table_schema = 'public' and table_name = 'job_run'",
     )
@@ -141,7 +141,6 @@ describe('runJob — the job_run ledger', () => {
   })
 
   it('pins the status enum to running | succeeded | failed | skipped', async () => {
-    const { db } = await import('@spaces/db')
     const values = await db.$client.query(
       "select e.enumlabel from pg_enum e join pg_type t on t.oid = e.enumtypid where t.typname = 'job_run_status' order by e.enumsortorder",
     )
@@ -156,10 +155,6 @@ describe('runJob — the job_run ledger', () => {
 
 describe('runJob — refs looked up', () => {
   it('writes what `lookupRefs` found, and a lookup that rejects costs the ids, not the job', async () => {
-    const { runJob } = await import('./run-job')
-    const { db } = await import('@spaces/db')
-    const { entity, jobRun } = await import('@spaces/db/schema')
-    const { asc, eq } = await import('drizzle-orm')
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const record = (
       await db
@@ -200,10 +195,6 @@ describe('runJob — refs looked up', () => {
 
 describe('runJob — a JobClose commits with the row that closes the run', () => {
   const setup = async () => {
-    const { JobRetryable, runJob } = await import('./run-job')
-    const { db } = await import('@spaces/db')
-    const { integration, jobRun } = await import('@spaces/db/schema')
-    const { eq } = await import('drizzle-orm')
     const row = (
       await db
         .insert(integration)
@@ -339,13 +330,6 @@ describe('extractDocument — the row the wrapper writes for it', () => {
  * backstop's failure and lands as a JobPermanent.
  */
 async function extraction(options: { corrupt: boolean }) {
-  const { runJob } = await import('./run-job')
-  const { ExtractionStore, extractDocument } =
-    await import('./jobs/extract-document')
-  const { db } = await import('@spaces/db')
-  const { document, entity, jobRun } = await import('@spaces/db/schema')
-  const { eq } = await import('drizzle-orm')
-
   vi.spyOn(console, 'log').mockImplementation(() => undefined)
   vi.spyOn(console, 'warn').mockImplementation(() => undefined)
 
