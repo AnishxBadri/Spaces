@@ -495,7 +495,14 @@ describe('plugin_changed', { timeout: 20_000 }, () => {
     const worker = await start(root)
     expect(worker.reconciles).toEqual(['*'])
 
-    await Promise.all([notify('echo'), notify('echo')])
+    // One transaction, so both reach the listener at its commit: two separate
+    // ones land as far apart as the pool takes to open a second connection,
+    // which can pass the debounce. Postgres folds identical payloads within a
+    // transaction, so the second differs only by whitespace the listener trims.
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_notify(${PLUGIN_CHANGED}, 'echo')`)
+      await tx.execute(sql`select pg_notify(${PLUGIN_CHANGED}, ' echo')`)
+    })
     await waitFor(
       () => worker.reconciles.length,
       (n) => n > 1,
