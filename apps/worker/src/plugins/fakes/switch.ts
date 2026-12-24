@@ -14,6 +14,13 @@ import type { FetchLike } from '@spaces/core/writes/ports/http'
 export const FAKE_PROVIDERS_ENV = 'SPACES_FAKE_PROVIDERS'
 
 /**
+ * `SPACES_FAKE_WORLD=<file>`, read only with the flag above on: the mailbox,
+ * calendar, recorder and Drive start empty and take what happens to them
+ * from that world file, line by line as each comes due.
+ */
+export const FAKE_WORLD_ENV = 'SPACES_FAKE_WORLD'
+
+/**
  * What a fake gives one plugin: its Http transport, a key for an unkeyed
  * row, and the OAuth access token `Secrets.accessToken()` hands out.
  */
@@ -38,7 +45,10 @@ export const loadFakeProviders = async (
 ): Promise<FakeProviders | null> => {
   if (!fakeProvidersOn(env)) return null
   const { cassetteProviders } = await import('./registry')
-  return cassetteProviders()
+  const file = env[FAKE_WORLD_ENV]
+  if (file === undefined || file === '') return cassetteProviders()
+  const { worldFeedFrom } = await import('./world')
+  return cassetteProviders(undefined, { world: worldFeedFrom(file) })
 }
 
 /** The fake standing in for `pluginId`, or null — the live provider. */

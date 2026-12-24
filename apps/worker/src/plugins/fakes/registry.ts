@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import {
+  WORLD_DRIVE_ROOT,
   makeFakeBoxApi,
   makeFakeCalendarApi,
   makeFakeDriveApi,
@@ -13,11 +14,14 @@ import type {
   FakeDriveApi,
   FakeGmailApi,
   FakeGranolaApi,
+  WorldFeed,
+  WorldProvider,
 } from '@spaces/sdk/testing'
 import { workspaceRoot } from '@spaces/core/writes/vault/key'
 import { loadCassette } from './cassette'
 import { makeFakeProvider } from './provider'
 import type { FakeProvider } from './provider'
+import type { FetchLike } from '@spaces/core/writes/ports/http'
 import type { FakeProviders, StandIn } from './switch'
 
 /**
@@ -37,9 +41,16 @@ export const fakeKeyFor = (pluginId: string): string => `fake-${pluginId}-key`
 export const fakeTokenFor = (pluginId: string): string =>
   `fake-${pluginId}-token`
 
-/** Providers with state — a tree, a change feed — faked by an API rather than a cassette. */
-const STATEFUL: { readonly [pluginId: string]: () => FakeDriveApi } = {
-  'google-drive': () => makeFakeDriveApi(),
+/**
+ * Providers with state — a tree, a change feed — faked by an API rather than
+ * a cassette. `world` is true when a world file fills the fake: it then
+ * starts empty, since the file is all that happened.
+ */
+const STATEFUL: {
+  readonly [pluginId: string]: (world: boolean) => FakeDriveApi
+} = {
+  'google-drive': (world) =>
+    world ? makeFakeDriveApi({ seed: [WORLD_DRIVE_ROOT] }) : makeFakeDriveApi(),
 }
 
 /** Box's tree, events stream and downloads: the second storage source. */
@@ -48,8 +59,11 @@ const BOXES: { readonly [pluginId: string]: () => FakeBoxApi } = {
 }
 
 /** The calendar a syncer reads, laid out around the moment it is first asked for. */
-const CALENDARS: { readonly [pluginId: string]: () => FakeCalendarApi } = {
-  'google-calendar': () => makeFakeCalendarApi(),
+const CALENDARS: {
+  readonly [pluginId: string]: (world: boolean) => FakeCalendarApi
+} = {
+  'google-calendar': (world) =>
+    world ? makeFakeCalendarApi({ seed: [] }) : makeFakeCalendarApi(),
 }
 
 /**
@@ -57,19 +71,40 @@ const CALENDARS: { readonly [pluginId: string]: () => FakeCalendarApi } = {
  * asked for. A send's files are the host's own blob URLs, which the fake
  * hands to the real `fetch`: they never leave this deployment.
  */
-const MAILBOXES: { readonly [pluginId: string]: () => FakeGmailApi } = {
-  gmail: () => makeFakeGmailApi({ others: (url, init) => fetch(url, init) }),
+const MAILBOXES: {
+  readonly [pluginId: string]: (world: boolean) => FakeGmailApi
+} = {
+  gmail: (world) =>
+    makeFakeGmailApi({
+      others: (url, init) => fetch(url, init),
+      ...(world ? { seed: [] } : {}),
+    }),
 }
 
 /** A keyed recorder's notes and folders, laid out around the moment it is first asked for. */
-const RECORDERS: { readonly [pluginId: string]: () => FakeGranolaApi } = {
-  granola: () => makeFakeGranolaApi(),
+const RECORDERS: {
+  readonly [pluginId: string]: (world: boolean) => FakeGranolaApi
+} = {
+  granola: (world) =>
+    world ? makeFakeGranolaApi({ seed: [] }) : makeFakeGranolaApi(),
+}
+
+/** The world file's name for the provider each faked plugin talks to. */
+const WORLD_PROVIDER: { readonly [pluginId: string]: WorldProvider } = {
+  'google-drive': 'drive',
+  'google-calendar': 'calendar',
+  gmail: 'gmail',
+  granola: 'granola',
 }
 
 const PLUGIN_ID = /^[a-z0-9][a-z0-9-]*$/
 
 export const cassetteProviders = (
   root: string | null = workspaceRoot(),
+  options: {
+    /** A world file's reader: the stateful fakes start empty and take its lines as they come due. */
+    readonly world?: WorldFeed | null
+  } = {},
 ): FakeProviders & {
   /** The fake behind a stand-in, for a test to drive; null when there is none. */
   readonly provider: (pluginId: string) => FakeProvider | null
@@ -84,6 +119,8 @@ export const cassetteProviders = (
   /** The fake recorder behind a stand-in; null when there is none. */
   readonly granola: (pluginId: string) => FakeGranolaApi | null
 } => {
+  const world = options.world ?? null
+  const filled = world !== null
   const made = new Map<string, FakeProvider | null>()
   const apis = new Map<string, FakeDriveApi | null>()
   const boxes = new Map<string, FakeBoxApi | null>()
@@ -115,7 +152,9 @@ export const cassetteProviders = (
       : undefined
     const dir = inWorkspace(pluginId)
     const fake =
-      make !== undefined && dir !== null && existsSync(dir) ? make() : null
+      make !== undefined && dir !== null && existsSync(dir)
+        ? make(filled)
+        : null
     apis.set(pluginId, fake)
     return fake
   }
@@ -137,7 +176,9 @@ export const cassetteProviders = (
       : undefined
     const dir = inWorkspace(pluginId)
     const fake =
-      make !== undefined && dir !== null && existsSync(dir) ? make() : null
+      make !== undefined && dir !== null && existsSync(dir)
+        ? make(filled)
+        : null
     calendars.set(pluginId, fake)
     return fake
   }
@@ -149,7 +190,9 @@ export const cassetteProviders = (
       : undefined
     const dir = inWorkspace(pluginId)
     const fake =
-      make !== undefined && dir !== null && existsSync(dir) ? make() : null
+      make !== undefined && dir !== null && existsSync(dir)
+        ? make(filled)
+        : null
     mailboxes.set(pluginId, fake)
     return fake
   }
@@ -161,9 +204,24 @@ export const cassetteProviders = (
       : undefined
     const dir = inWorkspace(pluginId)
     const fake =
-      make !== undefined && dir !== null && existsSync(dir) ? make() : null
+      make !== undefined && dir !== null && existsSync(dir)
+        ? make(filled)
+        : null
     recorders.set(pluginId, fake)
     return fake
+  }
+  /** The fakes a world line for this plugin's provider is applied to. */
+  const targets = (pluginId: string) => {
+    const drive = api(pluginId)
+    const events = calendar(pluginId)
+    const mailbox = gmail(pluginId)
+    const recorder = granola(pluginId)
+    return {
+      ...(drive === null ? {} : { drive }),
+      ...(events === null ? {} : { calendar: events }),
+      ...(mailbox === null ? {} : { gmail: mailbox }),
+      ...(recorder === null ? {} : { granola: recorder }),
+    }
   }
   return {
     provider,
@@ -179,12 +237,25 @@ export const cassetteProviders = (
         calendar(pluginId) ??
         gmail(pluginId) ??
         granola(pluginId)
-      if (stateful !== null)
+      if (stateful !== null) {
+        const feedName = Object.hasOwn(WORLD_PROVIDER, pluginId)
+          ? WORLD_PROVIDER[pluginId]
+          : undefined
+        // Before every answer, so a line that came due since the last request
+        // is in the fake by the time the plugin reads it.
+        const caughtUp: FetchLike =
+          world === null || feedName === undefined
+            ? stateful.fetch
+            : (url, init) => {
+                world.catchUp(feedName, targets(pluginId))
+                return stateful.fetch(url, init)
+              }
         return {
-          fetch: stateful.fetch,
+          fetch: caughtUp,
           secret: fakeKeyFor(pluginId),
           accessToken: stateful.accessToken,
         }
+      }
       const fake = provider(pluginId)
       return fake === null
         ? null

@@ -1075,3 +1075,16 @@ export type {
   FakeBoxSeedItem,
   BoxApiRequest,
 } from './fake-box-api.ts'
+export {
+  WORLD_DRIVE_ROOT,
+  makeWorldFeed,
+  parseWorld,
+  worldDriveItems,
+} from './fake-world.ts'
+export type {
+  WorldFeed,
+  WorldOp,
+  WorldProvider,
+  WorldSource,
+  WorldTargets,
+} from './fake-world.ts'

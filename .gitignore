@@ -49,3 +49,5 @@ research/
 
 # agent worktrees (separate checkouts, never committed from here)
 .claude/worktrees/
+
+.testworld-local/
