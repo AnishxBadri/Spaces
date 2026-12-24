@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test'
 import type { Client } from 'pg'
 import { expect, test } from '../harness/fixtures.ts'
 import { FUND_MEMBERS, FUND_SPACES, buildFund } from '../harness/fund.ts'
+import { joinByInvite } from '../harness/team.ts'
 
 /**
  * Day zero of the invented fund, through the app's own doors: the team joins
@@ -73,28 +74,14 @@ async function committed(
 test('the team joins by invite', async ({ sim, simPage: page, browser }) => {
   test.setTimeout(180_000)
   for (const member of FUND_MEMBERS.filter((m) => m.role === 'member')) {
-    await page.goto(`${sim.url}/settings/members`)
-    await page.getByRole('button', { name: 'Invite', exact: true }).click()
-    await page.getByLabel('Email').fill(member.email)
-    await page.getByRole('button', { name: 'Create invite' }).click()
-    const link = await page.getByRole('dialog').locator('code').innerText()
-    await page.getByRole('button', { name: 'Done' }).click()
-
-    // The invited person opens the link in a browser of their own.
-    const theirs = await browser.newContext()
-    const join = await theirs.newPage()
-    await join.goto(link)
-    await join.getByLabel('Your name').fill(member.name)
-    await join.getByLabel('Password', { exact: true }).fill(member.password)
-    await join.locator('button[type="submit"]').click()
-    await expect(join).toHaveURL(/\/spaces/)
+    const theirs = await joinByInvite({
+      admin: page,
+      browser,
+      url: sim.url,
+      db: sim.db,
+      who: member,
+    })
     await theirs.close()
-
-    // Seven people do not sign up within ten seconds of each other, and the
-    // sign-up limiter would refuse the third: let its window pass.
-    await sim.db((client) =>
-      client.query(`delete from rate_limit where key like '%/sign-up/%'`),
-    )
   }
 
   await page.goto(`${sim.url}/settings/members`)
