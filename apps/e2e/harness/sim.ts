@@ -151,7 +151,8 @@ export async function withDb<T>(
 
 /** One line of the world file: a provider, what it does, and when. */
 export type WorldLine = {
-  readonly provider: 'gmail' | 'calendar' | 'granola' | 'drive'
+  /** `http` is what a keyed provider (an enricher, a search) answers one request. */
+  readonly provider: 'gmail' | 'calendar' | 'granola' | 'drive' | 'http'
   readonly op: string
   /** ISO 8601; due at once when absent. */
   readonly at?: string
