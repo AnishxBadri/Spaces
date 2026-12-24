@@ -3,6 +3,7 @@ import type { FakeCalendarApi } from './fake-calendar-api.ts'
 import type { FakeDriveSeedItem } from './fake-drive.ts'
 import type { FakeDriveApi } from './fake-drive-api.ts'
 import type { FakeGmailApi } from './fake-gmail-api.ts'
+import type { FakeFathomApi } from './fake-fathom-api.ts'
 import type { FakeGranolaApi } from './fake-granola-api.ts'
 
 /**
@@ -106,6 +107,44 @@ const granolaNote = Schema.Struct({
   transcript: Schema.Array(Schema.Struct({ speaker: text, text })),
 })
 
+const fathomPerson = Schema.Struct({ name: text, email: nonEmpty })
+
+const fathomMeeting = Schema.Struct({
+  recordingId: Schema.Int,
+  title: text,
+  meetingTitle: Schema.optionalKey(text),
+  createdAt: nonEmpty,
+  scheduledStart: nonEmpty,
+  scheduledEnd: nonEmpty,
+  recordingStart: nonEmpty,
+  recordingEnd: nonEmpty,
+  invitees: Schema.Array(fathomPerson),
+  recordedBy: Schema.Struct({
+    name: text,
+    email: nonEmpty,
+    team: Schema.NullOr(text),
+  }),
+  transcriptLanguage: Schema.optionalKey(nonEmpty),
+  transcript: Schema.Array(
+    Schema.Struct({
+      speaker: text,
+      email: Schema.optionalKey(nonEmpty),
+      text,
+      timestamp: nonEmpty,
+    }),
+  ),
+  summary: text,
+  actionItems: Schema.Array(
+    Schema.Struct({
+      description: text,
+      timestamp: nonEmpty,
+      assignee: Schema.optionalKey(fathomPerson),
+    }),
+  ),
+  highlights: Schema.Array(Schema.Struct({ text, timestamp: nonEmpty })),
+  crmCompanies: Schema.optionalKey(textList),
+})
+
 const driveItem = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal('folder'),
@@ -150,6 +189,10 @@ const worldOp = Schema.Union([
   Schema.Struct({ ...on('granola', 'finish'), noteId: nonEmpty }),
   Schema.Struct({ ...on('granola', 'remove'), noteId: nonEmpty }),
   Schema.Struct(on('granola', 'revoke')),
+  Schema.Struct({ ...on('fathom', 'put'), meeting: fathomMeeting }),
+  Schema.Struct({ ...on('fathom', 'remove'), recordingId: Schema.Int }),
+  Schema.Struct({ ...on('fathom', 'rateLimit'), on: Schema.Boolean }),
+  Schema.Struct(on('fathom', 'revoke')),
   Schema.Struct({ ...on('drive', 'add'), item: driveItem }),
   Schema.Struct({ ...on('drive', 'remove'), id: nonEmpty }),
   Schema.Struct({ ...on('drive', 'rename'), id: nonEmpty, name: nonEmpty }),
@@ -238,6 +281,7 @@ export type WorldTargets = {
   readonly gmail?: FakeGmailApi
   readonly calendar?: FakeCalendarApi
   readonly granola?: FakeGranolaApi
+  readonly fathom?: FakeFathomApi
   readonly drive?: FakeDriveApi
 }
 
@@ -277,6 +321,15 @@ const apply = (targets: WorldTargets, entry: Line, now: number): void => {
     case 'http':
       // Read at request time (`httpAnswer`), never applied to a fake.
       return
+    case 'fathom': {
+      const api = targets.fathom
+      if (api === undefined) return
+      if (op.op === 'put') api.put(op.meeting)
+      else if (op.op === 'remove') api.remove(op.recordingId)
+      else if (op.op === 'rateLimit') api.rateLimit(op.on)
+      else api.revoke()
+      return
+    }
     case 'drive': {
       const drive = targets.drive?.drive
       if (drive === undefined) return

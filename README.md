@@ -136,8 +136,8 @@ without fetching anything off-origin.
 Connect Gmail and Google Calendar, or forward mail to a mailbox the fund
 owns. Sync starts on the day you connect and writes nothing older. A thread
 appears once, on every record it involves, and each member decides whether
-teammates can read their message bodies. Granola write-ups file themselves
-under the meeting.
+teammates can read their message bodies. Granola and Fathom write-ups file
+themselves under the meeting.
 
 ### Portfolio
 
@@ -253,6 +253,7 @@ decides what is written from the claims the job returns.
 | `google-drive`    | files attached from Drive, and a bound data room |
 | `box`             | files attached from Box                          |
 | `granola`         | meeting write-ups                                |
+| `fathom`          | meeting write-ups                                |
 | `airtable`        | import                                           |
 
 Plugins install from the running app into `./data/plugins` and run only on

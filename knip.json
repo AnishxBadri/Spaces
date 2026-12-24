@@ -110,6 +110,7 @@
         "@spaces/plugin-box",
         "@spaces/plugin-discover",
         "@spaces/plugin-echo",
+        "@spaces/plugin-fathom",
         "@spaces/plugin-gatecrasher",
         "@spaces/plugin-gmail",
         "@spaces/plugin-google-calendar",

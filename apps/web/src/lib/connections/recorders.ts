@@ -12,7 +12,12 @@ import {
   saveRecorderSettingsProgram,
 } from '@spaces/core/writes/connections/keyed'
 import type { KeyedOptions } from '@spaces/core/writes/connections/keyed'
-import { fakeProvidersOn, fakeRecorder } from '#/lib/fakes/world'
+import {
+  FAKE_FATHOM_BASE,
+  fakeFathom,
+  fakeProvidersOn,
+  fakeRecorder,
+} from '#/lib/fakes/world'
 import { availableProgram } from '#/lib/integrations/install'
 import { integrationLedgerProgram } from '#/lib/integrations/ledger'
 import { effectFn } from '#/lib/server/effect'
@@ -29,14 +34,20 @@ import type {
  * You → Meeting notes: the reader's recorder keys, their folders
  * with a tick each and the two private opt-ins.
  * - The user is always the session's; another member's key is never read.
- * - `SPACES_FAKE_PROVIDERS=1` is the only switch to the fake Granola, as it
- *   is in the worker.
+ * - `SPACES_FAKE_PROVIDERS=1` is the only switch to the fake recorders, as
+ *   it is in the worker: each request goes to the fake whose API it names.
  */
 
 /** The provider transport: the fake when the flag is on, else the network. */
 const keyedOptions = async (): Promise<KeyedOptions> => {
   if (!fakeProvidersOn()) return {}
-  return { fetch: (await fakeRecorder()).fetch }
+  const [granola, fathom] = await Promise.all([fakeRecorder(), fakeFathom()])
+  return {
+    fetch: (url, init) =>
+      url.startsWith(FAKE_FATHOM_BASE)
+        ? fathom.fetch(url, init)
+        : granola.fetch(url, init),
+  }
 }
 
 const offerOf = (

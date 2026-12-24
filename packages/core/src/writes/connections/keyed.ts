@@ -1,7 +1,7 @@
 import { Effect, Option, Redacted, Schema } from 'effect'
 import { and, asc, eq, inArray } from 'drizzle-orm'
 import { db } from '@spaces/db'
-import { accountConnection } from '@spaces/db/schema'
+import { accountConnection, user } from '@spaces/db/schema'
 import { emailString } from '../../attributes/registry'
 import { readRecorderSettings, recorderSettingsJson } from '../../json'
 import type { RecorderSettings } from '../../json'
@@ -14,14 +14,15 @@ import { forgetConnection } from './list'
 import { accessTokenFor } from './token'
 
 /**
- * A personal connection made from a key the member pastes: Granola's
- * You → Meeting notes. The key is an `account_connection` row — `api_key`
+ * A personal connection made from a key the member pastes: a recorder's
+ * on You → Meeting notes. The key is an `account_connection` row — `api_key`
  * bundle under the connection AAD, no expiry, no scopes — so it lists
  * beside the OAuth accounts and `accessTokenFor` hands it to the plugin.
- * - Pasting it asks the provider whose key it is; a refused key writes
- *   nothing.
+ * - Pasting it asks the provider whose key it is, or, for a provider that
+ *   never says, proves the key and files it under the member's own address;
+ *   a refused key writes nothing.
  * - The folder ticks and the two opt-ins are `settings`; the folders are
- *   listed from the provider with the member's own key.
+ *   listed from the provider with the member's own key, where it has any.
  * - Disconnect removes every recorded note the connection's runs wrote, then
  *   the row. There is no provider revoke: the key is the member's own.
  */
@@ -79,7 +80,12 @@ const read = Effect.fn('keyed.read')(function* (
     try: () =>
       (options.fetch ?? networkFetch)(`${entry.api}${path}`, {
         method: 'GET',
-        headers: { accept: 'application/json', authorization: `Bearer ${key}` },
+        headers: {
+          accept: 'application/json',
+          ...(entry.keyHeader === 'authorization'
+            ? { authorization: `Bearer ${key}` }
+            : { [entry.keyHeader]: key }),
+        },
       }),
     catch: () =>
       new KeyedProviderUnavailable({
@@ -112,14 +118,34 @@ const unreadable = (provider: KeyedProviderId, what: string) =>
     message: `${KEYED_PROVIDERS[provider].label} sent ${what} this cannot read`,
   })
 
-/** The member a key belongs to, by the provider's own answer. */
+/**
+ * The account a key belongs to: the provider's own answer, or the member's
+ * sign-in address once the probe proves the key.
+ */
 const keyOwner = Effect.fn('keyed.owner')(function* (
   provider: KeyedProviderId,
+  userId: string,
   key: string,
   options: KeyedOptions,
 ) {
+  const check: { readonly owner: string } | { readonly probe: string } =
+    KEYED_PROVIDERS[provider].check
+  if ('probe' in check) {
+    yield* read(provider, check.probe, key, options)
+    const member = yield* Effect.promise(async () =>
+      (
+        await db
+          .select({ email: user.email })
+          .from(user)
+          .where(eq(user.id, userId))
+      ).at(0),
+    )
+    if (member === undefined)
+      return yield* Effect.die('the member pasting a key has no user row')
+    return member.email.toLowerCase()
+  }
   const parsed = Schema.decodeUnknownOption(keyedOwner)(
-    yield* read(provider, '/me', key, options),
+    yield* read(provider, check.owner, key, options),
   )
   if (Option.isNone(parsed)) return yield* unreadable(provider, 'an account')
   return parsed.value.email.toLowerCase()
@@ -143,7 +169,7 @@ export const connectKeyProgram = Effect.fn('connectKey')(function* (
   const key = input.key.trim()
   if (key.length === 0 || key.length > 512 || /\s/.test(key))
     return yield* new KeyRefused({ message: 'That is not a key' })
-  const email = yield* keyOwner(input.provider, key, options)
+  const email = yield* keyOwner(input.provider, input.userId, key, options)
   const entry = KEYED_PROVIDERS[input.provider]
   const tokensEnc = encryptBundle(
     { type: 'api_key', key },
@@ -227,7 +253,10 @@ export type RecorderAccount = {
   readonly errorReason: string | null
   readonly lastSyncAt: Date | null
   readonly settings: RecorderSettings
-  /** The member's folders, ticked as `settings` says; null when they could not be listed. */
+  /**
+   * The member's folders, ticked as `settings` says; empty for a provider
+   * with none, null when they could not be listed.
+   */
   readonly folders: ReadonlyArray<RecorderFolder> | null
   /** Why the folders are not listed; null when they are. */
   readonly foldersError: string | null
@@ -260,19 +289,6 @@ export const recorderAccountProgram = Effect.fn('recorderAccount')(function* (
 ): Effect.fn.Return<RecorderAccount, KeyedConnectionNotFound> {
   const row = yield* ownKeyed(userId, connectionId)
   const settings = readRecorderSettings(row.settings)
-  const listed = yield* accessTokenFor(connectionId).pipe(
-    Effect.mapError((e) => new KeyRefused({ message: e.message })),
-    Effect.flatMap((key) =>
-      read(row.provider, '/folders', Redacted.value(key), options),
-    ),
-    Effect.flatMap((json) => {
-      const parsed = Schema.decodeUnknownOption(keyedFolders)(json)
-      return Option.isSome(parsed)
-        ? Effect.succeed(parsed.value.folders)
-        : Effect.fail(unreadable(row.provider, 'folders'))
-    }),
-    Effect.result,
-  )
   const base = {
     connectionId: row.id,
     provider: row.provider,
@@ -282,6 +298,22 @@ export const recorderAccountProgram = Effect.fn('recorderAccount')(function* (
     lastSyncAt: row.lastSyncAt,
     settings,
   }
+  const foldersPath = KEYED_PROVIDERS[row.provider].folders
+  // No folders to list: nothing to ask the provider.
+  if (foldersPath === null) return { ...base, folders: [], foldersError: null }
+  const listed = yield* accessTokenFor(connectionId).pipe(
+    Effect.mapError((e) => new KeyRefused({ message: e.message })),
+    Effect.flatMap((key) =>
+      read(row.provider, foldersPath, Redacted.value(key), options),
+    ),
+    Effect.flatMap((json) => {
+      const parsed = Schema.decodeUnknownOption(keyedFolders)(json)
+      return Option.isSome(parsed)
+        ? Effect.succeed(parsed.value.folders)
+        : Effect.fail(unreadable(row.provider, 'folders'))
+    }),
+    Effect.result,
+  )
   if (listed._tag === 'Failure')
     return { ...base, folders: null, foldersError: listed.failure.message }
   const ticked = new Set(settings.folderIds)

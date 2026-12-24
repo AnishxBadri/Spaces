@@ -1,6 +1,7 @@
 import { readFileSync, statSync } from 'node:fs'
 import type {
   FakeDriveSeedItem,
+  FakeFathomApi,
   FakeGmailApi,
   FakeGranolaApi,
   WorldFeed,
@@ -82,6 +83,23 @@ export const fakeRecorder = async (): Promise<FakeGranolaApi> => {
     )
   const api = await recorder
   world?.catchUp('granola', { granola: api })
+  return api
+}
+
+/** Where the fake Fathom answers: a recorder request under it is Fathom's. */
+export const FAKE_FATHOM_BASE = 'https://api.fathom.ai/'
+
+let fathom: Promise<FakeFathomApi> | null = null
+
+/** The fake Fathom, holding every world line that is due. */
+export const fakeFathom = async (): Promise<FakeFathomApi> => {
+  const world = await worldFeed()
+  if (fathom === null)
+    fathom = import('@spaces/sdk/testing').then(({ makeFakeFathomApi }) =>
+      makeFakeFathomApi(world === null ? {} : { seed: [] }),
+    )
+  const api = await fathom
+  world?.catchUp('fathom', { fathom: api })
   return api
 }
 

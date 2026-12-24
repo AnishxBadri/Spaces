@@ -16,6 +16,7 @@ import { Checkbox } from '#/components/ui/checkbox'
 import { Input } from '#/components/ui/input'
 import { useClock } from '#/components/clock'
 import { formatWhen } from '@spaces/core/format'
+import { KEYED_PROVIDERS } from '@spaces/core/providers/keyed'
 import type { MeetingNotesView, RecorderAccountView } from '#/lib/server-fns'
 import {
   connectRecorderKey,
@@ -28,6 +29,7 @@ import {
  * key they pasted for their own account.
  * - A folder tick is the share decision: a ticked folder's notes are shared
  *   with the workspace, and a note outside every ticked folder is never read.
+ *   A provider with no folders shares everything its key reads, and says so.
  * - Ticks and opt-ins apply at once with a toast; the key is a typed field in
  *   the page's Save bar, write-only.
  */
@@ -51,8 +53,6 @@ export function MeetingNotesSection({ view }: { view: MeetingNotesView }) {
     </SettingsSection>
   )
 }
-
-const LABEL = { granola: 'Granola' } as const
 
 function statusOf(
   account: RecorderAccountView,
@@ -80,7 +80,8 @@ function RecorderAccount({ account }: { account: RecorderAccountView }) {
   const router = useRouter()
   const { now } = useClock()
   const [pending, setPending] = useState(false)
-  const label = LABEL[account.provider]
+  const entry = KEYED_PROVIDERS[account.provider]
+  const label = entry.label
   const status = statusOf(account, now)
   const ticked = new Set(
     (account.folders ?? []).filter((f) => f.ticked).map((f) => f.id),
@@ -164,50 +165,60 @@ function RecorderAccount({ account }: { account: RecorderAccountView }) {
           Disconnect
         </Button>
       </div>
-      <SettingsRow
-        label="Folders"
-        hint="Notes in a ticked folder are shared with the workspace."
-      >
-        {account.folders === null ? (
+      {entry.folders === null ? (
+        <SettingsRow label="Sharing">
           <span className="text-label text-graphite">
-            {account.foldersError ?? 'Could not list the folders'}
+            Every meeting this key reads is shared with the workspace.
           </span>
-        ) : account.folders.length === 0 ? (
-          <span className="text-label text-graphite">No folders.</span>
-        ) : (
-          account.folders.map((folder) => (
-            <label
-              key={folder.id}
-              className="flex cursor-pointer items-center gap-1.5 text-ui"
-            >
-              <Checkbox
-                checked={folder.ticked}
-                disabled={pending}
-                aria-label={folder.name}
-                onCheckedChange={(next) =>
-                  tickFolder(folder.id, folder.name, next)
-                }
-              />
-              {folder.name}
-            </label>
-          ))
-        )}
-      </SettingsRow>
+        </SettingsRow>
+      ) : (
+        <SettingsRow
+          label="Folders"
+          hint="Notes in a ticked folder are shared with the workspace."
+        >
+          {account.folders === null ? (
+            <span className="text-label text-graphite">
+              {account.foldersError ?? 'Could not list the folders'}
+            </span>
+          ) : account.folders.length === 0 ? (
+            <span className="text-label text-graphite">No folders.</span>
+          ) : (
+            account.folders.map((folder) => (
+              <label
+                key={folder.id}
+                className="flex cursor-pointer items-center gap-1.5 text-ui"
+              >
+                <Checkbox
+                  checked={folder.ticked}
+                  disabled={pending}
+                  aria-label={folder.name}
+                  onCheckedChange={(next) =>
+                    tickFolder(folder.id, folder.name, next)
+                  }
+                />
+                {folder.name}
+              </label>
+            ))
+          )}
+        </SettingsRow>
+      )}
       <SettingsRow label="Also fetch" hint="Only you see these.">
-        <label className="flex cursor-pointer items-center gap-1.5 text-ui">
-          <Checkbox
-            checked={account.typedNotes}
-            disabled={pending}
-            aria-label="Typed notes"
-            onCheckedChange={(next) =>
-              void save(
-                { ...current, typedNotes: next },
-                next ? 'Typed notes on' : 'Typed notes off',
-              )
-            }
-          />
-          Typed notes
-        </label>
+        {entry.typedNotes ? (
+          <label className="flex cursor-pointer items-center gap-1.5 text-ui">
+            <Checkbox
+              checked={account.typedNotes}
+              disabled={pending}
+              aria-label="Typed notes"
+              onCheckedChange={(next) =>
+                void save(
+                  { ...current, typedNotes: next },
+                  next ? 'Typed notes on' : 'Typed notes off',
+                )
+              }
+            />
+            Typed notes
+          </label>
+        ) : null}
         <label className="flex cursor-pointer items-center gap-1.5 text-ui">
           <Checkbox
             checked={account.transcript}

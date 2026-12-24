@@ -22,6 +22,7 @@ const BRANDS = Object.keys({
   apollo: true,
   exa: true,
   granola: true,
+  fathom: true,
   anthropic: true,
   openai: true,
   openrouter: true,
@@ -53,7 +54,7 @@ const NAMED = [
 
 describe('ProviderMark', () => {
   it('knows every brand by its own name', () => {
-    expect(BRANDS).toHaveLength(13)
+    expect(BRANDS).toHaveLength(14)
   })
 
   it.each(BRANDS)(

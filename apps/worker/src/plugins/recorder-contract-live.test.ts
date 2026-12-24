@@ -33,11 +33,17 @@ import {
   webhookSecretProvider,
 } from '@spaces/core/writes/ingress/receive'
 import { storeCredential } from '@spaces/core/writes/vault'
-import { FAKE_GRANOLA_KEY, makeFakeGranolaApi } from '@spaces/sdk/testing'
-import type { FakeGranolaApi } from '@spaces/sdk/testing'
+import {
+  FAKE_FATHOM_KEY,
+  FAKE_GRANOLA_KEY,
+  makeFakeFathomApi,
+  makeFakeGranolaApi,
+} from '@spaces/sdk/testing'
+import type { FakeFathomApi, FakeGranolaApi } from '@spaces/sdk/testing'
 import { FIXTURE_ACTOR } from '../../vitest.seed'
 import { pgBossHost } from '../run-job'
 import { REPO_PLUGINS, pluginsRootWith } from './fakes/enrichers'
+import { cassetteProviders } from './fakes/registry'
 import { makePluginHost } from './host'
 import type { PluginHost } from './host'
 import { reconcilePlugins } from './loader'
@@ -47,13 +53,14 @@ vi.mock('#web/lib/queue', () => import('#web/test/queue-stub'))
 
 /**
  * The recorder contract end to end, on a real pg-boss through `runJob`:
- * Granola's schedule job once per member's key against the fake Granola,
- * and Fathom's and tl;dv's deliveries through the ingress — every recorded
+ * Granola's and Fathom's schedule jobs once per member's key against their
+ * fakes, and Fathom's and tl;dv's deliveries through the ingress — every recorded
  * note matched by the same writer, deduped on its note id, and a note that
  * leaves the ticked folders removed on the next run. `fetch` itself throws.
  */
 
 const SYNC = 'plugin.granola.sync'
+const FATHOM_SYNC = 'plugin.fathom.sync'
 const INGEST = 'plugin.recorder-webhook.ingest'
 const SECRET = 'whsec-recorder-0123456789'
 
@@ -386,6 +393,159 @@ describe('granola, one run per member key', () => {
       ).at(0)?.status
     expect(await status(bad)).toBe('error')
     expect(await status(good)).toBe('active')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Fathom: a schedule job per member's key, with no folders and no event id
+// ---------------------------------------------------------------------------
+
+/** A member's pasted Fathom key, opted into the transcript or not. */
+const fathomMember = async (key: string, transcript = false) => {
+  const row = (
+    await db
+      .insert(accountConnection)
+      .values({
+        userId: FIXTURE_ACTOR.id,
+        provider: 'fathom',
+        product: 'notes',
+        externalEmail: `${randomUUID().slice(0, 8)}@fund.example`,
+        tokensEnc: encryptBundle(
+          { type: 'api_key', key },
+          { userId: FIXTURE_ACTOR.id, provider: 'fathom' },
+        ),
+        settings: { transcript },
+      })
+      .returning({ id: accountConnection.id })
+  ).at(0)
+  if (!row) throw new Error('no connection')
+  return row.id
+}
+
+const bootFathom = async (api: FakeFathomApi) => {
+  const row = (
+    await db
+      .insert(integration)
+      .values({
+        capabilityId: 'fathom',
+        version: '0.1.0',
+        enabled: true,
+        createdBy: FIXTURE_ACTOR.id,
+      })
+      .returning()
+  ).at(0)
+  if (!row) throw new Error('no integration row')
+  const host = makePluginHost({
+    enqueue: noEnqueue,
+    meetings: meetingLaneLive,
+    queues: { boss, host: pgBossHost(boss), pollingIntervalSeconds: 0.5 },
+    fetch: api.fetch,
+    sink: () => undefined,
+  })
+  hosts.push(host)
+  const { loaded, verdicts } = await Effect.runPromise(
+    reconcilePlugins({
+      pluginsRoot: pluginsRootWith('fathom', ['fathom']),
+      only: 'fathom',
+    }),
+  )
+  expect(verdicts.map((v) => [v.status, v.reason])).toEqual([['enabled', null]])
+  await Effect.runPromise(host.wire(loaded))
+  return { row, host }
+}
+
+const fathomSync = (integrationId: string) =>
+  runOnce(FATHOM_SYNC, integrationId, () => boss.send(FATHOM_SYNC, {}))
+
+/**
+ * The fake Fathom's seed is laid out two days earlier than Granola's, so no
+ * meeting the Granola runs above left behind sits inside a match window.
+ */
+const FATHOM_NOW = Date.now() - 2 * 24 * HOUR
+
+/** The fake Fathom's "yesterday" at `hour` UTC. */
+const fathomDayAt = (hour: number) => {
+  const day = new Date(FATHOM_NOW - 24 * HOUR)
+  day.setUTCHours(hour, 0, 0, 0)
+  return day.getTime()
+}
+
+describe('fathom, one run per member key', () => {
+  it('attaches by time and attendees, births a call for the rest, and a re-run doubles nothing', async () => {
+    const api = makeFakeFathomApi({ now: FATHOM_NOW })
+    // On the calendar 2 minutes before Fathom started recording; Fathom names no event.
+    const flent = await meeting(
+      `flent-${randomUUID()}`,
+      fathomDayAt(10),
+      ['anish@fund.example', 'maya@flent.example'],
+      'gcal-flent-first',
+    )
+    // Inside the window, but Jane is not on this invite: no match.
+    const acme = await meeting(`acme-${randomUUID()}`, fathomDayAt(15), [
+      'anish@fund.example',
+    ])
+    const connectionId = await fathomMember(FAKE_FATHOM_KEY)
+    const { row, host } = await bootFathom(api)
+    expect(host.granted(row.id, 'sync')).toEqual([
+      'Content',
+      'Http',
+      'Log',
+      'Secrets',
+    ])
+
+    const first = await fathomSync(row.id)
+    expect(first).toMatchObject({
+      status: 'succeeded',
+      summary: '1 of 1 connections synced',
+    })
+    const key = (id: number) => `rec:${row.id}:${connectionId}:${id}`
+    expect(await recorderEvents(flent)).toEqual([key(41002)])
+    expect(await recorderEvents(acme)).toEqual([])
+    expect(await writeUpOf(flent)).toEqual({
+      authorId: FIXTURE_ACTOR.id,
+      visibility: 'shared',
+      sourceRef: row.id,
+    })
+    const calls = (await callsOf(row.id)).map((c) => c.subject).sort()
+    expect(calls).toEqual([
+      '1:1 with Sam',
+      'Acme Robotics — board prep',
+      'Ohmium intro',
+    ])
+    // No transcript opt-in: never asked for. The key went in X-Api-Key.
+    expect(
+      api.requests.every((r) => r.query.include_transcript === undefined),
+    ).toBe(true)
+    expect(await receiptsOf(row.id)).toBe(4)
+
+    // The cursor moved: the next run asks from the newest meeting on and writes nothing.
+    api.clearRequests()
+    await fathomSync(row.id)
+    expect(api.requests.at(0)?.query.created_after).toEqual(expect.any(String))
+    expect(await recorderEvents(flent)).toEqual([key(41002)])
+    expect(await callsOf(row.id)).toHaveLength(3)
+    expect(await receiptsOf(row.id)).toBe(4)
+  })
+
+  it('a member whose key Fathom refuses is marked, and the others still run', async () => {
+    const api = makeFakeFathomApi({ now: FATHOM_NOW })
+    const good = await fathomMember(FAKE_FATHOM_KEY)
+    const bad = await fathomMember('fth_revoked')
+    const { row } = await bootFathom(api)
+    const run = await fathomSync(row.id)
+    expect(run.status).toBe('succeeded')
+    expect(run.summary).toMatch(/^\d+ of \d+ connections synced; /)
+    expect(run.summary).toContain(`${bad}: Fathom refused the key`)
+    expect(run.summary).not.toContain(good)
+  })
+
+  it('stands in for the fake Fathom under SPACES_FAKE_PROVIDERS, with its own key', () => {
+    const fakes = cassetteProviders()
+    const fake = fakes.fathom('fathom')
+    expect(fake).not.toBeNull()
+    expect(fakes.standIn('fathom')).toMatchObject({
+      accessToken: FAKE_FATHOM_KEY,
+    })
   })
 })
 
