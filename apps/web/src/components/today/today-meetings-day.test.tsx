@@ -1,10 +1,10 @@
-import { Window } from 'happy-dom'
 import { act } from 'react'
-import type { Root, createRoot as CreateRoot } from 'react-dom/client'
+import { createRoot } from 'react-dom/client'
+import type { Root } from 'react-dom/client'
+import * as router from '@tanstack/react-router'
 import {
   afterAll,
   afterEach,
-  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -14,9 +14,7 @@ import {
 import { dayKey, formatWeekday } from '@spaces/core/format'
 import { dayWindow } from '#/lib/meetings/day'
 import type { TodayMeeting } from '#/lib/server-fns'
-
-import type * as TodayModule from '#/routes/_app/today'
-import type * as RouterModule from '@tanstack/react-router'
+import * as today from '#/routes/_app/today'
 
 /**
  * Today mounted on a happy-dom `Window`: `‹ ›` in the strip's head moves the
@@ -66,37 +64,34 @@ vi.mock('#/lib/server-fns', async (original) => ({
   getMeeting: () => new Promise(() => {}),
 }))
 
-const win = new Window({ url: 'http://localhost/' })
-let createRoot: typeof CreateRoot
-let today: typeof TodayModule
-let router: typeof RouterModule
-
-class StubObserver {
-  observe() {}
-  disconnect() {}
-}
-
-beforeAll(async () => {
-  vi.stubGlobal('window', win)
-  vi.stubGlobal('self', win)
-  vi.stubGlobal('document', win.document)
-  vi.stubGlobal('navigator', win.navigator)
-  vi.stubGlobal('localStorage', win.localStorage)
+// Hoisted above the imports, because react-dom reads the DOM at import time.
+// The page's module graph then loads at collection, which no hook timeout
+// covers: cold, it takes seconds, and longer on a busy machine.
+const win = await vi.hoisted(async () => {
+  const { Window } = await import('happy-dom')
+  const dom = new Window({ url: 'http://localhost/' })
+  class StubObserver {
+    observe() {}
+    disconnect() {}
+  }
+  vi.stubGlobal('window', dom)
+  vi.stubGlobal('self', dom)
+  vi.stubGlobal('document', dom.document)
+  vi.stubGlobal('navigator', dom.navigator)
+  vi.stubGlobal('localStorage', dom.localStorage)
   vi.stubGlobal('IntersectionObserver', StubObserver)
   vi.stubGlobal('ResizeObserver', StubObserver)
   vi.stubGlobal('scrollTo', () => {})
-  vi.stubGlobal('Event', win.Event)
-  vi.stubGlobal('CustomEvent', win.CustomEvent)
-  vi.stubGlobal('MouseEvent', win.MouseEvent)
-  vi.stubGlobal('KeyboardEvent', win.KeyboardEvent)
-  for (const name of Object.getOwnPropertyNames(win))
+  vi.stubGlobal('Event', dom.Event)
+  vi.stubGlobal('CustomEvent', dom.CustomEvent)
+  vi.stubGlobal('MouseEvent', dom.MouseEvent)
+  vi.stubGlobal('KeyboardEvent', dom.KeyboardEvent)
+  for (const name of Object.getOwnPropertyNames(dom))
     if (/^[A-Z]/.test(name) && !(name in globalThis))
-      vi.stubGlobal(name, Reflect.get(win, name))
-  vi.stubGlobal('getComputedStyle', win.getComputedStyle.bind(win))
+      vi.stubGlobal(name, Reflect.get(dom, name))
+  vi.stubGlobal('getComputedStyle', dom.getComputedStyle.bind(dom))
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  ;({ createRoot } = await import('react-dom/client'))
-  today = await import('#/routes/_app/today')
-  router = await import('@tanstack/react-router')
+  return dom
 })
 
 afterAll(async () => {
