@@ -89,16 +89,13 @@ Import, from putting the fund's export through the wizard:
 Mail, meetings and files:
 
 9. A Gmail, Calendar or Drive plugin binds one connection for the whole workspace. Only the keyed recorders run once per member. A second member cannot sync their own mailbox today.
-10. A teammate is offered Reply on a thread whose body is private to someone else's mailbox. What it does was not tested.
-11. An email's body is never embedded, so search by meaning cannot reach mail. That may be intended. No document says so.
-12. With the extract lane routed, a deck that arrives by mail gets a kind proposed and no structured read.
-13. Meeting notes holds two ticks named "Transcript" once two recorders are connected. A screen reader cannot tell them apart.
-14. Fathom has no folders, so every meeting its key can read is shared with the workspace. The ingress cannot check Fathom's webhook signature, so Fathom is poll only.
-15. Two option changes made within one render on Meeting notes overwrite each other. Only a script is that fast.
+10. An email's body is never embedded, so search by meaning cannot reach mail. That may be intended. No document says so.
+11. Meeting notes holds two ticks named "Transcript" once two recorders are connected. A screen reader cannot tell them apart.
+12. Fathom has no folders, so every meeting its key can read is shared with the workspace. The ingress cannot check Fathom's webhook signature, so Fathom is poll only.
+13. Two option changes made within one render on Meeting notes overwrite each other. Only a script is that fast.
 
 Enrichment:
 
-17. Apollo's real answer for one well-known space company's domain was a 57-person firm in another industry. The enricher trusts a domain match as it stands. A no-match is a 200 with an empty organisation.
 18. Under the fake switch the Enrichment page says Apollo needs a key, because the web process does not know the fake supplies one. Fake mode only.
 
 Members:
@@ -111,6 +108,12 @@ Fixed on this branch:
 - Exa ran against the live service under the fake switch. It has a cassette now.
 - A website read, a feed poll and a clip reached the real internet under the fake switch. They read the world file now.
 - The worker took one job per queue every two seconds, so thirty emails' follow-on jobs needed 1.4 seconds of work and 58 to drain. A worker now fetches again as soon as its job is settled and an idle queue still polls at its interval. 300 emails settle in about a minute, where 60 took two.
+
+Looked into and found sound:
+
+- A teammate's Reply and Forward on a thread that is private to someone else's mailbox. The composer opens with the recipient and no quoted words, a forward carries the headers and none of the body, and Review offers "Connect Gmail to send" with no Send. The privacy journey asserts all of it now.
+- A deck that arrives by mail gets a kind proposed and is not read into fields. Reading a deck is something a person presses. No journey presses it yet.
+- Apollo's answer for one well-known space company's domain described a 57-person firm in another industry. The answer names the same domain, so the record is wrong at Apollo and nothing in it says so. Enrichment fills blanks only and keeps the receipt, which is the defence there is.
 
 Limits of the fakes, so nobody mistakes them for coverage:
 
