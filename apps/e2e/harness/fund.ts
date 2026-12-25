@@ -1,5 +1,6 @@
 import type { Owner } from './admin.ts'
 import { SIM_OWNER } from './sim.ts'
+import type { WorldLine } from './sim.ts'
 
 /**
  * The invented fund: Northlight Ventures, a deep-tech fund whose three years
@@ -964,4 +965,89 @@ export function buildFund(
       noDomain: deals.filter((d) => d.domain === '').length,
     },
   }
+}
+
+/** The mail and the calendar the fund's deal flow left behind, as world lines. */
+export type FundTraffic = {
+  readonly lines: ReadonlyArray<WorldLine>
+  /** The founders who wrote, one message each. */
+  readonly senders: ReadonlyArray<{
+    readonly email: string
+    readonly name: string
+    readonly domain: string
+  }>
+  /** The calendar events, by id. */
+  readonly events: ReadonlyArray<string>
+}
+
+/**
+ * A founder's first email for each of the fund's `mail` newest deals that
+ * name one, on the day the deal was created, and a first call three days
+ * later for `meetings` of them. Every line is in the past, so a sync takes
+ * them all at once: this is the volume a fund's mailbox holds on the day it
+ * is connected.
+ */
+export function fundTraffic(
+  fund: Fund,
+  options: { readonly mail: number; readonly meetings: number },
+): FundTraffic {
+  const DAY = 24 * 60 * 60 * 1000
+  const newest = fund.deals
+    .filter((d) => d.founder !== null && d.createdIso >= '2025-06-01')
+    .sort((a, b) => b.createdIso.localeCompare(a.createdIso))
+    .slice(0, options.mail)
+  const lines: Array<WorldLine> = []
+  const senders: Array<{ email: string; name: string; domain: string }> = []
+  const events: Array<string> = []
+  newest.forEach((deal, index) => {
+    if (deal.founder === null) return
+    const received = Date.parse(`${deal.createdIso}T10:00:00.000Z`)
+    senders.push({ ...deal.founder, domain: deal.domain })
+    lines.push({
+      provider: 'gmail',
+      op: 'deliver',
+      message: {
+        id: `m-fund-${index}`,
+        threadId: `t-fund-${index}`,
+        labelIds: ['INBOX'],
+        receivedAt: received,
+        messageId: `fund-${index}@mail.${deal.domain}`,
+        from: `${deal.founder.name} <${deal.founder.email}>`,
+        to: [SIM_OWNER.email],
+        subject: `${deal.company} — introduction`,
+        body: `Hi, I am ${deal.founder.name} from ${deal.company}. ${deal.description} Could we find half an hour?`,
+      },
+    })
+    if (index >= options.meetings) return
+    const start = received + 3 * DAY
+    const id = `evt-fund-${index}`
+    events.push(id)
+    lines.push({
+      provider: 'calendar',
+      op: 'put',
+      event: {
+        id,
+        iCalUID: `${id}@google.com`,
+        status: 'confirmed',
+        summary: `${deal.company} — first call`,
+        start: { dateTime: new Date(start).toISOString() },
+        end: { dateTime: new Date(start + DAY / 48).toISOString() },
+        organizer: { email: SIM_OWNER.email, self: true },
+        attendees: [
+          {
+            email: SIM_OWNER.email,
+            responseStatus: 'accepted',
+            self: true,
+            organizer: true,
+          },
+          {
+            email: deal.founder.email,
+            displayName: deal.founder.name,
+            responseStatus: 'accepted',
+          },
+        ],
+      },
+    })
+  })
+  return { lines, senders, events }
 }

@@ -20,7 +20,7 @@ cd apps/e2e && pnpm exec playwright test -c playwright.sim.config.ts sim/feeds.s
 - A run makes its own database, `spaces_e2e_<pid>_sim`, and drops it at the end. It checks that the dev and unit-suite databases hold the rows they held before.
 - `SIM_FUND_DEALS=120` shrinks the fund's export for a quick run. Unset, the import is the full 2,141 deals.
 - Two runs at once need `--output <another folder>`. Playwright empties `test-results/sim` when a run starts.
-- The whole suite takes about five minutes on a laptop.
+- The whole suite takes about seven minutes on a laptop. `SIM_VOLUME_MAIL=300` makes the volume journey a ten-minute one.
 
 ## The pieces
 
@@ -61,6 +61,7 @@ The web row matters most. The URL guard still refuses what it refuses live, then
 | meetings   | a calendar event becomes a meeting, and the Granola note joins it                                                                         |
 | privacy    | a teammate sees an email on the record but not its body, in the thread or in search, until its owner shares their mail                    |
 | reply      | a reply written on the record is sent and comes back onto its thread                                                                      |
+| volume     | sixty first emails and ten first calls arrive in one sync and each lands once, one company per domain, one person per address             |
 
 The journeys share one workspace and run in name order. That is deliberate. A model set up by the first journey is there for the import, a second recorder is on the page when the first one's journey runs, and the journeys have to hold anyway.
 
@@ -81,7 +82,7 @@ Import, from putting the fund's export through the wizard:
 3. A member column matches on email only. The old tool names its champions, so that column reads 0 of 2,141. 74 deals name two champions and the owner field takes one.
 4. Nothing takes the old tool's created date. Every record is born on import day, and time in stage starts there.
 5. Labels fold into spaces one pick at a time. 147 labels took 135 picks, about a second each. The picks are not kept for the next pass.
-6. A sheet of bare names makes a second company for a name the workspace already holds. The mapping step says "Match on name.", and the plan still reads every row as new. On a 300-deal fund, 42 name-only rows held 11 exact names of existing companies. All 42 were created, 12 names then belonged to two companies, and the duplicate scan offered 47 pairs to merge by hand in Review. This is the case the old tracker forced: a list of startups kept beside the tool.
+6. A sheet of bare names makes a second company for a name the workspace already holds. The mapping step says "Match on name.", and the plan still reads every row as new. At full size the sheet has 300 rows and 47 of them are the exact names of companies already there. All 300 were created, 60 names then belonged to two companies, and the duplicate scan offered 1,109 pairs to settle by hand in Review. This is the case the old tracker forced: a list of startups kept beside the tool.
 7. The preview's head writes "2141 create" and its button writes "Commit 2,141 rows".
 8. The import is fast enough. 2,141 companies commit in about 30 to 45 seconds, 1,237 people in under 20, 2,141 deals in under 20.
 
@@ -95,14 +96,18 @@ Mail, meetings and files:
 14. Fathom has no folders, so every meeting its key can read is shared with the workspace. The ingress cannot check Fathom's webhook signature, so Fathom is poll only.
 15. Two option changes made within one render on Meeting notes overwrite each other. Only a script is that fast.
 
+Volume:
+
+16. The worker takes one job per queue every two seconds. Thirty emails made thirty summary jobs and thirty website reads that needed 0.5 and 0.9 seconds of work in total and took 58 seconds to drain. At that pace the follow-on work for a 2,000-message mailbox takes over an hour, with the machine idle. The sync itself read the thirty messages in 1.3 seconds.
+
 Enrichment:
 
-16. Apollo's real answer for one well-known space company's domain was a 57-person firm in another industry. The enricher trusts a domain match as it stands. A no-match is a 200 with an empty organisation.
-17. Under the fake switch the Enrichment page says Apollo needs a key, because the web process does not know the fake supplies one. Fake mode only.
+17. Apollo's real answer for one well-known space company's domain was a 57-person firm in another industry. The enricher trusts a domain match as it stands. A no-match is a 200 with an empty organisation.
+18. Under the fake switch the Enrichment page says Apollo needs a key, because the web process does not know the fake supplies one. Fake mode only.
 
 Members:
 
-18. The sign-up limiter refuses a third sign-up from one address inside ten seconds. A team joining together from one office can hit it.
+19. The sign-up limiter refuses a third sign-up from one address inside ten seconds. A team joining together from one office can hit it.
 
 Fixed on this branch:
 
@@ -114,12 +119,12 @@ Limits of the fakes, so nobody mistakes them for coverage:
 
 - The fake Drive's export of a Google Doc is not a real docx, so its text cannot be extracted. The Drive journey uses PDFs.
 - The stand-in model answers from rules. It proves the app asked the right thing and used the answer. It says nothing about whether a real model's answer is any good.
-- No fake has been compared against a recorded real answer except Apollo's organisation lookup.
+- Two fakes have been checked against the real service, from a local run whose recordings stay out of the repo: Apollo's organisation lookup and Exa's search, whose live answer decodes through the plugin as the cassette's does. Fathom's fake has not been, because the stored key was refused.
 
 ## What is not built
 
 - The clock is not wired in, so nothing checks a schedule firing on its own, a token expiring, or a task going overdue.
 - No journey moves a deal through stages, uses the portfolio ledger, or exercises templates, the mandate or Today.
-- The fund has no generated timeline yet. The plan is mail and meetings laid around each deal's created date, played through the world file.
+- The fund's mail and calls are generated around each deal's created date and arrive in one sync. Nothing yet plays them forward day by day, because that needs the clock.
 - CI does not run `pnpm sim`. It needs Chromium and the pgvector Postgres the unit job already has.
 - A run against real accounts, to check the fakes against the services, stays a separate local run. It needs a test Google account and its own OAuth client.

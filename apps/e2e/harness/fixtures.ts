@@ -58,9 +58,16 @@ type Sim = {
   readonly db: <T>(run: (client: Client) => Promise<T>) => Promise<T>
   /** What the outside does next: lines appended to the world file. */
   readonly world: (lines: ReadonlyArray<WorldLine>) => void
-  /** Send a job as its schedule would, and wait for every queue to empty. */
-  readonly run: (queue: string, data?: object) => Promise<void>
-  readonly settle: () => Promise<void>
+  /**
+   * Send a job as its schedule would, and wait for every queue to empty: a
+   * minute unless `timeoutMs` says a journey's volume needs longer.
+   */
+  readonly run: (
+    queue: string,
+    data?: object,
+    timeoutMs?: number,
+  ) => Promise<void>
+  readonly settle: (timeoutMs?: number) => Promise<void>
   /** Every job run so far that failed. */
   readonly failedRuns: () => Promise<Array<FailedRun>>
   /** As `Target.logMark`: what the server and worker wrote since the mark. */
@@ -114,8 +121,9 @@ export const test = base.extend<{
       url: fromEnv(ENV.simUrl),
       db: (run) => withDb(databaseUrl, run),
       world: (lines) => appendWorld(world, lines),
-      run: (queue, data) => runJob(databaseUrl, queue, data),
-      settle: () => settle(databaseUrl),
+      run: (queue, data, timeoutMs) =>
+        runJob(databaseUrl, queue, data, timeoutMs),
+      settle: (timeoutMs) => settle(databaseUrl, timeoutMs),
       failedRuns: () => failedRuns(databaseUrl),
       logMark: async () => {
         const at = (await readFile(logFile, 'utf8')).length

@@ -219,6 +219,7 @@ export async function runJob(
   databaseUrl: string,
   queue: string,
   data: object = {},
+  timeoutMs?: number,
 ): Promise<void> {
   const boss = new PgBoss({
     connectionString: databaseUrl,
@@ -234,7 +235,7 @@ export async function runJob(
   } finally {
     await boss.stop({ graceful: false })
   }
-  await settle(databaseUrl)
+  await settle(databaseUrl, timeoutMs)
 }
 
 /** A job run that did not succeed, as its `job_run` row says. */
