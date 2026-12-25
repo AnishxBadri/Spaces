@@ -242,6 +242,10 @@ const columnTargetInput = Schema.Union([
     field: ledgerField,
   }),
   Schema.Struct({
+    target: Schema.Literal('created'),
+    dateOrder: Schema.optional(dateOrder),
+  }),
+  Schema.Struct({
     target: Schema.Literal('related'),
     via: uuid,
     field: Schema.Union([
@@ -282,6 +286,11 @@ function toColumnTarget(t: typeof columnTargetInput.Type): ColumnTarget {
     case 'ledger':
       if (!isLedgerField(t.field)) throw new Error('Not an event field')
       return { target: 'ledger', field: t.field }
+    case 'created':
+      return {
+        target: 'created',
+        ...(t.dateOrder ? { dateOrder: t.dateOrder } : {}),
+      }
     case 'related': {
       return {
         target: 'related',

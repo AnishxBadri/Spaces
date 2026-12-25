@@ -250,6 +250,11 @@ test('the old export goes in once, as deals on their companies and founders', as
   await columnSetting(page, 'L · Closed At', (p) =>
     p.getByRole('radio', { name: 'Day first' }).click(),
   )
+  // The day the old tool made each deal is the day its records are born.
+  await mapColumn(page, 'H · Created At', /^Created/)
+  await columnSetting(page, 'H · Created At', (p) =>
+    p.getByRole('radio', { name: 'Day first' }).click(),
+  )
 
   // Each label the old tool held takes the space it belongs in. A label
   // spelled as a space is already there; every other one is a pick.
@@ -390,6 +395,64 @@ test('the old export goes in once, as deals on their companies and founders', as
       d.founder !== null && held.founders.get(d.founder.email) !== d.company,
   )
   expect(misplaced.map((d) => d.company)).toEqual([])
+
+  // Each deal, its company and its founder were born on the export's day,
+  // and the deal's time in its stage runs from there, not from today.
+  const born = await sim.db(async (client) => ({
+    deals: (
+      await client.query<{
+        name: string
+        deal: string
+        company: string
+        stage: string
+      }>(
+        `select d.canonical_name as name,
+                (d.created_at at time zone 'UTC')::date::text as deal,
+                (c.created_at at time zone 'UTC')::date::text as company,
+                (select (max(e.at) at time zone 'UTC')::date::text
+                   from attribute_event e
+                  where e.entity_id = d.id and e.attr_slug = 'stage') as stage
+           from entity d
+           join entity c on c.id::text = d.values->>'company'
+          where d.kind = 'deal' and d.merged_into_id is null
+            and d.canonical_name = any($1)`,
+        [names],
+      )
+    ).rows,
+    founders: new Map(
+      (
+        await client.query<{ email: string; day: string }>(
+          `select m.email, (p.created_at at time zone 'UTC')::date::text as day
+             from entity p
+            cross join lateral jsonb_array_elements_text(
+              coalesce(p.values -> 'emails', '[]'::jsonb)) as m(email)
+            where p.kind = 'person' and p.merged_into_id is null
+              and m.email = any($1)`,
+          [founderEmails],
+        )
+      ).rows.map((row) => [row.email, row.day]),
+    ),
+  }))
+  const madeOn = new Map(fund.deals.map((d) => [d.company, d.createdIso]))
+  const today = new Date().toISOString().slice(0, 10)
+  const misdated = born.deals.filter((d) => {
+    const day = madeOn.get(d.name)
+    return d.deal !== day || d.company !== day || d.stage !== day
+  })
+  expect(born.deals).toHaveLength(fund.deals.length)
+  expect(misdated.map((d) => d.name)).toEqual([])
+  const misdatedFounders = fund.deals.filter(
+    (d) =>
+      d.founder !== null && born.founders.get(d.founder.email) !== d.createdIso,
+  )
+  expect(misdatedFounders.map((d) => d.company)).toEqual([])
+  const inStageToday = born.deals.filter((d) => d.stage === today).length
+  console.log(
+    `[fund] born on the export's day: ${born.deals.length} deals and their companies, ${born.founders.size} founders; ${inStageToday} deals entered their stage today, as the export says`,
+  )
+  expect(inStageToday).toBe(
+    fund.deals.filter((d) => d.createdIso === today).length,
+  )
 
   const twoNamed = fund.deals
     .filter((d) => d.champions.length > 1)

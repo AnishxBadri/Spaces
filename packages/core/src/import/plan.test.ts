@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { CORE_IDENTITY_KEYS } from '../attributes/registry'
 import {
+  AFTER_TODAY,
   MALFORMED_ROW,
   NEEDS_NAME,
   alsoCreateWhy,
@@ -549,5 +550,46 @@ describe('reference cells (SPA-168)', () => {
     ])
     expect(skipped[0].plan.alsoCreates).toBeUndefined()
     expect(skipped[1].plan.alsoCreates?.[0].key).toBe('o-companies|name:newco')
+  })
+})
+
+describe('a created column', () => {
+  const dated: Mapping = [
+    { target: 'name' },
+    { target: 'created', dateOrder: 'dmy' },
+  ]
+  const read = (cell: string) =>
+    readRow(['Acme', cell], dated, companies, { today: '2026-12-25' })
+
+  it('reads the day the old tool made the record, as declared', () => {
+    expect(read('03/04/2024').createdAt).toBe('2024-04-03')
+    expect(read('25/12/2026').createdAt).toBe('2026-12-25')
+    expect(read('').createdAt).toBeUndefined()
+  })
+
+  it('refuses a day after today and an unreadable one, as cells', () => {
+    expect(read('26/12/2026')).toMatchObject({
+      skippedCells: [{ column: 1, reason: AFTER_TODAY }],
+    })
+    expect(read('26/12/2026').createdAt).toBeUndefined()
+    expect(read('soon').skippedCells).toEqual([
+      { column: 1, raw: 'soon', reason: 'not a date' },
+    ])
+  })
+
+  it('rides the plan and the creates its row carries', () => {
+    const [planned] = planRows(
+      [
+        {
+          rowNum: 1,
+          read: read('03/04/2024'),
+          identity: {},
+          resolved: { verdict: 'create' },
+        },
+      ],
+      'resolveEntity',
+      0,
+    )
+    expect(planned.plan.createdAt).toBe('2024-04-03')
   })
 })

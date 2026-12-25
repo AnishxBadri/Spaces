@@ -227,9 +227,11 @@ export const planImportProgram = Effect.fn('planImportProgram')(function* (
   const refColumns = yield* referenceColumnsOf(mapping, object.registry)
   const lookup = yield* lookupReferences(refColumns, rows)
 
+  // A created day after today is refused, as no record was made then.
+  const today = new Date().toISOString().slice(0, 10)
   const reads = rows.map((row) =>
     withRelatedIdentity(
-      readRow(row.cells, mapping, object.registry),
+      readRow(row.cells, mapping, object.registry, { today }),
       object.registry,
     ),
   )

@@ -354,6 +354,7 @@ function offered(
     case 'name':
     case 'ignore':
     case 'spaces':
+    case 'created':
       return null
     case 'attribute': {
       const attr = mappableAttributes(registry).find(

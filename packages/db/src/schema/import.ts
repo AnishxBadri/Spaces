@@ -67,6 +67,9 @@ export type ImportBatchStatus = (typeof importBatchStatus.enumValues)[number]
  *   that files nothing. Any number of columns may take it. `proposed` holds
  *   the labels whose space the AI picked and nobody has changed since, with
  *   the model's confidence: what the batch records as AI-proposed.
+ * - `created` — the day the record was made in the tool the sheet came
+ *   from: its creation time, never a day after the import's. `dateOrder`
+ *   as on a date attribute.
  * - `related` — a field of the record a reference column of the same row
  *   makes or attaches (`via`, the import object's reference attribute):
  *   `Company › Domain` on a deal. The referenced record is found on its
@@ -104,6 +107,7 @@ export type ColumnTarget =
       labels: Record<string, string | null>
       proposed?: Record<string, number>
     }
+  | { target: 'created'; dateOrder?: ImportDateOrder }
   | {
       target: 'related'
       via: string
@@ -288,6 +292,12 @@ export type RecordRowPlan = {
   matchedOn?: { kind: CoreIdentityKey; value: string }
   /** Attribute id → coerced value, blanks omitted. */
   patch: Record<string, ImportCellValue>
+  /**
+   * The day a record this row creates was made, `YYYY-MM-DD` from its
+   * `created` column; a secondary create carries its row's. An attach keeps
+   * the record's own.
+   */
+  createdAt?: string
   /** Identity key → normalised value, as the resolver compares it. */
   identity: Partial<Record<CoreIdentityKey, string>>
   /** What stops the row landing; empty unless `no-land`. */

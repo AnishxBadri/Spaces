@@ -110,6 +110,8 @@ export type ReadRow = {
   spaces?: Array<string>
   /** Labels in its `spaces` columns that map to none; absent when none. */
   unmappedLabels?: Array<string>
+  /** Its `created` column's day, `YYYY-MM-DD`; absent when blank or refused. */
+  createdAt?: string
   /**
    * The fields its `related` columns read, by the reference attribute
    * whose record they are on; absent when it has none.
@@ -127,6 +129,9 @@ export type RelatedRead = {
   /** The cells that read, for a skipped cell when the record never lands. */
   cells: Array<{ column: number; raw: string }>
 }
+
+/** A created day after the import's own. */
+export const AFTER_TODAY = 'a day still to come'
 
 /**
  * A staged row with no cells: an import plugin's unit that did not decode,
@@ -151,6 +156,7 @@ export function readRow(
   cells: ReadonlyArray<string>,
   mapping: Mapping,
   registry: MappingRegistry,
+  options: { today?: string } = {},
 ): ReadRow {
   const out: ReadRow = {
     name: null,
@@ -199,6 +205,13 @@ export function readRow(
     const value = cell.value
     if (value === null) return
     switch (target.target) {
+      case 'created':
+        if (typeof value !== 'string') return
+        // A record was not made after the day it is imported.
+        if (options.today !== undefined && value > options.today)
+          out.skippedCells.push({ column, raw, reason: AFTER_TODAY })
+        else out.createdAt = value
+        return
       case 'name':
         if (typeof value === 'string') out.name = value.trim()
         return
@@ -403,6 +416,9 @@ export function planRows(
       ...(row.read.unmappedLabels
         ? { unmappedLabels: row.read.unmappedLabels }
         : {}),
+      ...(row.read.createdAt !== undefined
+        ? { createdAt: row.read.createdAt }
+        : {}),
     }
     if (row.read.errors.length > 0 || row.resolved === null)
       return {
@@ -452,6 +468,7 @@ function carryRank(verdict: ImportVerdict): number | null {
 /** The plan of the record a create-missing reference makes. */
 function secondaryPlan(
   ref: Extract<ImportReference, { to: 'create' }>,
+  createdAt: string | undefined,
 ): RowPlan {
   return {
     verdict: 'create',
@@ -461,6 +478,7 @@ function secondaryPlan(
     identity: ref.identity,
     errors: [],
     skippedCells: [],
+    ...(createdAt !== undefined ? { createdAt } : {}),
   }
 }
 
@@ -499,7 +517,7 @@ export function assignCreates(
           column: ref.column,
           attributeId: ref.attributeId,
           objectId: ref.objectId,
-          plan: secondaryPlan(ref),
+          plan: secondaryPlan(ref, row.plan.createdAt),
         },
       })
     }
@@ -624,6 +642,7 @@ function unmerged(plan: RowPlan): RowPlan {
   if (plan.spaces !== undefined) out.spaces = plan.spaces
   if (plan.unmappedLabels !== undefined)
     out.unmappedLabels = plan.unmappedLabels
+  if (plan.createdAt !== undefined) out.createdAt = plan.createdAt
   return out
 }
 

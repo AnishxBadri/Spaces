@@ -12,12 +12,14 @@ import {
 } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import {
+  attributeEvent,
   entity,
   importBatch,
   importRow,
   jobRun,
   objectDef,
 } from '@spaces/db/schema'
+import { activity } from '@spaces/db/schema/activity'
 import {
   coreKindOf,
   IDENTITY_KEY_ATTRIBUTES,
@@ -306,7 +308,7 @@ async function makeSecondary(
   tx: Tx,
   ctx: RunContext,
   entry: ImportAlsoCreate,
-): Promise<{ id: string; after: Array<AfterCommit> }> {
+): Promise<{ id: string; created: boolean; after: Array<AfterCommit> }> {
   const plan = entry.plan
   const kind = ctx.objects.get(entry.objectId)?.kind ?? null
   const values = relatedSlugPatch(ctx.related[entry.attributeId], plan.patch)
@@ -329,7 +331,7 @@ async function makeSecondary(
     // Born since the preview: the row's fields fill its blanks, as on any attach.
     if (out.action === 'attached' && Object.keys(values).length > 0)
       after.push(...(await fillRelated(tx, ctx, out.entityId, values)))
-    return { id: out.entityId, after }
+    return { id: out.entityId, created: out.action === 'created', after }
   }
   if (plan.creator === 'createRecordProgram') {
     for (const [key, value] of Object.entries(plan.identity))
@@ -347,10 +349,46 @@ async function makeSecondary(
     )
     return {
       id: out.id,
+      created: true,
       after: [reembedAll(out.reembed), recordSweep(out.id, out.name)],
     }
   }
   throw new Error('A deal is born with its company — import Deals separately')
+}
+
+/**
+ * A record this transaction created takes the day the sheet says it was
+ * made: its creation time, and the history its birth wrote — its values'
+ * events and its `….created` line. Rows this transaction wrote carry
+ * `now()`, the transaction's start, which is how they are told from older
+ * ones. Noon UTC keeps the day the same day in every timezone, and a day
+ * that is today never lands later than now.
+ */
+async function backdate(tx: Tx, entityId: string, day: string): Promise<void> {
+  const at = sql`least(${`${day}T12:00:00Z`}::timestamptz, now())`
+  await tx.update(entity).set({ createdAt: at }).where(eq(entity.id, entityId))
+  await tx
+    .update(attributeEvent)
+    .set({ at })
+    .where(
+      and(
+        eq(attributeEvent.entityId, entityId),
+        sql`${attributeEvent.at} = now()`,
+      ),
+    )
+  await tx
+    .update(activity)
+    .set({ at })
+    .where(
+      and(
+        or(
+          eq(activity.subjectEntityId, entityId),
+          eq(activity.objectEntityId, entityId),
+        ),
+        like(activity.verb, '%.created'),
+        sql`${activity.at} = now()`,
+      ),
+    )
 }
 
 /** A referenced record's patch by slug, over its object's live registry. */
@@ -535,6 +573,15 @@ async function writeRecord(
 
   const after: Array<AfterCommit> = []
   const alsoCreated: Record<string, string> = {}
+  // Records this row creates that take a created day, dated once all is written.
+  const dated: Array<{ id: string; day: string }> = []
+  const finish = async <T>(write: T): Promise<T> => {
+    for (const d of dated) await backdate(tx, d.id, d.day)
+    return write
+  }
+  const own = (id: string) => {
+    if (plan.createdAt !== undefined) dated.push({ id, day: plan.createdAt })
+  }
 
   // 1. Secondary creates this row's references need and nobody has made.
   const refIds = new Map<string, string>()
@@ -551,6 +598,8 @@ async function writeRecord(
     after.push(...out.after)
     alsoCreated[key] = out.id
     refIds.set(key, out.id)
+    const day = entry.plan.createdAt ?? plan.createdAt
+    if (out.created && day !== undefined) dated.push({ id: out.id, day })
   }
 
   // The row's fields for each record a reference found fill its blanks.
@@ -602,14 +651,14 @@ async function writeRecord(
         batchId: ctx.batchId,
       })
       after.push(reembedAll(set.reembed))
-    }
-    return {
+    } else own(out.entityId)
+    return finish({
       entityId: out.entityId,
       action: out.action === 'attached' ? 'attach' : 'create',
       alsoCreated,
       after,
       companyId: null,
-    }
+    })
   }
   if (plan.creator === 'dealBirth') {
     const { company, stage, ...rest } = values
@@ -624,7 +673,7 @@ async function writeRecord(
           company,
         )),
       )
-    const born = await Effect.runPromise(
+    const deal = await Effect.runPromise(
       birthDealProgram(
         {
           name: plan.name ?? '',
@@ -638,19 +687,20 @@ async function writeRecord(
         tx,
       ),
     )
-    return {
-      entityId: born.id,
-      action: 'create',
+    own(deal.id)
+    return finish({
+      entityId: deal.id,
+      action: 'create' as const,
       alsoCreated,
       after,
       companyId: company,
-    }
+    })
   }
   const backing: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(identity))
     if (key === 'domain' || key === 'linkedin')
       backing[IDENTITY_KEY_ATTRIBUTES[key].slug] = value
-  const born = await Effect.runPromise(
+  const record = await Effect.runPromise(
     createRecordInTxProgram(tx, {
       objectId: ctx.object.id,
       name: plan.name ?? '',
@@ -660,14 +710,15 @@ async function writeRecord(
       batchId: ctx.batchId,
     }),
   )
-  after.push(reembedAll(born.reembed), recordSweep(born.id, born.name))
-  return {
-    entityId: born.id,
-    action: 'create',
+  after.push(reembedAll(record.reembed), recordSweep(record.id, record.name))
+  own(record.id)
+  return finish({
+    entityId: record.id,
+    action: 'create' as const,
     alsoCreated,
     after,
     companyId: null,
-  }
+  })
 }
 
 /** The plan as stored after the commit: intent, plus what happened. */

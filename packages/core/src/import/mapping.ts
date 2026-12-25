@@ -218,6 +218,8 @@ function claimOf(t: ColumnTarget): string | null {
       return `identity:${t.key}`
     case 'ledger':
       return `ledger:${t.field}`
+    case 'created':
+      return 'created'
     case 'related':
       return `related:${t.via}:${t.field.kind === 'identity' ? `identity:${t.field.key}` : t.field.attributeId}`
     case 'ignore':
@@ -436,6 +438,12 @@ export function specFor(
     }
     case 'identity':
       return identitySpec(target.key)
+    case 'created':
+      return {
+        kind: 'typed',
+        type: 'date',
+        options: withOrder({}, target.dateOrder),
+      }
     case 'related': {
       const related = registry.related?.[target.via]
       if (!related || !relatedOffers(related, target.field)) return null

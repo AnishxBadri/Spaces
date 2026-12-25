@@ -135,6 +135,8 @@ export function targetLabel(
       return { name: '+ New', type: typeWord(target.type) }
     case 'spaces':
       return { name: 'Spaces', type: '' }
+    case 'created':
+      return { name: 'Created', type: 'date' }
     // Never on a records batch; the ledger step draws its own targets.
     case 'ledger':
       return { name: 'Event field', type: target.field }
@@ -157,7 +159,8 @@ function dateOrderOf(target: ColumnTarget): ImportDateOrder | null {
   if (
     target.target === 'attribute' ||
     target.target === 'new' ||
-    target.target === 'related'
+    target.target === 'related' ||
+    target.target === 'created'
   )
     return target.dateOrder ?? null
   return null
@@ -165,6 +168,7 @@ function dateOrderOf(target: ColumnTarget): ImportDateOrder | null {
 
 function isDateTarget(target: ColumnTarget, view: ImportMappingView): boolean {
   if (target.target === 'new') return target.type === 'date'
+  if (target.target === 'created') return true
   if (target.target === 'related') {
     const field = target.field
     return (
@@ -653,6 +657,13 @@ function TargetPicker({
                   current={target.target === 'name'}
                   onSelect={() => choose({ target: 'name' })}
                 />
+                <PickerRow
+                  value="created"
+                  name="Created"
+                  type="date"
+                  current={target.target === 'created'}
+                  onSelect={() => choose({ target: 'created' })}
+                />
                 {/* The server fills the label map from the column's cells. */}
                 <PickerRow
                   value="spaces"
@@ -741,7 +752,9 @@ function TargetPicker({
               </CommandGroup>
             </CommandPrimitive.List>
             {isDateTarget(target, view) &&
-            (target.target === 'attribute' || target.target === 'related') ? (
+            (target.target === 'attribute' ||
+              target.target === 'related' ||
+              target.target === 'created') ? (
               <DateOrderChoice
                 value={dateOrderOf(target)}
                 disabled={disabled}
