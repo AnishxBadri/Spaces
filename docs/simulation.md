@@ -92,8 +92,6 @@ Mail, meetings and files:
 10. An email's body is never embedded, so search by meaning cannot reach mail. That may be intended. No document says so.
 11. Fathom has no folders, so every meeting its key can read is shared with the workspace. The ingress cannot check Fathom's webhook signature, so Fathom is poll only.
 
-Enrichment:
-
 Members:
 
 19. The sign-up limiter refuses a third sign-up from one address inside ten seconds. A team joining together from one office can hit it.
@@ -104,15 +102,15 @@ Fixed on this branch:
 - Exa ran against the live service under the fake switch. It has a cassette now.
 - A website read, a feed poll and a clip reached the real internet under the fake switch. They read the world file now.
 - The worker took one job per queue every two seconds, so thirty emails' follow-on jobs needed 1.4 seconds of work and 58 to drain. A worker now fetches again as soon as its job is settled and an idle queue still polls at its interval. 300 emails settle in about a minute, where 60 took two.
+- Meeting notes held two ticks named "Transcript" once two recorders were connected. Each recorder's ticks and its Disconnect are now named for the recorder.
+- Two option changes made on Meeting notes before the first save returned overwrote each other. Each save is now built from the latest settings and the saves run in order.
+- Under the fake switch the Enrichment page said Apollo needed a key. A keyed plugin with an in-repo fake now reads as having its key when the switch is on, and nothing changes when it is off.
 
 Looked into and found sound:
 
 - A teammate's Reply and Forward on a thread that is private to someone else's mailbox. The composer opens with the recipient and no quoted words, a forward carries the headers and none of the body, and Review offers "Connect Gmail to send" with no Send. The privacy journey asserts all of it now.
 - A deck that arrives by mail gets a kind proposed and is not read into fields. Reading a deck is something a person presses. No journey presses it yet.
 - Apollo's answer for one well-known space company's domain described a 57-person firm in another industry. The answer names the same domain, so the record is wrong at Apollo and nothing in it says so. Enrichment fills blanks only and keeps the receipt, which is the defence there is.
-- Meeting notes held two ticks named "Transcript" once two recorders were connected. Each recorder's ticks and its Disconnect are now named for the recorder.
-- Two option changes made on Meeting notes before the first save returned overwrote each other. Each save is now built from the latest settings and the saves run in order.
-- Under the fake switch the Enrichment page said Apollo needed a key. A keyed plugin with an in-repo fake now reads as having its key when the switch is on, and nothing changes when it is off.
 
 Limits of the fakes, so nobody mistakes them for coverage:
 
