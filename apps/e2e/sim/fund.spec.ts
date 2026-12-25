@@ -26,9 +26,6 @@ const fund = buildFund({ deals: size })
 
 test.describe.configure({ mode: 'serial' })
 
-/** A count as the app may write it: with or without the thousands comma. */
-const grouped = (n: number) => n.toLocaleString('en-US').replace(/,/g, ',?')
-
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /** Upload a sheet on Import and choose what its rows become. */
@@ -189,7 +186,8 @@ test('the old export goes in as companies, its labels folded into spaces', async
   // The plan: every row a new company, none colliding.
   await expect(
     page.getByRole('heading', {
-      name: new RegExp(`^${grouped(fund.deals.length)} create · 0 attach\\.$`),
+      name: `${fund.deals.length.toLocaleString('en-US')} create · 0 attach.`,
+      exact: true,
     }),
   ).toBeVisible({ timeout: 300_000 })
   const started = Date.now()

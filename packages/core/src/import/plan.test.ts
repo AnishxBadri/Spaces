@@ -318,6 +318,10 @@ describe('refusals and the report', () => {
     expect(verdictSentence({ ...counts, collide: 2 })).toBe(
       '31 create · 12 attach · 3 will not land · 2 collide.',
     )
+    // Thousands grouped, as the Commit button groups them.
+    expect(verdictSentence({ ...counts, create: 2141, attach: 1000 })).toBe(
+      '2,141 create · 1,000 attach · 3 will not land.',
+    )
   })
 })
 

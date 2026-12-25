@@ -668,11 +668,15 @@ export function awaitingDecision(counts: PlanCounts): boolean {
   return counts.collide > 0
 }
 
-/** The page title: `31 create · 12 attach · 3 will not land · 2 collide.` */
+/**
+ * The page title: `2,141 create · 12 attach · 3 will not land · 2 collide.`
+ * Counts group thousands as the Commit button's does.
+ */
 export function verdictSentence(counts: PlanCounts): string {
-  const parts = [`${counts.create} create`, `${counts.attach} attach`]
-  if (counts.noLand > 0) parts.push(`${counts.noLand} will not land`)
-  if (counts.collide > 0) parts.push(`${counts.collide} collide`)
+  const n = (count: number) => count.toLocaleString('en-US')
+  const parts = [`${n(counts.create)} create`, `${n(counts.attach)} attach`]
+  if (counts.noLand > 0) parts.push(`${n(counts.noLand)} will not land`)
+  if (counts.collide > 0) parts.push(`${n(counts.collide)} collide`)
   return `${parts.join(' · ')}.`
 }
 
