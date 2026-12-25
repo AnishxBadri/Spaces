@@ -274,6 +274,7 @@ describe('forwarded attachments file themselves', () => {
       QUEUES.pollMailbox,
       QUEUES.extractDocument,
       QUEUES.summarizeEmail,
+      QUEUES.embedSource,
     ])
     expect(queued.at(1)?.data).toEqual({ documentId: doc })
 

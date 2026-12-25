@@ -19,6 +19,8 @@ import { writeIntegrationInteraction } from '@spaces/core/writes/interactions/wr
 import type { BodyVisibility } from '@spaces/core/writes/interactions/write'
 import { putBlobProgram } from '@spaces/core/writes/documents/intake'
 import { reclaimBlobIfOrphaned } from '#/lib/documents/blob-refs'
+import { noteSource } from '@spaces/core/writes/ai/chunk-sources'
+import { enqueueSourceEmbed } from '#/lib/ai/enqueue-embed'
 import { enqueueSummarizeEmail } from '#/lib/ai/summarize-email'
 import type { EmailMeta } from '@spaces/db/schema'
 import type { Address } from './forwarded'
@@ -439,5 +441,9 @@ export const fileArrivalProgram = Effect.fn('fileArrival')(function* (
   })
   // Its summary and categories, after the commit.
   yield* Effect.promise(() => enqueueSummarizeEmail(written.interactionId))
+  // Its body, so search by meaning reaches mail as it reaches any note. A
+  // private body is chunked like a shared one: who may read a chunk is
+  // decided where chunks are read, by the note's own visibility.
+  yield* Effect.promise(() => enqueueSourceEmbed(noteSource(written.noteId)))
   return { ...written, attachments }
 })

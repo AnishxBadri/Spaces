@@ -232,10 +232,12 @@ describe('the forwarding mailbox poll', () => {
 
     // The schedule followed the row.
     expect(syncs.at(-1)).toMatchObject({ cadenceMinutes: 5 })
-    // Saving sent one poll at once; the email written queued its summary.
+    // Saving sent one poll at once; the email written queued its summary
+    // and its body's chunks.
     expect(enqueued.map((e) => e.name)).toEqual([
       'mail.poll',
       'interaction.summarize-email',
+      'chunk.embed',
     ])
   })
 

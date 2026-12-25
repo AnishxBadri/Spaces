@@ -87,8 +87,7 @@ Import, from putting the fund's export through the wizard:
 Mail, meetings and files:
 
 9. A Gmail, Calendar or Drive plugin binds one connection for the whole workspace. Only the keyed recorders run once per member. A second member cannot sync their own mailbox today.
-10. An email's body is never embedded, so search by meaning cannot reach mail. That may be intended. No document says so.
-11. Fathom has no folders, so every meeting its key can read is shared with the workspace. The ingress cannot check Fathom's webhook signature, so Fathom is poll only.
+10. Fathom has no folders, so every meeting its key can read is shared with the workspace. The ingress cannot check Fathom's webhook signature, so Fathom is poll only.
 
 Members:
 
@@ -105,6 +104,7 @@ Fixed on this branch:
 - Under the fake switch the Enrichment page said Apollo needed a key. A keyed plugin with an in-repo fake now reads as having its key when the switch is on, and nothing changes when it is off.
 - A select or status cell read only when it was spelled as an existing option, so the old tool's nine stage names read 0 of 2,141. A cell now reads its option whatever its case, spacing or punctuation, and the mapping step lists every value that still reads as none, with a pick for each. The fund journey imports the old tool's stage names and picks the ones that need it.
 - A member column matched on email only, so the old tool's champion names read 0 of 2,141. A member cell now reads a name as well as an address, and a name two members share reads as neither. A cell naming two champions is refused with the reason, because the owner field takes one. Those 74 deals take the importer as owner. The fund journey imports the champions by name.
+- An email's body was never embedded, so search by meaning could not reach mail. It is embedded now, when the email is filed, and the ai journey finds an email by words only its body holds. The choice made: a mail body goes to the embedding provider the workspace pinned, as its attachments' text and its summary already did. A private email's chunks answer only the people who may read that email, by the rule that guards a private note, and the privacy journey holds with embeddings on.
 
 Looked into and found sound:
 

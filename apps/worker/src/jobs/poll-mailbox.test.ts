@@ -250,16 +250,23 @@ describe(
       const doc = (await db.select().from(document)).at(0)
       if (!doc) throw new Error('no document')
       // The sender's company is born too, and the Website enriches it; the
-      // email queues its summary.
+      // email queues its summary and its body's chunks.
       const email = (
-        await db.select({ id: interaction.id }).from(interaction)
-      ).at(0)?.id
+        await db
+          .select({ id: interaction.id, noteId: interaction.noteId })
+          .from(interaction)
+      ).at(0)
       expect(enqueued.filter((e) => e.name !== QUEUES.enrichmentRun)).toEqual([
         { name: QUEUES.extractDocument, data: { documentId: doc.entityId } },
         {
           name: QUEUES.summarizeEmail,
-          data: { interactionId: email },
-          options: { singletonKey: email },
+          data: { interactionId: email?.id },
+          options: { singletonKey: email?.id },
+        },
+        {
+          name: QUEUES.embedSource,
+          data: { entityId: email?.noteId, sourceKind: 'note', sourceKey: '' },
+          options: { singletonKey: `note::${String(email?.noteId)}` },
         },
       ])
 

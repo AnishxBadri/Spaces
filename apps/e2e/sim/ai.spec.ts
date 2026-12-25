@@ -24,6 +24,8 @@ const ANSWER = 'Tidecrest turns kelp cellulose into desalination membranes.'
 /** A second file on the same email, so the vector lane has a choice to make. */
 const TEAM = 'Tidecrest team.pdf'
 const TEAM_WORDS = 'water utilities'
+/** Words in the email's body and in neither file. */
+const BODY_WORDS = 'would value a first call'
 /**
  * A word nothing holds. Cmd-K's lexical lanes need every word of a query to
  * match, so a query carrying it can only be answered by the vector lane,
@@ -169,6 +171,14 @@ test('a model and embeddings set up in Settings summarise, embed, find and answe
         [DECK],
       )
     ).rows,
+    body: (
+      await client.query<{ dims: number | null; model: string | null }>(
+        `select vector_dims(c.embedding) as dims, c.embedding_model as model
+           from chunk c join interaction i on i.note_id = c.entity_id
+          where i.kind = 'email' and i.subject = $1`,
+        [SUBJECT],
+      )
+    ).rows,
   }))
   expect(found.company, 'the company').toBeDefined()
 
@@ -180,6 +190,13 @@ test('a model and embeddings set up in Settings summarise, embed, find and answe
   expect(found.chunks.length).toBeGreaterThan(0)
   expect(found.chunks.map((c) => c.text).join(' ')).toContain(DECK_WORDS)
   for (const chunk of found.chunks) {
+    expect(chunk.dims).toBe(SIM_MODEL_DIMS)
+    expect(chunk.model).toBe('nomic-embed-text')
+  }
+
+  // The email's own words were cut and embedded too, as a note's are.
+  expect(found.body.length).toBeGreaterThan(0)
+  for (const chunk of found.body) {
     expect(chunk.dims).toBe(SIM_MODEL_DIMS)
     expect(chunk.model).toBe('nomic-embed-text')
   }
@@ -211,6 +228,11 @@ test('a model and embeddings set up in Settings summarise, embed, find and answe
     await expect(firstPassage).toContainText(file)
     await expect(firstPassage).not.toContainText(other)
   }
+  // The email is found by its own words, which no file holds.
+  await palette.getByRole('combobox').fill(`${BODY_WORDS} ${NOWHERE}`)
+  await expect(passages.locator('[data-running]')).toHaveCount(0)
+  await expect(firstPassage).toContainText(BODY_WORDS)
+  await expect(firstPassage).toContainText(SUBJECT)
   await simPage.keyboard.press('Escape')
 
   // (d) Ask: the stand-in calls search_records, reads its answer, and says
@@ -248,6 +270,10 @@ test('a model and embeddings set up in Settings summarise, embed, find and answe
         bodyText(r).includes(DECK_WORDS) && bodyText(r).includes('North Sea'),
     ),
     'an embedding request carried the deck text',
+  ).toBe(true)
+  expect(
+    embeds.some((r) => bodyText(r).includes(BODY_WORDS)),
+    'an embedding request carried the email body',
   ).toBe(true)
   for (const words of [DECK_WORDS, TEAM_WORDS])
     expect(
