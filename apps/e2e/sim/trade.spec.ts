@@ -41,7 +41,7 @@ test('a space’s trade publication is added under the space, and its headlines 
   await page.getByRole('button', { name: 'Add feed', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Add feed' })
   await dialog.getByLabel('Feed or site URL').fill(`${feed.site}/`)
-  await expect(dialog.getByText(feed.name)).toBeVisible()
+  await expect(dialog.getByText(feed.name, { exact: true })).toBeVisible()
   await dialog.getByLabel('Spaces').click()
   await page.getByRole('combobox', { name: 'Spaces' }).fill(feed.space)
   await page.getByRole('option', { name: feed.space, exact: true }).click()
