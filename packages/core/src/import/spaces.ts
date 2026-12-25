@@ -268,6 +268,48 @@ export function pickSpaceLabel(
     : { target: 'spaces', labels, proposed }
 }
 
+/**
+ * The space each label took in earlier committed batches' `spaces`
+ * columns, newest batch first: a label's newest mapping to a space wins,
+ * and a label mapped to no space says nothing.
+ */
+export function priorSpaceLabels(
+  mappings: ReadonlyArray<Mapping>,
+): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const mapping of mappings)
+    for (const t of mapping) {
+      if (t.target !== 'spaces') continue
+      for (const [key, spaceId] of Object.entries(t.labels))
+        if (spaceId !== null && !out.has(key)) out.set(key, spaceId)
+    }
+  return out
+}
+
+/**
+ * A freshly filled `spaces` column with the earlier batches' picks laid in,
+ * as if picked by hand here: never marked as the AI's. A pick whose space
+ * is no longer live is passed over, so the label keeps its fit.
+ */
+export function withPriorLabels(
+  target: ColumnTarget,
+  prior: ReadonlyMap<string, string>,
+  liveSpaceIds: ReadonlySet<string>,
+): ColumnTarget {
+  if (target.target !== 'spaces') return target
+  const labels = { ...target.labels }
+  const proposed = { ...target.proposed }
+  for (const key of Object.keys(labels)) {
+    const spaceId = prior.get(key)
+    if (spaceId === undefined || !liveSpaceIds.has(spaceId)) continue
+    labels[key] = spaceId
+    delete proposed[key]
+  }
+  return Object.keys(proposed).length === 0
+    ? { target: 'spaces', labels }
+    : { target: 'spaces', labels, proposed }
+}
+
 /** An AI pick for one label: the space, and the model's confidence. */
 export type SpaceLabelPick = { spaceId: string; confidence: number }
 

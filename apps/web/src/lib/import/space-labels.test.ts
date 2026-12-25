@@ -364,7 +364,7 @@ describe('the AI’s picks', () => {
     const model = stubModel((prompt) => ({
       labels: [
         {
-          n: numberOf(prompt, 'fin-tech'),
+          n: numberOf(prompt, 'fin tech'),
           spaceId: fintech,
           confidence: 0.93,
         },
@@ -385,7 +385,7 @@ describe('the AI’s picks', () => {
     const batchId = await stagedBatch(
       [
         ['Alpha', 'alpha.com', 'Fintech'],
-        ['Beta', 'beta.com', 'fin-tech'],
+        ['Beta', 'beta.com', 'fin tech'],
         ['Gamma', 'gamma.com', 'Chillers'],
         ['Delta', 'delta.com', 'Rockets'],
         ['Omega', 'omega.com', 'Knitting'],
@@ -404,7 +404,7 @@ describe('the AI’s picks', () => {
     ])
     expect(marks).toEqual([
       ['Fintech', fintech, null],
-      ['fin-tech', fintech, 0.93],
+      ['fin tech', fintech, 0.93],
       ['Chillers', cooling, 0.86],
       ['Rockets', null, null],
       ['Knitting', null, null],
@@ -424,12 +424,12 @@ describe('the AI’s picks', () => {
       target: 'spaces',
       labels: {
         fintech,
-        'fin-tech': fintech,
+        'fin tech': fintech,
         chillers: cooling,
         rockets: null,
         knitting: null,
       },
-      proposed: { 'fin-tech': 0.93 },
+      proposed: { 'fin tech': 0.93 },
     })
     const beta = (await rowsOf(batchId))[1]
     if (!beta.entityId) throw new Error('beta did not land')
@@ -441,10 +441,14 @@ describe('the AI’s picks', () => {
     const fintech = await spaceId('Fintech')
     const model = stubModel((prompt) => ({
       labels: [
-        { n: numberOf(prompt, 'fin-tech'), spaceId: fintech, confidence: 0.9 },
+        {
+          n: numberOf(prompt, 'finance tech'),
+          spaceId: fintech,
+          confidence: 0.9,
+        },
       ],
     }))
-    const batchId = await stagedBatch([['Alpha', 'alpha.com', 'fin-tech']])
+    const batchId = await stagedBatch([['Alpha', 'alpha.com', 'finance tech']])
     await Effect.runPromise(
       mapImportColumnProgram({
         batchId,
@@ -464,7 +468,7 @@ describe('the AI’s picks', () => {
     // Isolation is per file: an earlier test's route goes first.
     await db.delete(aiRoute).where(eq(aiRoute.lane, 'classify'))
     const model = stubModel(() => ({ labels: [] }))
-    const batchId = await stagedBatch([['Alpha', 'alpha.com', 'fin-tech']], {
+    const batchId = await stagedBatch([['Alpha', 'alpha.com', 'fintech co']], {
       userId: ME,
       model,
     })
@@ -505,5 +509,48 @@ describe('the AI’s picks', () => {
     expect(prompt).toContain(`${cooling} — Data centers / Cooling`)
     expect(prompt).not.toContain('Aerospace')
     expect(prompt).not.toContain('In-space manufacturing')
+  })
+})
+
+// Last in the file: it archives a space, and its labels are its own, since
+// every batch an earlier test committed here teaches the next.
+describe('picks kept for the next pass', () => {
+  it('a label an earlier committed batch took to a live space arrives picked by hand', async () => {
+    const fintech = await spaceId('Fintech')
+    const cooling = await spaceId('Cooling')
+    const first = await stagedBatch([
+      ['Alpha', 'alpha.com', 'Payment rails'],
+      ['Beta', 'beta.com', 'Heat exchangers'],
+    ])
+    await pick(first, 'Payment rails', fintech)
+    await pick(first, 'Heat exchangers', cooling)
+    // A batch still staged teaches nothing.
+    const staged = await stagedBatch([['Gamma', 'gamma.com', 'Payment rails']])
+    expect((await view(staged)).columns[2].spaceLabels?.at(0)?.spaceId).toBe(
+      null,
+    )
+    await plannedAndCommitted(first)
+
+    // The space a pick went to is archived since: that label starts open.
+    await db
+      .update(space)
+      .set({ archivedAt: new Date() })
+      .where(eq(space.entityId, cooling))
+    const next = await stagedBatch([
+      ['Delta', 'delta.com', 'PAYMENT RAILS'],
+      ['Epsilon', 'epsilon.com', 'heat exchangers'],
+      ['Zeta', 'zeta.com', 'Robotics'],
+    ])
+    expect(
+      (await view(next)).columns[2].spaceLabels?.map((l) => [
+        l.key,
+        l.spaceId,
+        l.proposed,
+      ]),
+    ).toEqual([
+      ['payment rails', fintech, null],
+      ['heat exchangers', null, null],
+      ['robotics', null, null],
+    ])
   })
 })

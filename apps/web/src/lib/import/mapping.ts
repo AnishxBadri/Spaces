@@ -1,5 +1,5 @@
 import { Effect } from 'effect'
-import { asc, eq } from 'drizzle-orm'
+import { and, asc, desc, eq, isNotNull } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { importBatch, importRow } from '@spaces/db/schema'
 import { importObjectOf } from '@spaces/core/writes/import/registry'
@@ -26,7 +26,9 @@ import {
   labelKey,
   pickSpaceLabel,
   summarizeSpaceColumn,
+  priorSpaceLabels,
   withLabelPicks,
+  withPriorLabels,
   withSpaceLabels,
 } from '@spaces/core/import/spaces'
 import type { SpaceLabelCount } from '@spaces/core/import/spaces'
@@ -172,6 +174,26 @@ const allCells = (batchId: string) =>
   )
 
 /**
+ * Every committed records batch's mapping, newest first: what the labels
+ * of a new `spaces` column took before.
+ */
+const committedMappings = () =>
+  query(() =>
+    db
+      .select({ mapping: importBatch.mapping })
+      .from(importBatch)
+      .where(
+        and(
+          eq(importBatch.status, 'committed'),
+          eq(importBatch.mode, 'records'),
+          isNotNull(importBatch.mapping),
+        ),
+      )
+      .orderBy(desc(importBatch.committedAt))
+      .then((rows) => rows.flatMap((r) => (r.mapping ? [r.mapping] : []))),
+  )
+
+/**
  * Who chose a `spaces` target, so the AI may pick for its labels; without
  * one the labels are only matched by name.
  */
@@ -183,9 +205,10 @@ export type LabelAsker = {
 
 /**
  * The mapping with its `spaces` columns' label maps filled against the live
- * spaces — every one, or only `column`'s — and, with an asker, the AI's
- * confident picks laid over the labels no name matched: one call a column.
- * Reads the rows only when a column needs them.
+ * spaces — every one, or only `column`'s — then each label an earlier
+ * committed batch took to a live space given that space, as a pick by hand,
+ * and, with an asker, the AI's confident picks laid over the labels still
+ * open: one call a column. Reads the rows only when a column needs them.
  */
 const fillSpaceLabels = Effect.fn('fillSpaceLabels')(function* (
   batchId: string,
@@ -196,11 +219,16 @@ const fillSpaceLabels = Effect.fn('fillSpaceLabels')(function* (
   const filled = (i: number) => column === null || column === i
   const needs = mapping.some((t, i) => t.target === 'spaces' && filled(i))
   if (!needs) return mapping
-  const [rows, spaces] = yield* Effect.all([
+  const [rows, spaces, earlier] = yield* Effect.all([
     allCells(batchId),
     liveImportSpaces(),
+    committedMappings(),
   ])
-  const fitted = withSpaceLabels(mapping, rows, spaces, column)
+  const prior = priorSpaceLabels(earlier)
+  const live = new Set(spaces.map((s) => s.id))
+  const fitted = withSpaceLabels(mapping, rows, spaces, column).map((t, i) =>
+    filled(i) ? withPriorLabels(t, prior, live) : t,
+  )
   if (asker === null) return fitted
   return yield* Effect.forEach(fitted, (t, i) => {
     if (t.target !== 'spaces' || !filled(i)) return Effect.succeed(t)

@@ -79,7 +79,7 @@ Import, from putting the fund's export through the wizard:
 
 2. One column feeds one field, and one pass fills one object. An export row holds a company, a deal and a founder, so the same file goes in three times, and the deal pass needs the company column copied to give the deal a name.
 3. Nothing takes the old tool's created date. Every record is born on import day, and time in stage starts there.
-4. Labels fold into spaces one pick at a time. 147 labels took 135 picks, about a second each. The picks are not kept for the next pass.
+4. Labels fold into spaces one pick at a time. 147 labels took 135 picks, about a second each.
 5. A sheet of bare names makes a second company for a name the workspace already holds. The mapping step says "Match on name.", and the plan still reads every row as new. At full size the sheet has 300 rows and 47 of them are the exact names of companies already there. All 300 were created, 60 names then belonged to two companies, and the duplicate scan offered 1,109 pairs to settle by hand in Review. This is the case the old tracker forced: a list of startups kept beside the tool.
 6. The import is fast enough. 2,141 companies commit in about 30 to 45 seconds, 1,237 people in under 20, 2,141 deals in under 20.
 
@@ -105,6 +105,7 @@ Fixed on this branch:
 - A member column matched on email only, so the old tool's champion names read 0 of 2,141. A member cell now reads a name as well as an address, and a name two members share reads as neither. A cell naming two champions is refused with the reason, because the owner field takes one. Those 74 deals take the importer as owner. The fund journey imports the champions by name.
 - An email's body was never embedded, so search by meaning could not reach mail. It is embedded now, when the email is filed, and the ai journey finds an email by words only its body holds. The choice made: a mail body goes to the embedding provider the workspace pinned, as its attachments' text and its summary already did. A private email's chunks answer only the people who may read that email, by the rule that guards a private note, and the privacy journey holds with embeddings on.
 - The preview's head wrote "2141 create" and its button "Commit 2,141 rows". The head groups thousands now, and the journey reads the count as the page prints it.
+- The label picks were not kept for the next pass. A new Spaces column now arrives with every label an earlier committed import took to a space already picked, so a second sheet asks only about labels the first never saw.
 
 Looked into and found sound:
 

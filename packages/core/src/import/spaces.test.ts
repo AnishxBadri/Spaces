@@ -6,10 +6,12 @@ import {
   countSpaceLabels,
   fitSpaceLabels,
   pickSpaceLabel,
+  priorSpaceLabels,
   spacesOfRow,
   summarizeSpaceColumn,
   tallySpaces,
   withLabelPicks,
+  withPriorLabels,
   withSpaceLabels,
 } from './spaces'
 import type { Mapping, MappingRegistry } from './mapping'
@@ -258,6 +260,44 @@ describe('the label panel', () => {
       target: 'spaces',
       labels: { fintech: 'fin', fin_tech: 'fin', mars: null, venus: null },
       proposed: { fin_tech: 0.8 },
+    })
+  })
+})
+
+describe('picks from earlier batches', () => {
+  it('takes each label’s newest mapping to a space, and says nothing for none', () => {
+    const prior = priorSpaceLabels([
+      [
+        { target: 'name' },
+        { target: 'spaces', labels: { fintech: 's-new', robotics: null } },
+      ],
+      [{ target: 'spaces', labels: { fintech: 's-old', chillers: 's-cool' } }],
+    ])
+    expect([...prior]).toEqual([
+      ['fintech', 's-new'],
+      ['chillers', 's-cool'],
+    ])
+  })
+
+  it('lays them in as picks by hand, passing over a space no longer live', () => {
+    const out = withPriorLabels(
+      {
+        target: 'spaces',
+        labels: { fintech: null, chillers: null, robotics: 's-robo' },
+        proposed: { fintech: 0.9 },
+      },
+      new Map([
+        ['fintech', 's-fin'],
+        ['chillers', 's-gone'],
+      ]),
+      new Set(['s-fin', 's-robo']),
+    )
+    expect(out).toEqual({
+      target: 'spaces',
+      labels: { fintech: 's-fin', chillers: null, robotics: 's-robo' },
+    })
+    expect(withPriorLabels({ target: 'name' }, new Map(), new Set())).toEqual({
+      target: 'name',
     })
   })
 })
