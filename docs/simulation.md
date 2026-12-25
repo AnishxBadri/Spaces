@@ -20,7 +20,7 @@ cd apps/e2e && pnpm exec playwright test -c playwright.sim.config.ts sim/feeds.s
 - A run makes its own database, `spaces_e2e_<pid>_sim`, and drops it at the end. It checks that the dev and unit-suite databases hold the rows they held before.
 - `SIM_FUND_DEALS=120` shrinks the fund's export for a quick run. Unset, the import is the full 2,141 deals.
 - Two runs at once need `--output <another folder>`. Playwright empties `test-results/sim` when a run starts.
-- The whole suite takes about six minutes on a laptop.
+- The whole suite takes about seven minutes on a laptop at full size, and under five with `SIM_FUND_DEALS=300`.
 
 ## The pieces
 
