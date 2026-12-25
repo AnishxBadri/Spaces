@@ -42,7 +42,10 @@ const company = (name: string, domain: string) =>
     source: { class: 'manual' },
   })
 
-async function plannedNames(names: Array<string>): Promise<string> {
+async function plannedNames(
+  names: Array<string>,
+  descriptions?: Array<string>,
+): Promise<string> {
   const inserted = (
     await db
       .insert(importBatch)
@@ -53,7 +56,7 @@ async function plannedNames(names: Array<string>): Promise<string> {
         sheet: 'startups',
         sheets: ['startups'],
         headerRow: 0,
-        header: ['Name'],
+        header: descriptions === undefined ? ['Name'] : ['Name', 'Description'],
         mode: 'records',
         targetObjectId: await companiesObject(),
         rowCount: names.length,
@@ -66,7 +69,8 @@ async function plannedNames(names: Array<string>): Promise<string> {
     names.map((name, i) => ({
       batchId: inserted.id,
       rowNum: i + 1,
-      cells: [name],
+      cells:
+        descriptions === undefined ? [name] : [name, descriptions.at(i) ?? ''],
     })),
   )
   await Effect.runPromise(beginImportMappingProgram(inserted.id))
@@ -148,5 +152,37 @@ describe('a bare name', () => {
       .orderBy(asc(importRow.rowNum))
     expect(rows.at(0)?.entityId).toBe(acme.entityId)
     expect(rows.at(1)?.entityId).not.toBe(orbit.entityId)
+  })
+
+  it('fills what the matched record leaves blank and overwrites nothing it holds', async () => {
+    const kept = await company('Keeper Works', 'keeper.co')
+    const bare = await company('Blank Works', 'blank.co')
+    await db
+      .update(entity)
+      .set({ values: { description: 'Written by a person.' } })
+      .where(eq(entity.id, kept.entityId))
+    const batchId = await plannedNames(
+      ['Keeper Works', 'Blank Works'],
+      ['From the sheet.', 'From the sheet.'],
+    )
+    const preview = await Effect.runPromise(
+      loadImportPreviewProgram({ batchId, filter: 'all' }),
+    )
+    expect(preview?.rows.map((r) => r.plan.verdict)).toEqual([
+      'attach',
+      'attach',
+    ])
+    await Effect.runPromise(
+      commitImportProgram({ batchId, userId: ME, onlyFailed: false }),
+    )
+    const described = async (id: string) =>
+      (
+        await db
+          .select({ values: entity.values })
+          .from(entity)
+          .where(eq(entity.id, id))
+      ).at(0)?.values.description
+    expect(await described(kept.entityId)).toBe('Written by a person.')
+    expect(await described(bare.entityId)).toBe('From the sheet.')
   })
 })

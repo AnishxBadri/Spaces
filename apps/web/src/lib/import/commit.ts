@@ -634,12 +634,15 @@ async function writeRecord(
     plan.entityId !== undefined
   ) {
     const entityId = await canonicalId(plan.entityId)
+    // A name is a weaker match than a domain or an address, so the row
+    // fills what the record leaves blank and overwrites nothing it holds.
     const set = await setValuesInTx(tx, {
       entityId,
       patch: values,
       actor,
       source: 'import',
       batchId: ctx.batchId,
+      fillBlanks: true,
     })
     after.push(reembedAll(set.reembed))
     return finish({
