@@ -91,8 +91,10 @@ export type SpaceBrief = {
   readonly lead: FundMember
   readonly thesis: string
   readonly criteria: ReadonlyArray<Criterion>
-  /** The criteria as the one text the space's criteria field holds. */
+  /** The criteria as the one text the space's Criteria field holds. */
   readonly criteriaText: string
+  /** How the space wants its memos worded: what it asks its members to remember. */
+  readonly habit: string
   readonly terms: ReadonlyArray<GlossaryTerm>
   /** The trade publication that covers this space's companies. */
   readonly feed: { readonly name: string; readonly site: string }
@@ -392,9 +394,8 @@ export function spaceBriefs(): ReadonlyArray<SpaceBrief> {
       lead: memberNamed(seed.lead),
       thesis: seed.thesis,
       criteria,
-      criteriaText: criteria
-        .map((c, index) => `${index + 1}. ${c.wants}`)
-        .join('\n'),
+      criteriaText: criteria.map((c) => c.wants).join(' '),
+      habit: `A ${space.name} memo opens with the answer to this: ${seed.wants}`,
       terms: seed.terms,
       feed: {
         name: seed.feed,
@@ -1622,7 +1623,9 @@ export function buildStory(fund: Fund, now: number): Story {
       title: `${brief.space}: what we are looking for`,
       body: [
         brief.thesis,
-        `What a company has to show us:\n${brief.criteriaText}`,
+        `What a company has to show us:\n${brief.criteria
+          .map((c, index) => `${String(index + 1)}. ${c.wants}`)
+          .join('\n')}`,
         invested.length === 0
           ? 'We have not invested in this space yet.'
           : `In the portfolio: ${invested.map((d) => d.deal.company).join(', ')}.`,
