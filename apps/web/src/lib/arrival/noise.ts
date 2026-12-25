@@ -145,10 +145,13 @@ const noneOutside = (
  * - **internal** — no attendee from outside: every one is a member, at an
  *   own domain, or a machine. The participants module decides who is
  *   outside, so this rule and the mail lane cannot disagree about a person.
- * - **excluded** — every attendee from outside is on the exclude list of the
- *   mailbox connected on the calendar's own address: whoever the owner keeps
- *   out of their mail is kept out of their meetings. Each address is read
- *   as a sender, so `noreply@` entries count too.
+ *   Unless the title names a company: a meeting touches the graph through
+ *   an attendee or its title, so the committee on a deal is kept.
+ * - **excluded** — every attendee from outside, of at least one, is on the
+ *   exclude list of the mailbox connected on the calendar's own address:
+ *   whoever the owner keeps out of their mail is kept out of their
+ *   meetings. Each address is read as a sender, so `noreply@` entries count
+ *   too.
  */
 
 export type MeetingNoiseReason =
@@ -162,6 +165,8 @@ export type MeetingNoiseInput = {
   decisions: ReadonlyArray<Pick<ParticipantDecision, 'action' | 'address'>>
   /** The mailbox's exclude list on the calendar's address; null when none is connected. */
   exclude: MailExclude | null
+  /** The event's title names a company (`titleCompany`). */
+  titleNamesRecord: boolean
 }
 
 export type MeetingRefusal = { reason: MeetingNoiseReason; detail: string }
@@ -175,7 +180,9 @@ export function meetingRefusal(
   if (input.selfRsvp === 'declined')
     return { reason: 'declined', detail: 'declined by the calendar owner' }
   if (noneOutside(input.decisions))
-    return { reason: 'internal', detail: 'no attendee from outside' }
+    return input.titleNamesRecord
+      ? null
+      : { reason: 'internal', detail: 'no attendee from outside' }
   const exclude = input.exclude
   if (
     exclude !== null &&

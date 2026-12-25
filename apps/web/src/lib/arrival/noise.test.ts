@@ -173,6 +173,7 @@ describe('meetingRefusal — the calendar table', () => {
     selfRsvp: 'accepted',
     decisions: decisions('anish@fund.example', 'jane@acme-robotics.io'),
     exclude: null,
+    titleNamesRecord: false,
   }
   const excluding = (...senders: Array<string>) => ({ senders, labels: [] })
 
@@ -254,6 +255,40 @@ describe('meetingRefusal — the calendar table', () => {
         exclude: excluding('smiles-dental.example'),
       },
       verdict: null,
+    },
+    {
+      name: 'the committee on a deal: members only, its title names the company',
+      input: {
+        decisions: decisions('anish@fund.example', 'a.partner@gmail.com'),
+        titleNamesRecord: true,
+      },
+      verdict: null,
+    },
+    {
+      name: 'members only under an exclude list, the title naming a company',
+      input: {
+        decisions: decisions('anish@fund.example', 'a.partner@gmail.com'),
+        exclude: excluding('acme-robotics.io'),
+        titleNamesRecord: true,
+      },
+      verdict: null,
+    },
+    {
+      name: 'a title naming a company does not lift the exclude list',
+      input: {
+        exclude: excluding('acme-robotics.io'),
+        titleNamesRecord: true,
+      },
+      verdict: 'excluded',
+    },
+    {
+      name: 'declined outranks a title naming a company',
+      input: {
+        selfRsvp: 'declined',
+        decisions: decisions('anish@fund.example'),
+        titleNamesRecord: true,
+      },
+      verdict: 'declined',
     },
     {
       name: 'cancelled outranks internal',

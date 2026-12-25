@@ -174,6 +174,7 @@ const meetingMeta = Schema.Struct({
   recurring_instance_id: Schema.NullOr(Schema.String),
   rsvp: Schema.Record(Schema.String, Schema.mutableKey(rsvp)),
   calendar_event_id: Schema.optionalKey(Schema.String),
+  title_company: Schema.optionalKey(Schema.String),
   recorder_events: Schema.optionalKey(
     Schema.mutable(Schema.Array(recorderEvent)),
   ),

@@ -23,6 +23,7 @@ import { truncateAndReseed } from '#/test/reseed'
 import { FIXTURE_ACTOR } from '../../../vitest.seed'
 import { insertTaskInTx } from '#/lib/tasks/create'
 import { removeMeetingProgram } from '#/lib/interactions/meeting-remove'
+import { writeRecordedInteraction } from '@spaces/core/writes/interactions/write'
 import { logMeetingProgram } from './meeting'
 
 vi.mock('#/lib/queue', () => import('#/test/queue-stub'))
@@ -317,6 +318,195 @@ describe('the meeting lane', () => {
     const row = await rowOf('acme-catchup@google.com')
     expect(a).toMatchObject({ interactionId: row.id })
     expect(b).toMatchObject({ interactionId: row.id })
+  })
+})
+
+/**
+ * The title files a meeting too: one naming a live company as whole words is
+ * edged to it beside its attendees, a meeting between members only is born
+ * when its title names one, and the title's edge follows a rename.
+ */
+describe('a title naming a company', () => {
+  const aCompany = async (
+    canonicalName: string,
+    extra: { archivedAt?: Date; mergedIntoId?: string } = {},
+  ) => {
+    const row = (
+      await db
+        .insert(entity)
+        .values({ kind: 'company', canonicalName, ...extra })
+        .returning({ id: entity.id })
+    ).at(0)
+    if (!row) throw new Error(`no company ${canonicalName}`)
+    return row.id
+  }
+  const entities = async () =>
+    (await db.select({ n: count() }).from(entity)).at(0)?.n ?? 0
+  const attendee = (
+    email: string,
+    self = false,
+  ): Meeting['attendees'][number] => ({
+    email,
+    name: null,
+    rsvp: 'accepted',
+    self,
+  })
+  const committee = (subject: string, overrides: Partial<Meeting> = {}) =>
+    meeting({
+      uid: 'committee@google.com',
+      eventId: 'committee',
+      subject,
+      attendees: [
+        attendee('anish@fund.example', true),
+        attendee('partner@fund.example'),
+      ],
+      ...overrides,
+    })
+
+  beforeEach(async () => {
+    await aMember('partner@fund.example')
+  })
+
+  it('births a committee between members only on the company its title names, and makes nobody', async () => {
+    const ctx = await anIntegration()
+    const orbikraft = await aCompany('Orbikraft')
+    const before = await entities()
+    const out = await log(ctx, committee('Investment committee: Orbikraft'))
+    expect(out.outcome).toBe('created')
+    const row = await rowOf('committee@google.com')
+    expect(await edgesOf(row.id)).toEqual([orbikraft])
+    expect(row.meta).toMatchObject({ title_company: orbikraft })
+    expect(await entities()).toBe(before)
+  })
+
+  it('refuses a meeting between members only whose title names nothing, or a company not live', async () => {
+    const ctx = await anIntegration()
+    const winner = await aCompany('Halcyon Grid')
+    await aCompany('Tidewater Robotics', { mergedIntoId: winner })
+    await aCompany('Orbikraft', { archivedAt: new Date() })
+    for (const subject of [
+      'Partner standup',
+      'Investment committee: Tidewater Robotics',
+      'Investment committee: Orbikraft',
+    ])
+      expect(await log(ctx, committee(subject))).toEqual({
+        outcome: 'refused',
+        reason: 'no attendee from outside',
+      })
+    expect(await meetings()).toBe(0)
+  })
+
+  it('stands a reference call on the company it is about and on the customer', async () => {
+    const ctx = await anIntegration()
+    const orbikraft = await aCompany('Orbikraft')
+    const out = await log(
+      ctx,
+      meeting({
+        uid: 'reference@google.com',
+        subject: 'Reference call: Orbikraft with Anjali Lal',
+        attendees: [
+          attendee('anish@fund.example', true),
+          attendee('anjali@monsoon-foods.example'),
+        ],
+      }),
+    )
+    expect(out.outcome).toBe('created')
+    const row = await rowOf('reference@google.com')
+    const anjali = await holderOf('email', 'anjali@monsoon-foods.example')
+    const monsoon = await holderOf('domain', 'monsoon-foods.example')
+    expect(await edgesOf(row.id)).toEqual([anjali, monsoon, orbikraft].sort())
+  })
+
+  it('moves the title’s edge with a rename, and keeps the row when the title names nothing', async () => {
+    const ctx = await anIntegration()
+    const orbikraft = await aCompany('Orbikraft')
+    const tidewater = await aCompany('Tidewater Robotics')
+    const born = await log(ctx, committee('Investment committee: Orbikraft'))
+    if (born.outcome !== 'created') throw new Error('not born')
+
+    await log(ctx, committee('Investment committee: Tidewater Robotics'))
+    expect(await edgesOf(born.interactionId)).toEqual([tidewater])
+    expect((await rowOf('committee@google.com')).meta).toMatchObject({
+      title_company: tidewater,
+    })
+
+    const renamed = await log(ctx, committee('Partner standup'))
+    expect(renamed).toEqual({
+      outcome: 'updated',
+      interactionId: born.interactionId,
+    })
+    expect(await edgesOf(born.interactionId)).toEqual([])
+    const row = await rowOf('committee@google.com')
+    expect(row.subject).toBe('Partner standup')
+    expect(row.meta).not.toHaveProperty('title_company')
+    expect(await meetings()).toBe(1)
+    expect(orbikraft).not.toBe(tidewater)
+  })
+
+  it('drops the old title’s edge when it went to a company merged since, through its winner', async () => {
+    const ctx = await anIntegration()
+    const orbikraft = await aCompany('Orbikraft')
+    const born = await log(ctx, committee('Investment committee: Orbikraft'))
+    if (born.outcome !== 'created') throw new Error('not born')
+    const winner = await aCompany('Orbikraft Systems')
+    await db
+      .update(entity)
+      .set({ mergedIntoId: winner })
+      .where(eq(entity.id, orbikraft))
+    await db
+      .update(interactionEntity)
+      .set({ entityId: winner })
+      .where(eq(interactionEntity.interactionId, born.interactionId))
+    await log(ctx, committee('Partner standup'))
+    expect(await edgesOf(born.interactionId)).toEqual([])
+  })
+
+  it('keeps an attendee’s company when the title that also named it changes', async () => {
+    const ctx = await anIntegration()
+    const born = await log(ctx, meeting({ subject: 'Catch-up' }))
+    if (born.outcome !== 'created') throw new Error('not born')
+    const acme = await holderOf('domain', 'acme-robotics.example')
+    const jane = await holderOf('email', 'jane@acme-robotics.example')
+    const name = (
+      await db
+        .select({ name: entity.canonicalName })
+        .from(entity)
+        .where(eq(entity.id, acme))
+    ).at(0)?.name
+    if (name === undefined) throw new Error('no company name')
+
+    await log(ctx, meeting({ subject: `${name} — intro` }))
+    expect((await rowOf('acme-catchup@google.com')).meta).toMatchObject({
+      title_company: acme,
+    })
+    await log(ctx, meeting({ subject: 'Catch-up' }))
+    expect(await edgesOf(born.interactionId)).toEqual([acme, jane].sort())
+  })
+
+  it('lets a recorder’s note of the committee join the meeting the calendar made', async () => {
+    const ctx = await anIntegration()
+    await aCompany('Orbikraft')
+    const born = await log(ctx, committee('Investment committee: Orbikraft'))
+    if (born.outcome !== 'created') throw new Error('not born')
+    const joined = await db.transaction((tx) =>
+      writeRecordedInteraction(tx, {
+        integrationId: ctx.integrationId,
+        providerEventId: 'granola-committee',
+        icalUid: null,
+        calendarEventId: null,
+        occurredAt: new Date('2026-10-12T10:04:00.000Z'),
+        subject: 'Investment committee: Orbikraft',
+        durationSeconds: 3000,
+        emails: ['anish@fund.example', 'partner@fund.example'],
+        receiptId: randomUUID(),
+        edges: [],
+        artifacts: [],
+      }),
+    )
+    expect(joined).toMatchObject({
+      outcome: 'attached',
+      interactionId: born.interactionId,
+    })
   })
 })
 

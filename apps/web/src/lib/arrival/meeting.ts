@@ -5,6 +5,7 @@ import { alias } from 'drizzle-orm/pg-core'
 import { db } from '@spaces/db'
 import {
   accountConnection,
+  entity,
   integration,
   interaction,
   meetingRemoval,
@@ -29,6 +30,8 @@ import { matchParticipants } from './file'
 import { meetingRefusal } from './noise'
 import type { MailExclude } from './noise'
 import { mailboxSettingsOf } from './synced-settings'
+import { titleCompany, titlePhrases } from './title-company'
+import type { TitleCandidate } from './title-company'
 import {
   participantDecisionsProgram,
   resolveParticipantsProgram,
@@ -43,15 +46,22 @@ import type { ParticipantAddresses } from './participant-records'
  * - **One policy.** The organizer and the attendees are addresses, judged by
  *   `decideParticipants` and resolved by the same program the mailbox uses;
  *   the refusals are `meetingRefusal`, beside the mail ones.
+ * - **The title files it too.** A title naming one live company as whole
+ *   words (`titleCompany`) edges the meeting to it beside its attendees, so
+ *   a call with a customer about a company stands on both, and a meeting
+ *   between members only is born when its title names one, and refused as
+ *   `internal` otherwise. Nobody is made from a member's address either way.
  * - **Refusals gate a birth only.** A meeting already held follows its event
  *   whatever it became — moved, cancelled, declined — and is never deleted
  *   by a sync. A meeting a member removed from Spaces, or its whole series,
  *   is never born again (`meeting_removal`).
  * - **One row across calendars.** Two syncs racing on one event both try the
  *   insert; `interaction_message_id_unique` keeps one and the loser follows it.
- * - **Edges follow the attendees.** Each sync edges what the current list
- *   resolves to and drops what only a departed attendee matched; deals and
- *   pins are never touched.
+ * - **Edges follow the attendees and the title.** Each sync edges what the
+ *   current list and title resolve to, and drops what only a departed
+ *   attendee matched or only the old title named (`meta.title_company`);
+ *   deals and pins are never touched. A held meeting renamed to name
+ *   nothing keeps its row, as one whose last outside attendee left does.
  * - **Each new participant is an `interaction.logged`**, dispatched once the
  *   write commits: the meeting auto-enrich scope's trigger.
  */
@@ -66,6 +76,8 @@ export class MeetingWriteFailed extends Schema.TaggedError<MeetingWriteFailed>()
 type Meeting = Extract<MeetingInput, { _tag: 'meeting' }>
 
 type Held = { id: string; kind: string; meta: MeetingMeta | null }
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
 
 const write = <T>(f: () => Promise<T>) =>
   Effect.tryPromise({
@@ -135,12 +147,18 @@ const allAddresses = (a: ParticipantAddresses): Array<Address> => [
 
 /**
  * The meeting's meta from its event. What only Spaces writes (a recorder's
- * events, `Nothing to note`) is kept from the held row; the place is the
- * event's, so one taken off the event goes here too.
+ * events, `Nothing to note`) is kept from the held row; the place and the
+ * company the title names are the event's, so one taken off the event goes
+ * here too.
  */
-const metaOf = (meeting: Meeting, held: MeetingMeta | null): MeetingMeta => ({
-  ...withoutPlace(held),
+const metaOf = (
+  meeting: Meeting,
+  held: MeetingMeta | null,
+  titled: string | null,
+): MeetingMeta => ({
+  ...withoutEventOwned(held),
   ...(meeting.location === null ? {} : { location: meeting.location }),
+  ...(titled === null ? {} : { title_company: titled }),
   kind: 'meeting',
   ends_at: meeting.endsAt.toISOString(),
   status: meeting.status,
@@ -151,10 +169,57 @@ const metaOf = (meeting: Meeting, held: MeetingMeta | null): MeetingMeta => ({
   calendar_event_id: held?.calendar_event_id ?? meeting.eventId,
 })
 
-const withoutPlace = (held: MeetingMeta | null): Partial<MeetingMeta> => {
+const withoutEventOwned = (held: MeetingMeta | null): Partial<MeetingMeta> => {
   if (held === null) return {}
-  const { location: _place, ...rest } = held
+  const { location: _place, title_company: _titled, ...rest } = held
   return rest
+}
+
+/**
+ * The live company the event's title names, or null.
+ * - The trigram index on `canonical_name` finds the names holding any of the
+ *   title's words; a name equal to a run of the title holds every word of it.
+ * - The normalised equality keeps the names that are one run exactly, and
+ *   `titleCompany` decides among them.
+ * - `kind` is compared as text so the planner cannot walk `entity_kind_idx`,
+ *   which reads every company for every event.
+ */
+async function namedByTitle(title: string | null): Promise<string | null> {
+  const phrases = title === null ? [] : titlePhrases(title)
+  if (phrases.length === 0) return null
+  const list = (values: ReadonlyArray<string>) =>
+    sql`array[${sql.join(
+      values.map((v) => sql`${v}`),
+      sql`, `,
+    )}]::text[]`
+  const words = new Set(
+    phrases.flatMap((p) => p.split(' ')).filter((w) => w.length >= 3),
+  )
+  const patterns = [...words].map((w) => `%${w}%`)
+  const candidates: Array<TitleCandidate> = await db
+    .select({ id: entity.id, name: entity.canonicalName })
+    .from(entity)
+    .where(
+      and(
+        sql`${entity.kind}::text = 'company'`,
+        isNull(entity.mergedIntoId),
+        isNull(entity.archivedAt),
+        sql`${entity.canonicalName} ilike any(${list(patterns)})`,
+        sql`btrim(regexp_replace(lower(${entity.canonicalName}), '[^[:alnum:]]+', ' ', 'g')) = any(${list(phrases)})`,
+      ),
+    )
+  return titleCompany(title, candidates)
+}
+
+/** The live record an id names now: a merged loser's winner. */
+async function liveId(tx: Tx, id: string): Promise<string> {
+  const row = (
+    await tx
+      .select({ id: entity.id, mergedIntoId: entity.mergedIntoId })
+      .from(entity)
+      .where(eq(entity.id, id))
+  ).at(0)
+  return row?.mergedIntoId ?? id
 }
 
 /** Whether a member removed this meeting, or the series it is one of. */
@@ -229,7 +294,12 @@ const calendarExclude = (integrationId: string, connectionId: string | null) =>
   })
 
 /** A held meeting rewritten from the event, its edges with it. */
-const follow = (meeting: Meeting, heldId: string, records: Array<string>) =>
+const follow = (
+  meeting: Meeting,
+  heldId: string,
+  records: Array<string>,
+  titled: string | null,
+) =>
   write(() =>
     db.transaction(async (tx) => {
       const locked = (
@@ -244,18 +314,24 @@ const follow = (meeting: Meeting, heldId: string, records: Array<string>) =>
       const current = [
         ...records,
         ...(await matchParticipants(tx, allAddresses(addresses))),
+        ...(titled === null ? [] : [titled]),
       ]
-      const kept = new Set(Object.keys(metaOf(meeting, null).rsvp))
+      const kept = new Set(Object.keys(metaOf(meeting, null, null).rsvp))
       const departed = Object.keys(before?.rsvp ?? {})
         .filter((email) => !kept.has(email))
         .map((email): Address => ({ email, name: null }))
-      const lost = (await matchParticipants(tx, departed)).filter(
-        (id) => !current.includes(id),
-      )
+      const untitled =
+        before?.title_company === undefined
+          ? []
+          : [await liveId(tx, before.title_company)]
+      const lost = [
+        ...(await matchParticipants(tx, departed)),
+        ...untitled,
+      ].filter((id) => !current.includes(id))
       return updateInteraction(tx, heldId, {
         subject: meeting.subject,
         occurredAt: meeting.startsAt,
-        meta: metaOf(meeting, before),
+        meta: metaOf(meeting, before, titled),
         edges: { add: current, remove: lost },
       })
     }),
@@ -276,10 +352,12 @@ const logFull = Effect.fn('logMeeting.full')(function* (
     addresses,
     ctx.integrationId,
   ).pipe(Effect.mapError((e) => new MeetingWriteFailed({ cause: e.cause })))
+  const titled = yield* write(() => namedByTitle(meeting.subject))
   if (held === null) {
     if (yield* removedFromSpaces(meeting.uid))
       return { outcome: 'refused', reason: 'removed from Spaces' }
     const refused = meetingRefusal({
+      titleNamesRecord: titled !== null,
       status: meeting.status,
       selfRsvp: meeting.attendees.find((a) => a.self)?.rsvp ?? null,
       decisions,
@@ -304,11 +382,12 @@ const logFull = Effect.fn('logMeeting.full')(function* (
           threadId: null,
           subject: meeting.subject,
           occurredAt: meeting.startsAt,
-          meta: metaOf(meeting, null),
+          meta: metaOf(meeting, null, titled),
           body: null,
           edges: async () => [
             ...records.entityIds,
             ...(await matchParticipants(tx, allAddresses(addresses))),
+            ...(titled === null ? [] : [titled]),
           ],
         }),
       ),
@@ -324,7 +403,7 @@ const logFull = Effect.fn('logMeeting.full')(function* (
     return yield* new MeetingWriteFailed({
       cause: new Error(`${meeting.uid} conflicted but no row holds it`),
     })
-  yield* follow(meeting, row.id, records.entityIds)
+  yield* follow(meeting, row.id, records.entityIds, titled)
   return { outcome: 'updated', interactionId: row.id }
 })
 

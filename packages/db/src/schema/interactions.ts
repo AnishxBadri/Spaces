@@ -97,6 +97,12 @@ export type MeetingMeta = {
    * nothing else, finds its row.
    */
   calendar_event_id?: string
+  /**
+   * The company the event's title names, edged beside the attendees: how a
+   * rename knows which edge was the title's. The sync owns it; absent when
+   * the title names none.
+   */
+  title_company?: string
   /** Recorder payloads attached to this meeting, one per provider event. */
   recorder_events?: Array<RecorderEvent>
   /**
