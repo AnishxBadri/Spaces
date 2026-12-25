@@ -127,9 +127,10 @@ const noEnqueue = Layer.succeed(
 const bossQueue = Layer.succeed(
   SendQueue,
   SendQueue.of({
-    enqueue: (queue, payload, key) =>
+    // As the web's queue does: the send runs on the sender's connection.
+    enqueue: (queue, payload, key, connectionId) =>
       Effect.promise(() =>
-        boss.send(queue, { payload }, { singletonKey: key }),
+        boss.send(queue, { payload, connectionId }, { singletonKey: key }),
       ),
     jobs: (queue, key) => Effect.promise(() => boss.findJobs(queue, { key })),
   }),

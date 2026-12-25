@@ -55,6 +55,8 @@ export type MeetingLaneContext = {
   integrationId: string
   /** The workspace user records it creates are created by. */
   authorId: string
+  /** The calendar's connection, when the run is one member's; absent, the row's. */
+  connectionId?: string
 }
 
 export class MeetingLane extends Context.Service<

@@ -28,7 +28,7 @@ import type { Address } from './forwarded'
 import { matchParticipants } from './file'
 import { meetingRefusal } from './noise'
 import type { MailExclude } from './noise'
-import { syncedMailSettingsOf } from './synced-settings'
+import { mailboxSettingsOf } from './synced-settings'
 import {
   participantDecisionsProgram,
   resolveParticipantsProgram,
@@ -175,39 +175,57 @@ const removedFromSpaces = (uid: string) =>
   })
 
 const mailbox = alias(accountConnection, 'mailbox')
-const mailIntegration = alias(integration, 'mail_integration')
 
 /**
  * The exclude list of the mailbox the calendar's owner connected on the
  * calendar's own address; null when there is none, so nothing is excluded.
+ * The calendar is the run's connection — the member's it syncs — else the
+ * one the row binds.
  */
-const calendarExclude = (integrationId: string) =>
+const calendarExclude = (integrationId: string, connectionId: string | null) =>
   write(async (): Promise<MailExclude | null> => {
+    const calendarId =
+      connectionId ??
+      (
+        await db
+          .select({ id: integration.connectionId })
+          .from(integration)
+          .where(eq(integration.id, integrationId))
+      ).at(0)?.id ??
+      null
+    if (calendarId === null) return null
     const rows = await db
-      .select({ config: mailIntegration.config })
-      .from(integration)
-      .innerJoin(
-        accountConnection,
-        eq(accountConnection.id, integration.connectionId),
-      )
+      .select({ id: mailbox.id, settings: mailbox.settings })
+      .from(accountConnection)
       .innerJoin(
         mailbox,
         and(
           eq(mailbox.userId, accountConnection.userId),
+          eq(mailbox.provider, accountConnection.provider),
+          eq(mailbox.product, 'gmail'),
           sql`lower(${mailbox.externalEmail}) = lower(${accountConnection.externalEmail})`,
         ),
       )
-      .innerJoin(mailIntegration, eq(mailIntegration.connectionId, mailbox.id))
-      .where(
-        and(
-          eq(integration.id, integrationId),
-          eq(mailIntegration.capabilityId, PRODUCTS.google.gmail.plugin),
-          isNull(mailIntegration.removedAt),
-        ),
-      )
+      .where(eq(accountConnection.id, calendarId))
       .limit(1)
-    const row = rows.at(0)
-    return row === undefined ? null : syncedMailSettingsOf(row.config).exclude
+    const held = rows.at(0)
+    if (held === undefined) return null
+    const syncer = (
+      await db
+        .select({
+          connectionId: integration.connectionId,
+          config: integration.config,
+        })
+        .from(integration)
+        .where(
+          and(
+            eq(integration.capabilityId, PRODUCTS.google.gmail.plugin),
+            isNull(integration.removedAt),
+          ),
+        )
+        .limit(1)
+    ).at(0)
+    return syncer === undefined ? null : mailboxSettingsOf(held, syncer).exclude
   })
 
 /** A held meeting rewritten from the event, its edges with it. */
@@ -265,7 +283,10 @@ const logFull = Effect.fn('logMeeting.full')(function* (
       status: meeting.status,
       selfRsvp: meeting.attendees.find((a) => a.self)?.rsvp ?? null,
       decisions,
-      exclude: yield* calendarExclude(ctx.integrationId),
+      exclude: yield* calendarExclude(
+        ctx.integrationId,
+        ctx.connectionId ?? null,
+      ),
     })
     if (refused !== null) return { outcome: 'refused', reason: refused.detail }
   }

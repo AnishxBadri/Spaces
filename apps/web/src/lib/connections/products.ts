@@ -120,6 +120,17 @@ export function providerOfPlugin(pluginId: string): ProviderId | null {
   )
 }
 
+/** The provider and product a bundled plugin syncs; null for any other plugin. */
+export function productOfPlugin(
+  pluginId: string,
+): { readonly provider: ProviderId; readonly product: string } | null {
+  for (const provider of PROVIDER_IDS) {
+    const found = productsOf(provider).find((p) => p.entry.plugin === pluginId)
+    if (found !== undefined) return { provider, product: found.product }
+  }
+  return null
+}
+
 /** The settings page a product's accounts are listed on; where a dance with no return lands. */
 export function productPage(provider: ProviderId, product: string): string {
   const entry = productOf(provider, product)

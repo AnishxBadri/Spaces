@@ -93,6 +93,12 @@ const table: ReadonlyArray<
     [
       ...jsonObjectRows((payload) => ({ payload })),
       ['an extra key is dropped', { payload: {}, x: 1 }, { payload: {} }],
+      [
+        'a connection',
+        { payload: {}, connectionId: U },
+        { payload: {}, connectionId: U },
+      ],
+      ['a connection not a uuid', { payload: {}, connectionId: 'x' }, REFUSED],
       ['no payload', {}, REFUSED],
       ['a null payload', { payload: null }, REFUSED],
     ],

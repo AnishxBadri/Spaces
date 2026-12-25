@@ -13,6 +13,7 @@ import {
   accountConnection,
   document,
   emailDraft,
+  emailGrant,
   entity,
   integration,
   interaction,
@@ -31,8 +32,9 @@ import { sentBy, viewerSelf } from '#/lib/timeline/record'
  * headers are never private); the summary and the files pass `canRead`.
  * - A thread is its messages sharing a `thread_id`; a message with none is
  *   its own thread. The row is drawn from the newest message.
- * - `mine`: a message came through one of the reader's mailboxes or is a
- *   body they own. `shared`: a body someone else owns that the reader may
+ * - `mine`: a body the reader owns, a message their own mailbox holds that
+ *   another member's brought first, or a bodiless one from the mailbox the
+ *   row binds when that is theirs. `shared`: a body someone else owns that the reader may
  *   read — a grant, the owner's record override, or a mailbox shared whole.
  * - `q` matches a subject in the thread or the name of a record on it, never
  *   a body, so a search cannot tell anyone what a private body says.
@@ -104,7 +106,12 @@ const cursorOf = (raw: string | undefined) => {
 /** Whether a thread passes the filter: true when any of its messages does. */
 function filterSql(viewerId: string, filter: ThreadFilter): SQL | undefined {
   if (filter === 'mine')
-    return sql`coalesce(bool_or(${note.authorId} = ${viewerId} or ${accountConnection.userId} = ${viewerId}), false)`
+    return sql`coalesce(bool_or(${note.authorId} = ${viewerId} or (${note.authorId} is null and ${accountConnection.userId} = ${viewerId}) or exists (
+      select 1 from ${emailGrant}
+      where ${emailGrant.interactionId} = ${interaction.id}
+        and ${emailGrant.userId} = ${viewerId}
+        and ${emailGrant.grantedBy} = ${viewerId}
+    )), false)`
   if (filter === 'shared')
     return sql`coalesce(bool_or(${note.authorId} <> ${viewerId} and (${note.visibility} <> 'private' or ${noteWidenedSql(viewerId)})), false)`
   return undefined
@@ -148,6 +155,7 @@ export const listEmailThreadsProgram = Effect.fn('listEmailThreadsProgram')(
       })
       .from(interaction)
       .leftJoin(note, eq(note.entityId, interaction.noteId))
+      // A message with no body is the mailbox's the row binds.
       .leftJoin(integration, eq(integration.id, interaction.sourceRef))
       .leftJoin(
         accountConnection,

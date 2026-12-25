@@ -172,7 +172,9 @@ const boot = async () => {
   )
   expect(verdicts.map((v) => [v.status, v.reason])).toEqual([['enabled', null]])
   await Effect.runPromise(host.wire(loaded))
-  return { row, api, host, connectedAt }
+  const connectionId = row.connectionId
+  if (connectionId === null) throw new Error('no bound connection')
+  return { row, api, host, connectedAt, connectionId }
 }
 
 /** One tick of the schedule, waited out until its `job_run` row closes. */
@@ -224,7 +226,10 @@ const lastList = (api: FakeCalendarApi) => api.requests.at(-1)?.query ?? {}
 
 describe('google-calendar with the fakes on', () => {
   it('syncs forward-only, keeps the external meetings, and recovers from an expired token without re-importing history', async () => {
-    const { row, api, host, connectedAt } = await boot()
+    const { row, api, host, connectedAt, connectionId } = await boot()
+    const key = `sync@${connectionId}`
+    // The run is once per member's calendar; here there is one.
+    const synced = '1 of 1 connections synced'
 
     // A syncer's Layer: no Facts, no Identity, no Ai.
     expect(host.granted(row.id, 'sync')).toEqual([
@@ -236,7 +241,8 @@ describe('google-calendar with the fakes on', () => {
 
     const first = await tick(row.id)
     expect(first).toMatchObject({ status: 'succeeded' })
-    expect(first.summary).toMatch(/^nextCursor sync-1-/)
+    expect(first.summary).toBe(synced)
+    expect((await cursorOf(row.id))?.[key]).toMatch(/^sync-1-/)
     expect(api.requests.at(0)?.query).toMatchObject({
       timeMin: connectedAt.toISOString(),
       singleEvents: 'true',
@@ -282,20 +288,21 @@ describe('google-calendar with the fakes on', () => {
     const expired = await tick(row.id)
     expect(expired).toMatchObject({
       status: 'succeeded',
-      summary: 'cursor invalid, cleared: Google expired the sync token',
+      summary: `${synced}; ${connectionId}: cursor invalid, cleared: Google expired the sync token`,
     })
-    expect(await cursorOf(row.id)).toEqual({ sync: null })
+    expect(await cursorOf(row.id)).toEqual({ [key]: null })
 
     // The next run is the bounded re-sync: from the connection, never earlier.
     const resynced = await tick(row.id)
-    expect(resynced.summary).toMatch(/^nextCursor sync-2-/)
+    expect(resynced.summary).toBe(synced)
+    expect((await cursorOf(row.id))?.[key]).toMatch(/^sync-2-/)
     expect(lastList(api)).toMatchObject({ timeMin: connectedAt.toISOString() })
     expect(lastList(api).syncToken).toBeUndefined()
     expect(await interactions()).toBe(2)
   })
 
   it('follows a cancellation in place and survives a 429 and a revoked token', async () => {
-    const { row, api } = await boot()
+    const { row, api, connectionId } = await boot()
     await tick(row.id)
     const held = await meetingOf('acme-catchup@google.com')
 
@@ -316,12 +323,13 @@ describe('google-calendar with the fakes on', () => {
       meta: { status: 'cancelled' },
     })
 
-    // The grant is revoked: the run fails at once, in words, and keeps no token.
+    // The grant is revoked: that member's run stops at once, in words named
+    // in the summary, and keeps no token; it never stops another member's.
     api.revoke()
     const refused = await tick(row.id)
-    expect(refused).toMatchObject({ status: 'failed' })
-    expect(refused.error).toContain(
-      'Google refused the calendar connection: reconnect it',
+    expect(refused).toMatchObject({ status: 'succeeded' })
+    expect(refused.summary).toContain(
+      `${connectionId}: Google refused the calendar connection: reconnect it`,
     )
     expect(await interactions()).toBe(2)
   })

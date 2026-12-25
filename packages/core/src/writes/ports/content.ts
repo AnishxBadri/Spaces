@@ -140,10 +140,24 @@ const survivors = (ids: ReadonlyArray<string>) =>
     return { missing, ids: ids.flatMap((id) => byId.get(id) ?? []) }
   })
 
-/** Who a plugin-written body is authored by — see the module comment. */
+/**
+ * Who a plugin-written body is authored by — see the module comment. With
+ * `connectionId`, the run is one member's (their mailbox, their calendar),
+ * and that member is the author.
+ */
 export const bodyAuthor = async (
   integrationId: string,
+  connectionId: string | null = null,
 ): Promise<string | null> => {
+  if (connectionId !== null) {
+    const held = (
+      await db
+        .select({ userId: accountConnection.userId })
+        .from(accountConnection)
+        .where(eq(accountConnection.id, connectionId))
+    ).at(0)
+    if (held !== undefined) return held.userId
+  }
   const bound = (
     await db
       .select({
@@ -691,6 +705,12 @@ export const ContentLive = (
   row: Pick<BoundIntegration, 'id' | 'capabilityId'> &
     Partial<Pick<BoundIntegration, 'connectionId'>>,
 ): Layer.Layer<Content, never, Enqueue | MeetingLane | EmailLane> => {
+  // The connection this run is on: the lanes read whose mailbox or calendar
+  // it is from it, not from the row, when a member's run names one.
+  const runConnection =
+    row.connectionId === undefined || row.connectionId === null
+      ? {}
+      : { connectionId: row.connectionId }
   const refuse = (body: DocumentClaim['body'], reason: string) =>
     discard(body).pipe(
       Effect.andThen(
@@ -1020,7 +1040,7 @@ export const ContentLive = (
       })
     }
     const authorId = yield* Effect.tryPromise({
-      try: () => bodyAuthor(row.id),
+      try: () => bodyAuthor(row.id, row.connectionId ?? null),
       catch: retryable('logMeeting'),
     })
     if (authorId === null) {
@@ -1029,7 +1049,7 @@ export const ContentLive = (
       })
     }
     return yield* (yield* MeetingLane).log(
-      { integrationId: row.id, authorId },
+      { integrationId: row.id, authorId, ...runConnection },
       read.input,
     )
   })
@@ -1051,7 +1071,7 @@ export const ContentLive = (
       })
     }
     return yield* (yield* EmailLane).log(
-      { integrationId: row.id },
+      { integrationId: row.id, ...runConnection },
       {
         providerMessageId: email.providerMessageId,
         raw,

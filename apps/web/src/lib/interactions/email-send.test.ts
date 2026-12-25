@@ -9,6 +9,7 @@ import {
   emailDraft,
   entity,
   integration,
+  user,
 } from '@spaces/db/schema'
 import type { OutgoingEmail } from '@spaces/sdk'
 import { writeIntegrationInteraction } from '@spaces/core/writes/interactions/write'
@@ -117,13 +118,15 @@ const standIn = (
     'sent',
 ) => {
   const sent: Array<OutgoingEmail> = []
+  const on: Array<string> = []
   const jobs = new Map<string, Array<QueuedJob>>()
   const layer = Layer.succeed(
     SendQueue,
     SendQueue.of({
-      enqueue: (_queue, payload, key) =>
+      enqueue: (_queue, payload, key, connection) =>
         Effect.promise(async () => {
           sent.push(payload)
+          on.push(connection)
           const out = await outcome(payload)
           if (out === 'sent') await fileOutgoing(payload)
           jobs.set(key, [
@@ -146,7 +149,7 @@ const standIn = (
       jobs: (_queue, key) => Effect.succeed(jobs.get(key) ?? null),
     }),
   )
-  return { layer, sent }
+  return { layer, sent, on }
 }
 
 /** The outgoing row the plugin's sent copy would land. */
@@ -271,6 +274,57 @@ describe('the sender', () => {
       _tag: 'ready',
       from: MAILBOX,
     })
+  })
+
+  it('is a teammate’s own mailbox, not the one the row binds, and sends on it', async () => {
+    await connect(SENDING)
+    const teammate = {
+      id: 'send-teammate',
+      name: 'Priya',
+      email: 'priya@spaces.test',
+    }
+    await db.insert(user).values(teammate)
+    const theirs = (
+      await db
+        .insert(accountConnection)
+        .values({
+          userId: teammate.id,
+          provider: 'google',
+          product: 'gmail',
+          externalEmail: 'priya@fund.example',
+          tokensEnc: Buffer.from('never read'),
+          scopes: SENDING,
+        })
+        .returning({ id: accountConnection.id })
+    ).at(0)
+    if (!theirs) throw new Error('no connection')
+    expect(await Effect.runPromise(emailSenderProgram(teammate, null))).toEqual(
+      { _tag: 'ready', from: 'priya@fund.example' },
+    )
+    const id = randomUUID()
+    await Effect.runPromise(
+      saveDraftProgram(teammate, {
+        id,
+        mode: 'new',
+        inReplyToId: null,
+        to: [{ email: 'dana@flent.example', name: 'Dana Moreau' }],
+        cc: [],
+        bcc: [],
+        subject: 'Flent — from Priya',
+        bodyMd: 'Thanks Dana.',
+        attachments: [],
+      }),
+    )
+    const queue = standIn()
+    await Effect.runPromiseExit(
+      sendDraftProgram(
+        teammate,
+        { draftId: id, ...NO_FILLS },
+        { waitMs: 2_000, pollMs: 10 },
+      ).pipe(Effect.provide(queue.layer)),
+    )
+    expect(queue.on).toEqual([theirs.id])
+    expect(queue.sent.map((p) => p.from.email)).toEqual(['priya@fund.example'])
   })
 })
 

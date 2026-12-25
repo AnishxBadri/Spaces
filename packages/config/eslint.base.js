@@ -164,7 +164,7 @@ const WEB_NEVER_PLUGINS_NEVER_WORKER = {
 //     embed-backfill, embed-document, embed-source, key-terms, read-deck,
 //     read-deck-summarize, recheck-space, recorded-note-tasks, run,
 //     sensitivity-for, suggest-spaces, summarize, summarize-email, vision}
-//   lib/arrival/{meeting, poll, schedule, synced}
+//   lib/arrival/{meeting, poll, schedule, synced} · lib/connections/products
 //   lib/documents/{blob-refs, fetch-guard, on-extracted, refile, retain,
 //     vision-gate}
 //   lib/feeds/poll · lib/glossary/link-terms · lib/import/commit · lib/queue
@@ -173,7 +173,7 @@ const WEB_NEVER_PLUGINS_NEVER_WORKER = {
 //   lib/ai/{embed-chunks, embedding-pin, propose, route, providers/embed/ids,
 //     providers/embed/settings, write-up-action-items}
 //   lib/arrival/{fixtures, noise, settings}
-//   lib/connections/{products, setup-settings}
+//   lib/connections/setup-settings
 //   lib/documents/{attach-link, clip, read-deck-gate, shelf, space-sources}
 //     · lib/feeds/fixtures · lib/import/{mapping, plan, stage} · lib/inbox/queue
 //     · lib/integrations/{job-status, ledger, status}

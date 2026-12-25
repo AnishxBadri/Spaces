@@ -222,7 +222,10 @@ const lists = (api: FakeGmailApi) =>
 
 describe('gmail with the fakes on', () => {
   it('syncs forward-only, files what is not noise privately to the owner, and recovers from an expired history id without re-importing history', async () => {
-    const { row, api, host, connectedAt } = await boot()
+    const { row, api, host, connectedAt, connectionId } = await boot()
+    const key = `sync@${connectionId}`
+    // The run is once per member's Gmail account; here there is one.
+    const synced = '1 of 1 connections synced'
 
     // A syncer's Layer: no Facts, no Identity, no Ai.
     expect(host.granted(row.id, 'sync')).toEqual([
@@ -234,7 +237,8 @@ describe('gmail with the fakes on', () => {
 
     const first = await tick(row.id)
     expect(first).toMatchObject({ status: 'succeeded' })
-    expect(first.summary).toBe(`nextCursor ${api.historyId()}`)
+    expect(first.summary).toBe(synced)
+    expect(await cursorOf(row.id)).toEqual({ [key]: String(api.historyId()) })
     // The cursor is the mailbox's history id; the list from the connection.
     expect(api.requests.at(0)?.path).toBe('/users/me/profile')
     expect(lists(api).at(0)?.query.q).toBe(
@@ -304,7 +308,7 @@ describe('gmail with the fakes on', () => {
       body: 'Any thoughts?',
     })
     const later = await tick(row.id)
-    expect(later.summary).toBe(`nextCursor ${api.historyId()}`)
+    expect(later.summary).toBe(synced)
     expect(await interactions()).toBe(4)
 
     // Gmail expires the history id: a typed outcome, the cursor cleared.
@@ -312,22 +316,22 @@ describe('gmail with the fakes on', () => {
     const expired = await tick(row.id)
     expect(expired).toMatchObject({
       status: 'succeeded',
-      summary: 'cursor invalid, cleared: Gmail no longer holds that history id',
+      summary: `${synced}; ${connectionId}: cursor invalid, cleared: Gmail no longer holds that history id`,
     })
-    expect(await cursorOf(row.id)).toEqual({ sync: null })
+    expect(await cursorOf(row.id)).toEqual({ [key]: null })
 
     // The next run takes the mailbox's history id again and lists from the
     // connection, never the whole mailbox; the Message-ID dedupes.
     const listed = lists(api).length
     const rederived = await tick(row.id)
-    expect(rederived.summary).toBe(`nextCursor ${api.historyId()}`)
+    expect(rederived.summary).toBe(synced)
     const again = lists(api).slice(listed)
     expect(again.length).toBeGreaterThan(0)
     expect(again.every((r) => r.query.q?.startsWith('after:'))).toBe(true)
     expect(await interactions()).toBe(4)
   }, 60_000)
 
-  it('waits out a 429, and marks the connection in error on a refused grant without retrying', async () => {
+  it('waits out a 429, and marks the connection in error on a refused grant, named in the summary and never retried', async () => {
     const { row, api, connectionId } = await boot()
     api.rateLimit(1, 1)
     const limited = await waitFor(
@@ -340,10 +344,14 @@ describe('gmail with the fakes on', () => {
 
     api.revoke()
     const refused = await tick(row.id)
-    expect(refused).toMatchObject({ status: 'failed' })
     const reason =
       'Google refused the Gmail connection (Invalid Credentials): reconnect it'
-    expect(refused.error).toContain(reason)
+    // One member's refused grant never stops the others' runs: the run
+    // closes and names it.
+    expect(refused).toMatchObject({ status: 'succeeded' })
+    expect(refused.summary).toBe(
+      `0 of 1 connections synced; ${connectionId}: ${reason}`,
+    )
     expect(
       (
         await db

@@ -13,15 +13,16 @@ import { arrivalFromSource } from './message'
 import { internalMailRefusal, mailExclusion } from './noise'
 import { workspaceIdentity } from './participant-records'
 import { decideParticipants } from './participants'
-import { syncedMailSettingsOf } from './synced-settings'
+import { mailboxSettingsOf } from './synced-settings'
 import type { SyncedMailSettings } from './synced-settings'
 
 /**
  * The synced mailbox's arrival lane: what `Content.logEmail` files through,
  * on the forwarding mailbox's parser, noise rules, participants module and
  * writer, so a thread both forwarded and synced is one interaction.
- * - The bound connection decides: its owner authors the body, its address
- *   is never a participant, and its settings say who reads the body.
+ * - The run's connection decides — the member's mailbox it syncs: its owner
+ *   authors the body, its address is never a participant, and its own
+ *   settings say who reads the body.
  * - Refused before anything is stored: mail received before the connection
  *   (forward-only), noise, whatever the exclude list names, and a message
  *   with nobody outside the workspace on it. Mail already held stays.
@@ -44,37 +45,51 @@ export type SyncedMailbox = {
   settings: SyncedMailSettings
 }
 
-/** The integration's bound mailbox, or null when no connection is bound. */
+/**
+ * The mailbox a run syncs: the member's connection it names, else the one
+ * the row binds; null when there is neither.
+ */
 export const syncedMailboxProgram = Effect.fn('syncedMailbox')(function* (
   integrationId: string,
+  connectionId: string | null = null,
 ): Effect.fn.Return<SyncedMailbox | null, SyncedMailFailed> {
   const row = yield* Effect.tryPromise({
-    try: () =>
-      db
-        .select({
-          config: integration.config,
-          connectionId: accountConnection.id,
-          ownerId: accountConnection.userId,
-          address: accountConnection.externalEmail,
-          connectedAt: accountConnection.createdAt,
-        })
-        .from(integration)
-        .innerJoin(
-          accountConnection,
-          eq(accountConnection.id, integration.connectionId),
-        )
-        .where(eq(integration.id, integrationId))
-        .then((rows) => rows.at(0)),
+    try: async () => {
+      const bound = (
+        await db
+          .select({
+            config: integration.config,
+            connectionId: integration.connectionId,
+          })
+          .from(integration)
+          .where(eq(integration.id, integrationId))
+      ).at(0)
+      const id = connectionId ?? bound?.connectionId ?? null
+      if (bound === undefined || id === null) return undefined
+      const held = (
+        await db
+          .select({
+            id: accountConnection.id,
+            ownerId: accountConnection.userId,
+            address: accountConnection.externalEmail,
+            connectedAt: accountConnection.createdAt,
+            settings: accountConnection.settings,
+          })
+          .from(accountConnection)
+          .where(eq(accountConnection.id, id))
+      ).at(0)
+      return held === undefined ? undefined : { bound, held }
+    },
     catch: (cause) => new SyncedMailFailed({ cause }),
   })
   if (row === undefined) return null
   return {
     integrationId,
-    connectionId: row.connectionId,
-    ownerId: row.ownerId,
-    address: row.address,
-    connectedAt: row.connectedAt,
-    settings: syncedMailSettingsOf(row.config),
+    connectionId: row.held.id,
+    ownerId: row.held.ownerId,
+    address: row.held.address,
+    connectedAt: row.held.connectedAt,
+    settings: mailboxSettingsOf(row.held, row.bound),
   }
 })
 
@@ -114,7 +129,10 @@ export const logSyncedEmailProgram = Effect.fn('logSyncedEmail')(function* (
   ctx: EmailLaneContext,
   input: EmailInput,
 ): Effect.fn.Return<EmailResult, SyncedMailFailed> {
-  const box = yield* syncedMailboxProgram(ctx.integrationId)
+  const box = yield* syncedMailboxProgram(
+    ctx.integrationId,
+    ctx.connectionId ?? null,
+  )
   if (box === null) return refused('no mailbox connection is bound')
   if (input.receivedAt.getTime() < box.connectedAt.getTime())
     return refused('received before the mailbox was connected')

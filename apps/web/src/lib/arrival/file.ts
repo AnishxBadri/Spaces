@@ -6,6 +6,7 @@ import { normalizeDomain, normalizeEmail } from '@spaces/sdk/identity'
 import { db } from '@spaces/db'
 import {
   document,
+  emailGrant,
   entity,
   entityAlias,
   interaction,
@@ -265,6 +266,36 @@ async function widenBody(
     })
 }
 
+/**
+ * The email a Message-ID holds, opened to `holderId` because their own
+ * mailbox holds it too: an `email_grant` they grant themselves, so the
+ * body's owner never lists or takes it back. Its attachments follow, since
+ * a grant on the email covers them. Nothing for the body's own author.
+ */
+export async function grantHolder(
+  tx: Tx,
+  messageId: string,
+  holderId: string,
+): Promise<void> {
+  const held = (
+    await tx
+      .select({ id: interaction.id, authorId: note.authorId })
+      .from(interaction)
+      .innerJoin(note, eq(note.entityId, interaction.noteId))
+      .where(
+        and(
+          eq(interaction.messageId, messageId),
+          eq(interaction.kind, 'email'),
+        ),
+      )
+  ).at(0)
+  if (held === undefined || held.authorId === holderId) return
+  await tx
+    .insert(emailGrant)
+    .values({ interactionId: held.id, userId: holderId, grantedBy: holderId })
+    .onConflictDoNothing()
+}
+
 /** The live people and companies among an edge list: where attachments file. */
 async function filingRecordsOf(
   tx: Tx,
@@ -398,10 +429,13 @@ export const fileArrivalProgram = Effect.fn('fileArrival')(function* (
         })
         if (wrote.kind === 'duplicate') {
           // Forwarding is the consent: a forward of a thread a mailbox
-          // synced privately widens that body. A synced duplicate changes
-          // nothing — two private copies of one thread is mailbox #2's.
-          if (options.visibility === 'shared')
+          // synced privately widens that body.
+          if (options.visibility === 'shared' && options.mailboxOwner === null)
             await widenBody(tx, message.messageId, ctx.integrationId)
+          // A second member's mailbox holding the same email: the row stays
+          // one, and its owner reads what they already hold.
+          if (options.mailboxOwner !== null)
+            await grantHolder(tx, message.messageId, options.mailboxOwner)
           return wrote
         }
         if (wrote.noteId === null)

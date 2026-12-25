@@ -1,9 +1,10 @@
 import { Effect, Schema } from 'effect'
-import { and, eq, inArray, isNull } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import {
   accountConnection,
   document,
+  emailGrant,
   integration,
   interaction,
   interactionDocument,
@@ -13,7 +14,7 @@ import { deleteEntityProgram } from '@spaces/core/writes/entities/delete'
 import { removeInteractions } from '@spaces/core/writes/interactions/remove'
 import { reclaimBlobIfOrphaned } from '#/lib/documents/blob-refs'
 import { mailExclusion, senderEntry } from './noise'
-import { syncedMailConfig, syncedMailSettingsOf } from './synced-settings'
+import { mailboxSettingsOf, syncedMailConfig } from './synced-settings'
 import type { SyncedMailSettings } from './synced-settings'
 import { effectFn } from '#/lib/server/effect'
 import { requireUser } from '#/lib/server/shared'
@@ -46,36 +47,61 @@ const failed = (message: string) => (cause: unknown) =>
 /** The plugin a Gmail connection syncs through. */
 export const MAIL_SYNC_PLUGIN = PRODUCTS.google.gmail.plugin
 
-type Bound = { integrationId: string; settings: SyncedMailSettings }
+/** The product key a Gmail connection carries. */
+const MAIL_PRODUCT = 'gmail'
 
-/** The mail syncer bound to the user's own connection, or null. */
+type Bound = {
+  integrationId: string
+  /** The row's own binding: the one mailbox it synced before each member's did. */
+  boundConnectionId: string | null
+  settings: SyncedMailSettings
+}
+
+/** The user's own Gmail connection and the live mail syncer it syncs through, or null. */
 const boundSyncer = (userId: string, connectionId: string) =>
   Effect.tryPromise({
-    try: () =>
-      db
-        .select({ id: integration.id, config: integration.config })
-        .from(integration)
-        .innerJoin(
-          accountConnection,
-          eq(accountConnection.id, integration.connectionId),
-        )
-        .where(
-          and(
-            eq(accountConnection.id, connectionId),
-            eq(accountConnection.userId, userId),
-            eq(integration.capabilityId, MAIL_SYNC_PLUGIN),
-            isNull(integration.removedAt),
-          ),
-        )
-        .then((rows): Bound | null => {
-          const row = rows.at(0)
-          return row === undefined
-            ? null
-            : {
-                integrationId: row.id,
-                settings: syncedMailSettingsOf(row.config),
-              }
-        }),
+    try: async (): Promise<Bound | null> => {
+      const held = (
+        await db
+          .select({
+            id: accountConnection.id,
+            settings: accountConnection.settings,
+          })
+          .from(accountConnection)
+          .where(
+            and(
+              eq(accountConnection.id, connectionId),
+              eq(accountConnection.userId, userId),
+              eq(accountConnection.provider, 'google'),
+              eq(accountConnection.product, MAIL_PRODUCT),
+            ),
+          )
+      ).at(0)
+      if (held === undefined) return null
+      const row = (
+        await db
+          .select({
+            id: integration.id,
+            config: integration.config,
+            connectionId: integration.connectionId,
+          })
+          .from(integration)
+          .where(
+            and(
+              eq(integration.capabilityId, MAIL_SYNC_PLUGIN),
+              isNull(integration.removedAt),
+            ),
+          )
+          .orderBy(asc(integration.createdAt))
+      ).at(0)
+      return row === undefined
+        ? null
+        : {
+            integrationId: row.id,
+            boundConnectionId: row.connectionId,
+            settings: mailboxSettingsOf(held, row),
+          }
+    },
     catch: failed('Could not read the mailbox settings'),
   })
 
@@ -123,45 +149,74 @@ export const saveMailboxSyncProgram = Effect.fn('saveMailboxSync')(function* (
   const outcome = yield* Effect.tryPromise({
     try: () =>
       db.transaction(async (tx) => {
+        // The choices are the connection's own: each member's mailbox keeps
+        // its settings, and the row's config is read only as the bound
+        // mailbox's choices from before.
         const current = (
           await tx
-            .select({ config: integration.config })
-            .from(integration)
-            .where(eq(integration.id, bound.integrationId))
+            .select({ settings: accountConnection.settings })
+            .from(accountConnection)
+            .where(eq(accountConnection.id, input.connectionId))
             .for('update')
         ).at(0)
         await tx
-          .update(integration)
+          .update(accountConnection)
           .set({
-            config: { ...current?.config, ...syncedMailConfig(settings) },
+            settings: { ...current?.settings, ...syncedMailConfig(settings) },
           })
-          .where(eq(integration.id, bound.integrationId))
+          .where(eq(accountConnection.id, input.connectionId))
 
-        const held = await tx
+        // What this mailbox holds: the emails it brought first, whose body
+        // its owner authors, and those another member's mailbox brought
+        // first that it holds too (their own grant).
+        const ownGrant = sql<boolean>`exists (select 1 from ${emailGrant} where ${emailGrant.interactionId} = ${interaction.id} and ${emailGrant.userId} = ${userId} and ${emailGrant.grantedBy} = ${userId})`
+        const otherHolder = sql<boolean>`exists (select 1 from ${emailGrant} where ${emailGrant.interactionId} = ${interaction.id} and ${emailGrant.userId} <> ${userId} and ${emailGrant.grantedBy} = ${emailGrant.userId})`
+        const rows = await tx
           .select({
             id: interaction.id,
             noteId: interaction.noteId,
             meta: interaction.meta,
+            owned: sql<boolean>`${note.authorId} = ${userId}`,
+            carried: ownGrant,
+            shared: otherHolder,
           })
           .from(interaction)
+          .leftJoin(note, eq(note.entityId, interaction.noteId))
           .where(
             and(
               eq(interaction.sourceRef, bound.integrationId),
               eq(interaction.kind, 'email'),
+              sql`(${note.authorId} = ${userId} or ${ownGrant})`,
             ),
           )
-        const excluded = held.filter(
-          (row) =>
-            row.meta?.kind === 'email' &&
-            mailExclusion(
-              {
-                sender: row.meta.from === '' ? null : row.meta.from,
-                participants: [...row.meta.to, ...row.meta.cc],
-                labels: row.meta.labels ?? [],
-              },
-              settings.exclude,
-            ) !== null,
+        const matches = (row: (typeof rows)[number]) =>
+          row.meta?.kind === 'email' &&
+          mailExclusion(
+            {
+              sender: row.meta.from === '' ? null : row.meta.from,
+              participants: [...row.meta.to, ...row.meta.cc],
+              labels: row.meta.labels ?? [],
+            },
+            settings.exclude,
+          ) !== null
+        const held = rows.filter((row) => row.owned)
+        // An excluded email another member's mailbox also holds stays for
+        // them; one this mailbox holds second loses only its grant.
+        const excluded = held.filter((row) => !row.shared && matches(row))
+        const dropped = rows.filter(
+          (row) => !row.owned && row.carried && matches(row),
         )
+        if (dropped.length > 0)
+          await tx.delete(emailGrant).where(
+            and(
+              eq(emailGrant.userId, userId),
+              eq(emailGrant.grantedBy, userId),
+              inArray(
+                emailGrant.interactionId,
+                dropped.map((row) => row.id),
+              ),
+            ),
+          )
         const { removed, noteIds } = await removeInteractions(
           tx,
           excluded.map((row) => row.id),
@@ -222,7 +277,7 @@ export const saveMailboxSyncProgram = Effect.fn('saveMailboxSync')(function* (
                 )
                 .returning({ id: note.entityId })
         return {
-          removed,
+          removed: removed + dropped.length,
           noteIds,
           mimeShas,
           revisited: revisited.length,

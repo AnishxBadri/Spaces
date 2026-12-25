@@ -85,7 +85,8 @@ describe('listConnectionsFor', () => {
 
 describe('forgetConnection', () => {
   it('deletes the row and unlinks documents and integrations that pointed at it', async () => {
-    const row = await connectionOf(FIXTURE_ACTOR.id)
+    // No other account of this product exists, so nothing takes its place.
+    const row = await connectionOf(FIXTURE_ACTOR.id, 'calendar')
     const ent = (
       await db
         .insert(entity)
@@ -104,7 +105,7 @@ describe('forgetConnection', () => {
       await db
         .insert(integration)
         .values({
-          capabilityId: 'google-drive',
+          capabilityId: 'google-calendar',
           version: '1.0.0',
           connectionId: row.id,
         })
@@ -129,6 +130,30 @@ describe('forgetConnection', () => {
       await db.select().from(integration).where(eq(integration.id, bound.id))
     ).at(0)
     expect(plugin?.connectionId).toBeNull()
+  })
+
+  it("binds an integration it held to another member's account of the same product", async () => {
+    const mine = await connectionOf(FIXTURE_ACTOR.id, 'gmail')
+    const theirs = await connectionOf(TEAMMATE.id, 'gmail')
+    const bound = (
+      await db
+        .insert(integration)
+        .values({
+          capabilityId: 'gmail',
+          version: '1.0.0',
+          connectionId: mine.id,
+        })
+        .returning({ id: integration.id })
+    ).at(0)
+    if (bound === undefined) throw new Error('no integration')
+
+    await expect(forgetConnection(FIXTURE_ACTOR.id, mine.id)).resolves.toBe(
+      true,
+    )
+    const plugin = (
+      await db.select().from(integration).where(eq(integration.id, bound.id))
+    ).at(0)
+    expect(plugin?.connectionId).toBe(theirs.id)
   })
 
   it("leaves another user's connection where it is", async () => {

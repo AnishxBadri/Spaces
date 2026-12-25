@@ -38,8 +38,9 @@ import { recipientContextsProgram } from './email-variables'
 
 /**
  * Send: a draft handed to the Gmail plugin's `send` action and awaited.
- * - The sender is the viewer's Gmail connection bound to a running Gmail
- *   plugin — the parent's mailbox for a reply, else the earliest. Without
+ * - The sender is the viewer's own Gmail connection, while a Gmail plugin
+ *   runs — the parent's mailbox for a reply, else the earliest — and the
+ *   send job runs on that connection, never on another member's. Without
  *   `gmail.send` there is nothing to send with: the composer hides Send and
  *   names the account to reconnect (`emailSenderProgram`).
  * - Everything is checked before the call: recipients, every variable
@@ -128,10 +129,12 @@ export type Sent = {
 export class SendQueue extends Context.Service<
   SendQueue,
   {
+    /** `connectionId` is the sender's mailbox: the send job runs on it. */
     readonly enqueue: (
       queue: PluginQueueName,
       payload: OutgoingEmail,
       key: string,
+      connectionId: string,
     ) => Effect.Effect<string | null>
     readonly jobs: (
       queue: PluginQueueName,
@@ -144,8 +147,10 @@ export class SendQueue extends Context.Service<
 const SendQueueLive: Layer.Layer<SendQueue> = Layer.succeed(
   SendQueue,
   SendQueue.of({
-    enqueue: (queue, payload, key) =>
-      Effect.promise(() => enqueue(queue, { payload }, { singletonKey: key })),
+    enqueue: (queue, payload, key, connectionId) =>
+      Effect.promise(() =>
+        enqueue(queue, { payload, connectionId }, { singletonKey: key }),
+      ),
     jobs: (queue, key) => Effect.promise(() => jobsByKey(queue, key)),
   }),
 )
@@ -210,18 +215,22 @@ const senderOf = Effect.fn('emailSender')(function* (
         status: accountConnection.status,
       })
       .from(accountConnection)
+      // Every member's Gmail syncs and sends through the one running plugin;
+      // the send job runs on the sender's own connection.
       .innerJoin(
         integration,
-        eq(integration.connectionId, accountConnection.id),
+        and(
+          eq(integration.capabilityId, 'gmail'),
+          isNull(integration.removedAt),
+          runnable,
+        ),
       )
       .where(
         and(
           eq(accountConnection.userId, viewerId),
+          eq(accountConnection.provider, 'google'),
           eq(accountConnection.product, 'gmail'),
           ne(accountConnection.status, 'revoked'),
-          eq(integration.capabilityId, 'gmail'),
-          isNull(integration.removedAt),
-          runnable,
         ),
       )
       .orderBy(asc(accountConnection.createdAt)),
@@ -630,7 +639,12 @@ const sendHeldDraft = Effect.fn('sendHeldDraft')(function* (
       attachments,
     }
     const key = randomUUID()
-    const id = yield* queue.enqueue(sender.queue, payload, key)
+    const id = yield* queue.enqueue(
+      sender.queue,
+      payload,
+      key,
+      sender.connectionId,
+    )
     if (id === null)
       return yield* new SendFailed({ message: 'The send queue is unreachable' })
     waiting.push({ key, message })

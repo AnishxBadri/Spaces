@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { Effect } from 'effect'
-import { and, count, eq, inArray } from 'drizzle-orm'
+import { and, count, eq, inArray, sql } from 'drizzle-orm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@spaces/db'
 import {
   accountConnection,
   document,
+  emailGrant,
   entity,
   entityAlias,
   integration,
@@ -24,6 +25,11 @@ import { SimilarLaneLive } from '#/lib/ai/similar'
 import { searchRecordsProgram } from '#/lib/mcp/tools-read'
 import { searchAllProgram } from '#/lib/search/query'
 import { recordTimelineProgram } from '#/lib/timeline/record'
+import {
+  emailPrivacyProgram,
+  setEmailAudienceProgram,
+} from '#/lib/interactions/email-privacy'
+import { canReadDocumentSql } from '@spaces/core/writes/read/can-read-sql'
 import { FIXTURE_ACTOR } from '../../../vitest.seed'
 import { fileArrivalProgram } from './file'
 import { saveMailboxSyncProgram } from './mailbox-sync'
@@ -591,5 +597,200 @@ describe('a synced body private to its owner', () => {
       getRecordProgram(FIXTURE_ACTOR, noteId),
     )
     expect(own._tag).toBe('Success')
+  })
+})
+
+/**
+ * Two members' mailboxes: each syncs on its own connection. One email both
+ * hold is one row, and the second holder reads the body they already hold,
+ * through a grant of their own; one only a member holds stays theirs alone.
+ */
+describe('a second member’s mailbox', () => {
+  const TEAMMATE_ADDRESS = 'priya@fund.example'
+  let theirs = ''
+
+  beforeEach(async () => {
+    const connection = (
+      await db
+        .insert(accountConnection)
+        .values({
+          userId: TEAMMATE.id,
+          provider: 'google',
+          product: 'gmail',
+          externalEmail: TEAMMATE_ADDRESS,
+          tokensEnc: Buffer.from('never read'),
+          scopes: ['openid', 'email', 'gmail.readonly'],
+          createdAt: new Date(Date.now() - HOUR),
+        })
+        .returning({ id: accountConnection.id })
+    ).at(0)
+    if (!connection) throw new Error('no connection')
+    theirs = connection.id
+  })
+
+  const syncTheirs = (m: FakeGmailMessage) =>
+    Effect.runPromise(
+      logSyncedEmailProgram(
+        { integrationId: mailbox.integrationId, connectionId: theirs },
+        {
+          providerMessageId: `${m.id}-theirs`,
+          raw: Buffer.from(renderMessage(m)),
+          receivedAt: new Date(m.receivedAt),
+          labels: ['Inbox'],
+        },
+      ),
+    )
+
+  const grants = () =>
+    db
+      .select({
+        interactionId: emailGrant.interactionId,
+        userId: emailGrant.userId,
+        grantedBy: emailGrant.grantedBy,
+      })
+      .from(emailGrant)
+
+  const bodyOf = async (messageId: string) => {
+    const row = await rowOf(messageId)
+    if (row === null || row.noteId === null) throw new Error('not synced')
+    const body = (
+      await db
+        .select({ authorId: note.authorId, visibility: note.visibility })
+        .from(note)
+        .where(eq(note.entityId, row.noteId))
+    ).at(0)
+    return { row, body }
+  }
+
+  it('files mail to that member alone as theirs, private to them', async () => {
+    const m = message({ to: [TEAMMATE_ADDRESS] })
+    expect(await syncTheirs(m)).toMatchObject({ outcome: 'created' })
+    const { body } = await bodyOf(m.messageId ?? '')
+    expect(body).toEqual({ authorId: TEAMMATE.id, visibility: 'private' })
+    expect(await grants()).toEqual([])
+    const acme = await companyOf('acme-robotics.example')
+    if (acme === null) throw new Error('no company')
+    // The owner sees the row on the record, never the body.
+    const owners = await Effect.runPromise(
+      recordTimelineProgram(acme, FIXTURE_ACTOR),
+    )
+    expect(
+      owners.find((i) => i.type === 'interaction' && i.subject === m.subject),
+    ).toMatchObject({
+      noteId: null,
+      privateBody: true,
+    })
+  })
+
+  it('keeps one email in two mailboxes as one row both members read', async () => {
+    const m = message({
+      to: [OWNER_ADDRESS, TEAMMATE_ADDRESS],
+      attachments: [
+        {
+          filename: 'acme-q3.pdf',
+          mime: 'application/pdf',
+          content: FAKE_GMAIL_DECK,
+        },
+      ],
+    })
+    expect(await sync(m)).toMatchObject({ outcome: 'created' })
+    expect(await syncTheirs(m)).toEqual({ outcome: 'duplicate' })
+    const { row, body } = await bodyOf(m.messageId ?? '')
+    expect(body).toEqual({ authorId: FIXTURE_ACTOR.id, visibility: 'private' })
+    expect(
+      (
+        await db
+          .select({ n: count() })
+          .from(interaction)
+          .where(eq(interaction.messageId, m.messageId ?? ''))
+      ).at(0)?.n,
+    ).toBe(1)
+    // A grant the teammate holds themselves: their own mailbox holds it.
+    expect(await grants()).toEqual([
+      { interactionId: row.id, userId: TEAMMATE.id, grantedBy: TEAMMATE.id },
+    ])
+    const acme = await companyOf('acme-robotics.example')
+    if (acme === null) throw new Error('no company')
+    const seen = await Effect.runPromise(recordTimelineProgram(acme, TEAMMATE))
+    expect(seen.find((i) => i.id === row.id)).toMatchObject({
+      noteId: row.noteId,
+      privateBody: false,
+    })
+    // Its attachment follows the email.
+    const deck = (
+      await db
+        .select({ id: document.entityId })
+        .from(document)
+        .where(eq(document.filename, 'acme-q3.pdf'))
+    ).at(0)
+    if (deck === undefined) throw new Error('no deck')
+    expect(
+      (
+        await db.execute<{ ok: boolean }>(
+          sql`select ${canReadDocumentSql(TEAMMATE.id, sql`${deck.id}::uuid`)} as ok`,
+        )
+      ).rows.at(0)?.ok,
+    ).toBe(true)
+
+    // A second sync of the owner's own mailbox grants them nothing.
+    expect(await sync(m)).toEqual({ outcome: 'duplicate' })
+    expect(await grants()).toHaveLength(1)
+  })
+
+  it('is not the owner’s to list or take back in “Who can read this”', async () => {
+    const m = message({ to: [OWNER_ADDRESS, TEAMMATE_ADDRESS] })
+    await sync(m)
+    await syncTheirs(m)
+    const { row } = await bodyOf(m.messageId ?? '')
+    const privacy = await Effect.runPromise(
+      emailPrivacyProgram(
+        FIXTURE_ACTOR,
+        {
+          id: row.id,
+          owner: { id: FIXTURE_ACTOR.id, name: FIXTURE_ACTOR.name },
+          visibility: 'private',
+        },
+        null,
+      ),
+    )
+    expect(privacy?.grantees).toEqual([])
+    await Effect.runPromise(
+      setEmailAudienceProgram(FIXTURE_ACTOR, {
+        interactionId: row.id,
+        userIds: [],
+        record: null,
+      }),
+    )
+    expect(await grants()).toHaveLength(1)
+  })
+
+  it('keeps each mailbox’s settings its own', async () => {
+    const mine = message({ to: [OWNER_ADDRESS] })
+    const hers = message({ to: [TEAMMATE_ADDRESS] })
+    await sync(mine)
+    await syncTheirs(hers)
+    await Effect.runPromise(
+      saveMailboxSyncProgram(TEAMMATE.id, {
+        connectionId: theirs,
+        shareBodies: true,
+        excludeSenders: ['noreply@'],
+        excludeLabels: ['Promotions'],
+      }),
+    )
+    expect((await bodyOf(hers.messageId ?? '')).body?.visibility).toBe('shared')
+    expect((await bodyOf(mine.messageId ?? '')).body?.visibility).toBe(
+      'private',
+    )
+    // The teammate's next email is born shared; the owner's stays private.
+    const later = message({ to: [TEAMMATE_ADDRESS] })
+    await syncTheirs(later)
+    expect((await bodyOf(later.messageId ?? '')).body?.visibility).toBe(
+      'shared',
+    )
+    const ownLater = message({ to: [OWNER_ADDRESS] })
+    await sync(ownLater)
+    expect((await bodyOf(ownLater.messageId ?? '')).body?.visibility).toBe(
+      'private',
+    )
   })
 })

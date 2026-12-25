@@ -98,7 +98,6 @@ Import, from putting the fund's export through the wizard:
 
 Mail, meetings and files:
 
-9. A Gmail, Calendar or Drive plugin binds one connection for the whole workspace. Only the keyed recorders run once per member. A second member cannot sync their own mailbox today.
 10. The ingress cannot check Fathom's webhook signature, so Fathom is poll only. The choice made: leave it. A poll every fifteen minutes is soon enough for a meeting's notes, and checking Fathom's signature is new work in the ingress.
 11. A meeting between members only is never filed, whatever its title names. The investment committee on a deal does not reach the deal's record. The decision ledger says a meeting is filed when an attendee or its title resolves to a record, and the code files on attendees alone.
 12. A meeting stands on a company's record only when somebody from the company is in it. A reference call with a customer, held about the company, lands on the customer.
@@ -119,6 +118,7 @@ Fixed on this branch:
 - The label picks were not kept for the next pass. A new Spaces column now arrives with every label an earlier committed import took to a space already picked, so a second sheet asks only about labels the first never saw.
 - Fathom has no folders, so every meeting a member's key could read was shared with the workspace, their one-to-ones with a colleague included. Fathom is now asked only for meetings with somebody from outside, and one that answers internal anyway is left where it is. The choice made: no tick for internal meetings, because the calendar does not file a meeting among the team either. A recording a teammate shared with the member inside Fathom still comes in on the member's key.
 - A deal's context held nothing of its company. Mail and meetings stand on the company and its people, and a space holds the company, so an assistant asked whether a deal was ready for committee read the deal's stage and none of what was said or what its space asks. A deal now reads its company's filings and its company's and people's conversations as its own. The choice made: read through the company, and do not file every deal in a space, because a company is what a space holds.
+- A Gmail or Calendar plugin bound one connection for the whole workspace, so a second member could not sync their own mailbox. Every member's Gmail and Calendar now syncs on its own connection, from its own cursor and with its own mail settings, as the recorders already did, and the mailbox that was bound keeps its place without syncing again. The choices made: an email two members hold is one email, and the second holder is given leave to read it, since they hold it themselves; an email one member holds stays private to them; a send leaves from the sender's own mailbox; an event on two calendars is one meeting; when the bound mailbox is disconnected another member's takes its place, so the rest keep syncing. Drive already read each linked folder with the connection of the member who linked it. The mailboxes journey proves each of these with a second member.
 
 Looked into and found sound:
 

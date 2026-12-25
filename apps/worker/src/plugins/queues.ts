@@ -1,5 +1,5 @@
 import { Duration, Effect, Layer, Result, Schema } from 'effect'
-import { and, asc, eq, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm'
 import type { PgBoss } from 'pg-boss'
 import { workDraining } from '../drain'
 import { db } from '@spaces/db'
@@ -63,6 +63,7 @@ import type {
   JobRunLedger,
   JobTx,
 } from '../run-job'
+import { productOfPlugin } from '#web/lib/connections/products'
 import { costOf, creditDefaults, guardAction } from './credit'
 import type { CreditPolicy } from './credit'
 import type { JobInput, JobOutput } from './host'
@@ -115,10 +116,11 @@ export type PluginQueue = {
   /** The manifest's defaults for the credit guard's two settings. */
   readonly credit: CreditPolicy
   /**
-   * The provider whose members each key their own connection: a
-   * schedule job then runs once per such connection. Null for every other.
+   * The connections a schedule job runs once per: each member's own, of this
+   * provider and, for a product's plugin, that product. Null for a plugin
+   * that runs once on its row's one connection.
    */
-  readonly keyed: string | null
+  readonly members: MemberConnections | null
   /** An action declaring `input: 'payload'`: handed the host's payload, never credit-guarded. */
   readonly payload: boolean
 }
@@ -176,6 +178,31 @@ export const durationMs = (text: string): number => {
 }
 
 /**
+ * Whose connections a schedule job runs once per. `product` null is every
+ * product of the provider: a keyed provider has one.
+ */
+export type MemberConnections = {
+  readonly provider: string
+  readonly product: string | null
+}
+
+/**
+ * The members' connections a manifest's schedule jobs run on: a keyed
+ * provider's, or the product's when the plugin is the one a provider
+ * product syncs through (Gmail, Calendar), so every member's own account
+ * syncs and not only the one the row binds.
+ */
+export const memberConnectionsOf = (
+  manifest: Manifest,
+): MemberConnections | null => {
+  const keyed = keyedProviderOf(manifest)
+  if (keyed !== null) return { provider: keyed, product: null }
+  const provider = manifest.requires?.connection?.provider
+  const owned = productOfPlugin(manifest.id)
+  return provider !== undefined && owned?.provider === provider ? owned : null
+}
+
+/**
  * The queues a manifest declares, one per job. `jobs` is the bundle's job
  * exports, where an action job's `cost` hook lives; without them every job
  * is guarded as one with no `cost` hook.
@@ -185,7 +212,7 @@ export const pluginQueues = (
   jobs: { readonly [name: string]: unknown } = {},
 ): ReadonlyArray<PluginQueue> => {
   const credit = creditDefaults(manifest)
-  const keyed = keyedProviderOf(manifest)
+  const members = memberConnectionsOf(manifest)
   return Object.entries(manifest.jobs).map(([job, declared]) => ({
     queue: pluginQueueName(manifest.id, job, declared.interactive === true),
     plugin: manifest.id,
@@ -196,7 +223,7 @@ export const pluginQueues = (
         ? costOf(jobs[job])
         : null,
     credit,
-    keyed,
+    members,
     payload: declared.trigger === 'action' && declared.input === 'payload',
   }))
 }
@@ -319,7 +346,7 @@ const writeCursor = async (
     .where(eq(integration.id, integrationId))
 }
 
-/** One member's keyed connection a run serves. */
+/** One member's connection a run serves. */
 type MemberConnection = {
   readonly id: string
   readonly createdAt: Date
@@ -330,7 +357,29 @@ type MemberConnection = {
 export const memberCursorKey = (job: string, connectionId: string): string =>
   `${job}@${connectionId}`
 
-const memberConnections = (provider: string, job: string) =>
+/**
+ * Where one member's run resumes, and the key a carried cursor leaves:
+ * - its own key once it has one;
+ * - else, for the connection the row binds, the row's one cursor — the
+ *   cursor every run used before each member ran on their own — so an
+ *   upgrade re-syncs nothing; the close moves it under the member's key;
+ * - else null: the member's first run, from their `connectedAt`.
+ */
+export const memberCursorOf = (
+  cursors: { readonly [key: string]: string | null },
+  job: string,
+  connectionId: string,
+  boundConnectionId: string | null,
+): { readonly cursor: string | null; readonly carried: boolean } => {
+  const key = memberCursorKey(job, connectionId)
+  if (Object.hasOwn(cursors, key))
+    return { cursor: cursors[key] ?? null, carried: false }
+  if (connectionId === boundConnectionId && Object.hasOwn(cursors, job))
+    return { cursor: cursors[job] ?? null, carried: true }
+  return { cursor: null, carried: false }
+}
+
+const memberConnections = (members: MemberConnections, job: string) =>
   Effect.tryPromise({
     try: (): Promise<Array<MemberConnection>> =>
       db
@@ -342,7 +391,10 @@ const memberConnections = (provider: string, job: string) =>
         .from(accountConnection)
         .where(
           and(
-            eq(accountConnection.provider, provider),
+            eq(accountConnection.provider, members.provider),
+            members.product === null
+              ? undefined
+              : eq(accountConnection.product, members.product),
             eq(accountConnection.status, 'active'),
           ),
         )
@@ -353,15 +405,23 @@ const memberConnections = (provider: string, job: string) =>
       }),
   })
 
-const readCursors = (integrationId: string, job: string) =>
+const readRow = (integrationId: string, job: string) =>
   Effect.tryPromise({
-    try: async () =>
-      (
+    try: async () => {
+      const row = (
         await db
-          .select({ cursors: integration.cursors })
+          .select({
+            cursors: integration.cursors,
+            connectionId: integration.connectionId,
+          })
           .from(integration)
           .where(eq(integration.id, integrationId))
-      ).at(0)?.cursors ?? {},
+      ).at(0)
+      return {
+        cursors: row?.cursors ?? {},
+        connectionId: row?.connectionId ?? null,
+      }
+    },
     catch: (error) =>
       new JobRetryable({
         reason: `could not read the ${job} cursors: ${causeText(error)}`,
@@ -369,35 +429,95 @@ const readCursors = (integrationId: string, job: string) =>
   })
 
 /**
- * A keyed plugin's schedule run: the job once per member's active
- * connection, on ports bound to it, each from its own cursor and with its own
- * settings and `connectedAt`.
- * - A member whose run fails for good — their key refused, which the host
+ * Refuses a payload action named onto a connection this plugin does not run
+ * on: another provider's or product's, or one whose grant is gone.
+ */
+const memberConnectionFor = (plan: PluginQueue, connectionId: string) =>
+  Effect.gen(function* () {
+    const members = plan.members
+    const held =
+      members === null
+        ? []
+        : yield* Effect.tryPromise({
+            try: () =>
+              db
+                .select({ id: accountConnection.id })
+                .from(accountConnection)
+                .where(
+                  and(
+                    eq(accountConnection.id, connectionId),
+                    eq(accountConnection.provider, members.provider),
+                    members.product === null
+                      ? undefined
+                      : eq(accountConnection.product, members.product),
+                    ne(accountConnection.status, 'revoked'),
+                  ),
+                ),
+            catch: (error) =>
+              new JobRetryable({
+                reason: `could not read connection ${connectionId}: ${causeText(error)}`,
+              }),
+          })
+    if (held.length === 0)
+      return yield* new JobPermanent({
+        reason: `${plan.queue} does not run on connection ${connectionId}`,
+      })
+  })
+
+/** Drops one job's key from `integration.cursors`. */
+const dropCursor = async (
+  tx: JobTx,
+  integrationId: string,
+  job: string,
+): Promise<void> => {
+  await tx
+    .update(integration)
+    .set({
+      cursors: sql`coalesce(${integration.cursors}, '{}'::jsonb) - ${job}::text`,
+    })
+    .where(eq(integration.id, integrationId))
+}
+
+/**
+ * A schedule run once per member's active connection, on ports bound to
+ * it, each from its own cursor and with its own settings and `connectedAt`:
+ * a keyed recorder's key, or a Gmail or Calendar account.
+ * - A member whose run fails for good — their grant refused, which the host
  *   marks on their connection — is named in the summary; the others run,
- *   and only the members that succeeded advance.
+ *   and only the members that succeeded advance and are stamped synced.
  * - A retryable failure fails the whole run: the queue retries it, and every
  *   lane the job writes through is keyed, so a member already done is a
  *   no-op the second time.
  */
-export const runKeyedSchedule = (
+export const runMemberSchedule = (
   integrationId: string,
   plan: PluginQueue,
-  provider: string,
+  members: MemberConnections,
   invoke: Invoke,
 ) =>
   Effect.gen(function* () {
-    const members = yield* memberConnections(provider, plan.job)
-    const cursors = yield* readCursors(integrationId, plan.job)
-    const next: Array<{ key: string; cursor: string | null }> = []
+    const connections = yield* memberConnections(members, plan.job)
+    const row = yield* readRow(integrationId, plan.job)
+    const next: Array<{
+      key: string
+      cursor: string | null
+      connectionId: string
+    }> = []
+    let carried = false
     const lines: Array<string> = []
-    for (const member of members) {
+    for (const member of connections) {
       const key = memberCursorKey(plan.job, member.id)
-      const cursor = Object.hasOwn(cursors, key) ? cursors[key] : null
+      const from = memberCursorOf(
+        row.cursors,
+        plan.job,
+        member.id,
+        row.connectionId,
+      )
       const out = yield* invoke(
         integrationId,
         plan.job,
         {
-          cursor,
+          cursor: from.cursor,
           connectedAt: member.createdAt.toISOString(),
           connection: { settings: jsonRecord(member.settings) },
         },
@@ -416,15 +536,31 @@ export const runKeyedSchedule = (
         lines.push(`${member.id}: ${plan.queue} returned no { nextCursor }`)
         continue
       }
-      next.push({ key, cursor: out.value.nextCursor })
+      if ('cursorInvalid' in out.value)
+        lines.push(
+          `${member.id}: cursor invalid, cleared: ${out.value.cursorInvalid}`,
+        )
+      if (from.carried) carried = true
+      next.push({ key, cursor: out.value.nextCursor, connectionId: member.id })
     }
     const result: JobClose = {
-      summary: `${next.length} of ${members.length} connections synced${
+      summary: `${next.length} of ${connections.length} connections synced${
         lines.length === 0 ? '' : `; ${lines.join('; ')}`
       }`,
       close: async (tx) => {
         for (const n of next)
           await writeCursor(tx, integrationId, n.key, n.cursor)
+        if (carried) await dropCursor(tx, integrationId, plan.job)
+        if (next.length > 0)
+          await tx
+            .update(accountConnection)
+            .set({ lastSyncAt: new Date() })
+            .where(
+              inArray(
+                accountConnection.id,
+                next.map((n) => n.connectionId),
+              ),
+            )
       },
     }
     return result
@@ -437,8 +573,15 @@ export const runKeyedSchedule = (
 // The data shapes below, the tick's and the webhook's are exported for their
 // characterisation table; the JobDefs that decode them are built per plugin.
 export const actionData = Schema.Struct({ entityId: uuid })
-/** What the host sends a payload action: its own caller's prepared input. */
-export const payloadActionData = Schema.Struct({ payload: jsonObject })
+/**
+ * What the host sends a payload action: its own caller's prepared input,
+ * and the member's connection it runs on (a send from their own mailbox);
+ * without one, the row's.
+ */
+export const payloadActionData = Schema.Struct({
+  payload: jsonObject,
+  connectionId: Schema.optionalKey(uuid),
+})
 export const scheduleData = emptyObject
 /** What core's dispatcher sends, one shape per `DOMAIN_EVENTS` name. */
 const eventBase = {
@@ -766,7 +909,19 @@ const workPlan = (
             ...common(plan),
             schema: payloadActionData,
             run: (data) =>
-              invoke(integrationId, plan.job, data).pipe(Effect.asVoid),
+              data.connectionId === undefined
+                ? invoke(integrationId, plan.job, data).pipe(Effect.asVoid)
+                : memberConnectionFor(plan, data.connectionId).pipe(
+                    Effect.andThen(
+                      invoke(
+                        integrationId,
+                        plan.job,
+                        { payload: data.payload },
+                        data.connectionId,
+                      ),
+                    ),
+                    Effect.asVoid,
+                  ),
             refs: () => integrationRef,
           },
           concurrency,
@@ -800,8 +955,8 @@ const workPlan = (
           ...common(plan),
           schema: scheduleData,
           run: () =>
-            plan.keyed !== null
-              ? runKeyedSchedule(integrationId, plan, plan.keyed, invoke)
+            plan.members !== null
+              ? runMemberSchedule(integrationId, plan, plan.members, invoke)
               : Effect.gen(function* () {
                   const input = yield* readScheduleInput(
                     integrationId,

@@ -29,6 +29,7 @@ import { remoteBytesSql } from '#/lib/arrival/mail-attachments'
 import type { RemoteBytes } from '#/lib/documents/files-tab'
 import { sanitizeEmailHtml } from '#/lib/email/sanitize'
 import { viewerSelf } from '#/lib/timeline/record'
+import { PRODUCTS } from '#/lib/connections/products'
 import { emailPrivacyProgram } from './email-privacy'
 import type { EmailPrivacy } from './email-privacy'
 
@@ -44,6 +45,23 @@ import type { EmailPrivacy } from './email-privacy'
  *   line's preview passes the same `canRead`, so a private sibling shows
  *   its sender and date and nothing of its body.
  */
+
+/**
+ * The address of the mailbox a synced email came through: its body's
+ * owner's Gmail account — the one the row binds first, when they hold two.
+ * Null on every other lane. Read inside a query joining `note` and
+ * `integration` on the email.
+ */
+const mailboxAddressSql = sql<
+  string | null
+>`case when ${integration.capabilityId} = ${PRODUCTS.google.gmail.plugin} then (
+  select ma.external_email from ${accountConnection} ma
+  where ma.user_id = ${note.authorId}
+    and ma.provider = 'google'
+    and ma.product = 'gmail'
+  order by (ma.id = ${integration.connectionId}) desc, ma.created_at
+  limit 1
+) end`
 
 export class EmailReadFailed extends Schema.TaggedError<EmailReadFailed>()(
   'EmailReadFailed',
@@ -220,7 +238,7 @@ export const emailDetailProgram = Effect.fn('emailDetailProgram')(function* (
         noteId: interaction.noteId,
         messageId: interaction.messageId,
         lane: integration.capabilityId,
-        mailbox: accountConnection.externalEmail,
+        mailbox: mailboxAddressSql,
         bodyMd: note.bodyMd,
         visibility: note.visibility,
         authorId: note.authorId,
@@ -231,10 +249,6 @@ export const emailDetailProgram = Effect.fn('emailDetailProgram')(function* (
       .leftJoin(note, eq(note.entityId, interaction.noteId))
       .leftJoin(user, eq(user.id, note.authorId))
       .leftJoin(integration, eq(integration.id, interaction.sourceRef))
-      .leftJoin(
-        accountConnection,
-        eq(accountConnection.id, integration.connectionId),
-      )
       .where(and(eq(interaction.id, id), eq(interaction.kind, 'email'))),
   )).at(0)
   if (!row) return yield* new EmailNotFound({ id })
@@ -453,7 +467,7 @@ const threadOf = Effect.fn('emailThread')(function* (
         id: interaction.id,
         occurredAt: interaction.occurredAt,
         meta: interaction.meta,
-        mailbox: accountConnection.externalEmail,
+        mailbox: mailboxAddressSql,
         bodyMd: note.bodyMd,
         visibility: note.visibility,
         authorId: note.authorId,
@@ -469,10 +483,6 @@ const threadOf = Effect.fn('emailThread')(function* (
       .leftJoin(note, eq(note.entityId, interaction.noteId))
       .leftJoin(user, eq(user.id, note.authorId))
       .leftJoin(integration, eq(integration.id, interaction.sourceRef))
-      .leftJoin(
-        accountConnection,
-        eq(accountConnection.id, integration.connectionId),
-      )
       .where(
         and(
           eq(interaction.threadId, threadId),

@@ -15,6 +15,7 @@ import {
 import { emailOpenedToWorkspaceSql } from '@spaces/core/writes/read/can-read-sql'
 import { db } from '@spaces/db'
 import {
+  accountConnection,
   emailGrant,
   emailVisibility,
   entity,
@@ -26,7 +27,7 @@ import {
   objectDef,
 } from '@spaces/db/schema'
 import { user } from '@spaces/db/schema/auth'
-import { syncedMailSettingsOf } from '#/lib/arrival/synced-settings'
+import { mailboxSettingsOf } from '#/lib/arrival/synced-settings'
 import { PRODUCTS } from '#/lib/connections/products'
 
 /**
@@ -121,32 +122,56 @@ const query = <T>(run: () => Promise<T>) =>
 const MAIL_SYNC = PRODUCTS.google.gmail.plugin
 
 /**
+ * A grant the owner made, not one a member holds because their own mailbox
+ * holds the email too (`granted_by` is the grantee): only the first is the
+ * owner's to list or take back.
+ */
+const sharedByOwner = ne(emailGrant.grantedBy, emailGrant.userId)
+
+/**
  * The mail-sync mailbox an email came through, when its setting shares every
  * body; null for one that keeps bodies private, or mail that came another way
- * (forwarded, logged).
+ * (forwarded, logged). The mailbox is the body's owner's: a member's Gmail
+ * connection, with its own settings.
  */
 const sharingMailbox = Effect.fn('sharingMailbox')(function* (
   interactionId: string,
 ) {
-  const row = (yield* query(() =>
+  const rows = yield* query(() =>
     db
       .select({
         config: integration.config,
-        connectionId: integration.connectionId,
+        boundConnectionId: integration.connectionId,
+        connectionId: accountConnection.id,
+        settings: accountConnection.settings,
       })
       .from(interaction)
       .innerJoin(integration, eq(integration.id, interaction.sourceRef))
+      .innerJoin(note, eq(note.entityId, interaction.noteId))
+      .innerJoin(
+        accountConnection,
+        and(
+          eq(accountConnection.userId, note.authorId),
+          eq(accountConnection.provider, 'google'),
+          eq(accountConnection.product, 'gmail'),
+        ),
+      )
       .where(
         and(
           eq(interaction.id, interactionId),
           eq(integration.capabilityId, MAIL_SYNC),
         ),
-      ),
-  )).at(0)
-  if (row === undefined || row.connectionId === null) return null
-  return syncedMailSettingsOf(row.config).shareBodies
-    ? { connectionId: row.connectionId }
-    : null
+      )
+      .orderBy(asc(accountConnection.createdAt)),
+  )
+  const sharing = rows.find(
+    (row) =>
+      mailboxSettingsOf(
+        { id: row.connectionId, settings: row.settings },
+        { connectionId: row.boundConnectionId, config: row.config },
+      ).shareBodies,
+  )
+  return sharing === undefined ? null : { connectionId: sharing.connectionId }
 })
 
 /**
@@ -248,7 +273,7 @@ export const emailPrivacyProgram = Effect.fn('emailPrivacyProgram')(function* (
       .select({ id: user.id, name: user.name })
       .from(emailGrant)
       .innerJoin(user, eq(user.id, emailGrant.userId))
-      .where(eq(emailGrant.interactionId, email.id))
+      .where(and(eq(emailGrant.interactionId, email.id), sharedByOwner))
       .orderBy(asc(user.name)),
   )
   const mine = viewer.id === email.owner.id
@@ -394,12 +419,13 @@ export const setEmailAudienceProgram = Effect.fn('setEmailAudienceProgram')(
         await tx
           .delete(emailGrant)
           .where(
-            members.length === 0
-              ? eq(emailGrant.interactionId, email.id)
-              : and(
-                  eq(emailGrant.interactionId, email.id),
-                  notInArray(emailGrant.userId, members),
-                ),
+            and(
+              eq(emailGrant.interactionId, email.id),
+              sharedByOwner,
+              members.length === 0
+                ? undefined
+                : notInArray(emailGrant.userId, members),
+            ),
           )
         if (members.length > 0)
           await tx

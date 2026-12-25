@@ -80,8 +80,9 @@ export async function countMembersConnected(
  *   null, so they read as copies with no live source. One whose file was
  *   never kept here (a synced email's attachment) turns
  *   `external_status: gone`: its text stays, its file is out of reach.
- * - An integration bound to it loses its grant (`connection_id` null) and
- *   answers NotConnected until it is bound again.
+ * - An integration bound to it is bound to another member's account of the
+ *   same product, when there is one; with none it loses its grant
+ *   (`connection_id` null) and answers NotConnected until it is bound again.
  * - A folder binding on it pauses, naming who disconnected, until someone
  *   re-binds it with their own connection; nothing it copied is deleted.
  */
@@ -93,7 +94,11 @@ export async function forgetConnection(
   return handle.transaction(async (tx) => {
     const owned = (
       await tx
-        .select({ id: accountConnection.id })
+        .select({
+          id: accountConnection.id,
+          provider: accountConnection.provider,
+          product: accountConnection.product,
+        })
         .from(accountConnection)
         .where(
           and(
@@ -114,9 +119,21 @@ export async function forgetConnection(
         externalStatus: sql`case when ${document.blobSha} is null then 'gone'::external_status else ${document.externalStatus} end`,
       })
       .where(eq(document.connectionId, connectionId))
+    // Another member's account of the same product takes its place, the
+    // oldest first, as the next connect would have bound it.
     await tx
       .update(integration)
-      .set({ connectionId: null })
+      .set({
+        connectionId: sql`(
+          select other.id from ${accountConnection} other
+          where other.provider = ${owned.provider}
+            and other.product = ${owned.product}
+            and other.id <> ${connectionId}
+            and other.status <> 'revoked'
+          order by other.created_at, other.id
+          limit 1
+        )`,
+      })
       .where(eq(integration.connectionId, connectionId))
     await tx
       .delete(accountConnection)
