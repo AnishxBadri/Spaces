@@ -190,7 +190,7 @@ export function MailSyncSettings({
       if (added.length > 0) {
         const ok = await confirm({
           title: `Stop syncing ${added.join(', ')}?`,
-          body: 'Emails already synced that match are removed from Spaces. Files that came with them stay.',
+          body: 'Emails this mailbox synced that match are removed from Spaces, unless another member’s mailbox holds them too. Files that came with them stay.',
           action: 'Save',
         })
         if (!ok) throw new Error('Nothing saved')
@@ -217,7 +217,7 @@ export function MailSyncSettings({
     if (next) {
       const ok = await confirm({
         title: 'Show this mailbox’s email bodies to the workspace?',
-        body: 'Every member can read the bodies already synced and those to come. Subject, people and date are visible either way.',
+        body: 'Every member can read the bodies this mailbox synced and those to come. Subject, people and date are visible either way.',
         action: 'Share',
       })
       if (!ok) return
