@@ -23,15 +23,16 @@ test('a calendar event becomes a meeting on the company, and the recorder’s no
   await simPage.goto(`${sim.url}/settings/meeting-notes`)
   await simPage.getByLabel('Granola API key').fill('grn_fake_member_key')
   await simPage.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(simPage.getByRole('checkbox', { name: 'Deals' })).toBeVisible()
-  // Each tick saves by itself; the next waits for the first to show.
-  await simPage.getByRole('checkbox', { name: 'Deals' }).click()
-  await expect(simPage.getByRole('checkbox', { name: 'Deals' })).toBeChecked()
+  const deals = simPage.getByRole('checkbox', { name: 'Deals' })
   const transcript = simPage.getByRole('checkbox', {
     name: 'Granola transcript',
   })
+  await deals.click()
   await transcript.click()
-  await expect(transcript).toBeChecked()
+  await expect(async () => {
+    await expect(deals).toBeChecked()
+    await expect(transcript).toBeChecked()
+  }).toPass()
 
   sim.world([
     {

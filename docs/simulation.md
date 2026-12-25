@@ -91,7 +91,6 @@ Mail, meetings and files:
 9. A Gmail, Calendar or Drive plugin binds one connection for the whole workspace. Only the keyed recorders run once per member. A second member cannot sync their own mailbox today.
 10. An email's body is never embedded, so search by meaning cannot reach mail. That may be intended. No document says so.
 11. Fathom has no folders, so every meeting its key can read is shared with the workspace. The ingress cannot check Fathom's webhook signature, so Fathom is poll only.
-12. Two option changes made within one render on Meeting notes overwrite each other. Only a script is that fast.
 
 Enrichment:
 
@@ -114,6 +113,7 @@ Looked into and found sound:
 - A deck that arrives by mail gets a kind proposed and is not read into fields. Reading a deck is something a person presses. No journey presses it yet.
 - Apollo's answer for one well-known space company's domain described a 57-person firm in another industry. The answer names the same domain, so the record is wrong at Apollo and nothing in it says so. Enrichment fills blanks only and keeps the receipt, which is the defence there is.
 - Meeting notes held two ticks named "Transcript" once two recorders were connected. Each recorder's ticks and its Disconnect are now named for the recorder.
+- Two option changes made on Meeting notes before the first save returned overwrote each other. Each save is now built from the latest settings and the saves run in order.
 
 Limits of the fakes, so nobody mistakes them for coverage:
 

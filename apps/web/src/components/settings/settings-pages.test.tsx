@@ -3225,6 +3225,27 @@ describe('Meeting notes, by p-M-0 05', () => {
     expect(transcript?.closest('label')?.textContent).toBe('Transcript')
   })
 
+  it('two changes made before the first save returns both reach the server', async () => {
+    await mount('/settings/meeting-notes')
+    const tick = (name: string) =>
+      document.querySelector<HTMLElement>(`button[aria-label="${name}"]`)
+    await act(async () => {
+      tick('Granola typed notes')?.click()
+      tick('Portfolio')?.click()
+      // Both saves, queued one after the other, and the reload after each.
+      for (let i = 0; i < 10; i++) await Promise.resolve()
+    })
+    const saved = writes.saveRecorderSettings.mock.calls.map(
+      ([arg]) => arg.data,
+    )
+    expect(saved.at(-1)).toEqual({
+      connectionId: GRANOLA,
+      folderIds: ['fld_deals', 'fld_portfolio'],
+      typedNotes: true,
+      transcript: false,
+    })
+  })
+
   it('takes the key write-only, in a password field', async () => {
     await mount('/settings/meeting-notes')
     const field = document.querySelector('input[aria-label="Granola API key"]')

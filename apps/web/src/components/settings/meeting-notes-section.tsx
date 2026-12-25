@@ -1,5 +1,5 @@
 import { Link, useRouter } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import {
   SETTINGS_LINK,
@@ -76,6 +76,20 @@ function statusOf(
   }
 }
 
+type RecorderSettings = {
+  folderIds: Array<string>
+  typedNotes: boolean
+  transcript: boolean
+}
+
+function settingsOf(account: RecorderAccountView): RecorderSettings {
+  return {
+    folderIds: (account.folders ?? []).filter((f) => f.ticked).map((f) => f.id),
+    typedNotes: account.typedNotes,
+    transcript: account.transcript,
+  }
+}
+
 function RecorderAccount({ account }: { account: RecorderAccountView }) {
   const router = useRouter()
   const { now } = useClock()
@@ -83,44 +97,54 @@ function RecorderAccount({ account }: { account: RecorderAccountView }) {
   const entry = KEYED_PROVIDERS[account.provider]
   const label = entry.label
   const status = statusOf(account, now)
-  const ticked = new Set(
-    (account.folders ?? []).filter((f) => f.ticked).map((f) => f.id),
-  )
+  // Each change builds on the settings as the reader last left them, not on
+  // the render it was clicked in, and the saves run one after another. Two
+  // changes made before the first save returns then both land, and the last
+  // save to arrive carries every change.
+  const latest = useRef(settingsOf(account))
+  const queue = useRef<Promise<void>>(Promise.resolve())
+  const inFlight = useRef(0)
+  useEffect(() => {
+    if (inFlight.current === 0) latest.current = settingsOf(account)
+  }, [account])
 
-  async function save(
-    next: {
-      folderIds: Array<string>
-      typedNotes: boolean
-      transcript: boolean
-    },
+  function change(
+    edit: (settings: RecorderSettings) => RecorderSettings,
     done: string,
   ) {
+    const next = edit(latest.current)
+    latest.current = next
+    inFlight.current += 1
     setPending(true)
-    try {
-      await saveRecorderSettings({
-        data: { connectionId: account.connectionId, ...next },
-      })
-      toast(done)
-      await router.invalidate()
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not save')
-    } finally {
-      setPending(false)
-    }
-  }
-
-  const current = {
-    folderIds: [...ticked],
-    typedNotes: account.typedNotes,
-    transcript: account.transcript,
+    queue.current = queue.current.then(async () => {
+      try {
+        await saveRecorderSettings({
+          data: { connectionId: account.connectionId, ...next },
+        })
+        toast(done)
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'Could not save')
+      }
+      inFlight.current -= 1
+      if (inFlight.current === 0) setPending(false)
+      // Also after a refusal, so the page settles on what the server holds.
+      // Nothing here may reject, or every later save in the queue is skipped.
+      try {
+        await router.invalidate()
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'Could not reload')
+      }
+    })
   }
 
   function tickFolder(id: string, name: string, next: boolean) {
-    const folderIds = next
-      ? [...ticked, id]
-      : [...ticked].filter((f) => f !== id)
-    void save(
-      { ...current, folderIds },
+    change(
+      (s) => ({
+        ...s,
+        folderIds: next
+          ? [...s.folderIds.filter((f) => f !== id), id]
+          : s.folderIds.filter((f) => f !== id),
+      }),
       next
         ? `${name} shared with the workspace`
         : `${name} unshared · its notes leave on the next sync`,
@@ -211,8 +235,8 @@ function RecorderAccount({ account }: { account: RecorderAccountView }) {
               disabled={pending}
               aria-label={`${label} typed notes`}
               onCheckedChange={(next) =>
-                void save(
-                  { ...current, typedNotes: next },
+                change(
+                  (s) => ({ ...s, typedNotes: next }),
                   next ? 'Typed notes on' : 'Typed notes off',
                 )
               }
@@ -226,8 +250,8 @@ function RecorderAccount({ account }: { account: RecorderAccountView }) {
             disabled={pending}
             aria-label={`${label} transcript`}
             onCheckedChange={(next) =>
-              void save(
-                { ...current, transcript: next },
+              change(
+                (s) => ({ ...s, transcript: next }),
                 next ? 'Transcripts on' : 'Transcripts off',
               )
             }
