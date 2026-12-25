@@ -157,7 +157,6 @@ test('the old export goes in as companies, its labels folded into spaces', async
       if (space !== undefined) wanted.set(label.toLowerCase(), space.name)
     }
   let picks = 0
-  let lost = 0
   for (const [label, space] of wanted) {
     const picker = page
       .getByRole('region', { name: 'Labels in G · Industry' })
@@ -165,26 +164,20 @@ test('the old export goes in as companies, its labels folded into spaces', async
         name: new RegExp(`^Space for ${escaped(label)}$`, 'i'),
       })
     if ((await picker.innerText()).trim() === space) continue
-    // A pick that does not hold is made again, and counted: the wizard
-    // saves each one, and a save that loses its pick is a finding.
-    for (let attempt = 0; ; attempt++) {
-      await picker.click()
-      await page.getByRole('option', { name: space, exact: true }).click()
-      const held = await expect(picker)
-        .toHaveText(space, { timeout: 5000 })
-        .then(
-          () => true,
-          () => false,
-        )
-      if (held) break
-      lost++
-      if (attempt === 2)
-        throw new Error(`[fund] "${label}" would not take ${space}`)
-    }
+    // The last picker's list fades out after its choice. Wait for it to be
+    // gone, or this click can land in that list and choose for the wrong
+    // label.
+    await expect(page.getByRole('listbox')).toHaveCount(0)
+    await picker.click()
+    await page
+      .getByRole('listbox')
+      .getByRole('option', { name: space, exact: true })
+      .click()
+    await expect(picker).toHaveText(space)
     picks++
   }
   console.log(
-    `[fund] ${wanted.size} labels: ${picks} picked by hand, ${wanted.size - picks} fitted by name, ${lost} picks lost and made again`,
+    `[fund] ${wanted.size} labels: ${picks} picked by hand, ${wanted.size - picks} fitted by name`,
   )
 
   await page.getByRole('button', { name: 'Continue' }).click()
@@ -317,5 +310,51 @@ test('the deals go in on their companies, staged and owned', async ({
     expect(held.byStage.get(stage), stage).toBe(count)
   for (const [email, count] of fund.expected.byOwner)
     expect(held.byOwner.get(email), email).toBe(count)
+  expect(await sim.failedRuns()).toEqual([])
+})
+
+test('the side sheet of startup names meets the companies already there', async ({
+  sim,
+  simPage: page,
+}) => {
+  test.setTimeout(20 * 60_000)
+  await upload(
+    page,
+    sim.url,
+    { name: 'startups-to-watch.csv', csv: fund.namesCsv },
+    'Companies',
+  )
+  await mapColumn(page, 'A · Startup', /^Name/)
+  // Its sectors are the same hand-typed labels; folding them is the
+  // companies pass again, so this pass leaves them out.
+  await mapColumn(page, 'B · Sector', /^Skip/)
+  const plan = await commit(page, sim.db)
+  await sim.settle()
+  // What the sheet did to the companies already here. A name the workspace
+  // holds, typed exactly, should not become a second company; this counts
+  // how many did, and how many pairs the duplicate scan then offers.
+  const exact = fund.names.filter(
+    (row) => row.alreadyADeal && fund.deals.some((d) => d.company === row.name),
+  ).length
+  const after = await sim.db(async (client) => ({
+    twins:
+      (
+        await client.query<{ n: number }>(
+          `select count(*)::int as n from (
+             select canonical_name from entity
+              where kind = 'company' and merged_into_id is null
+              group by canonical_name having count(*) > 1) t`,
+        )
+      ).rows.at(0)?.n ?? 0,
+    candidates:
+      (
+        await client.query<{ n: number }>(
+          'select count(*)::int as n from duplicate_candidate',
+        )
+      ).rows.at(0)?.n ?? 0,
+  }))
+  console.log(
+    `[fund] names plan: ${plan} for ${fund.names.length} rows; ${exact} rows name a company already here exactly, ${after.twins} names now belong to two companies, ${after.candidates} duplicate pairs offered`,
+  )
   expect(await sim.failedRuns()).toEqual([])
 })

@@ -48,19 +48,19 @@ The web row matters most. The URL guard still refuses what it refuses live, then
 
 ## Journeys
 
-| Journey    | What it proves                                                                                                         |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------- |
-| ai         | a model and embeddings set up in Settings summarise an email, embed a deck, find it by meaning and answer in Ask       |
-| drive      | a folder linked to a company brings its files and their text; a file added, renamed and deleted is followed            |
-| email      | a founder's email makes the company and the person, and its deck is extracted and private                              |
-| enrichment | Enrich asks Apollo, fills the record, spends one credit, and a second press spends none                                |
-| fathom     | a Fathom recording joins the calendar's meeting by time and attendees                                                  |
-| feeds      | a site's address becomes a feed, and a later headline arrives at the next poll                                         |
-| fund       | seven people join by invite, twelve spaces are made, and the export goes in as companies, people and deals             |
-| mcp        | an assistant on a token reads, offers a memory that waits in Review, writes a task; a read-only token writes nothing   |
-| meetings   | a calendar event becomes a meeting, and the Granola note joins it                                                      |
-| privacy    | a teammate sees an email on the record but not its body, in the thread or in search, until its owner shares their mail |
-| reply      | a reply written on the record is sent and comes back onto its thread                                                   |
+| Journey    | What it proves                                                                                                                            |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| ai         | a model and embeddings set up in Settings summarise an email, embed a deck, find it by meaning and answer in Ask                          |
+| drive      | a folder linked to a company brings its files and their text; a file added, renamed and deleted is followed                               |
+| email      | a founder's email makes the company and the person, and its deck is extracted and private                                                 |
+| enrichment | Enrich asks Apollo, fills the record, spends one credit, and a second press spends none                                                   |
+| fathom     | a Fathom recording joins the calendar's meeting by time and attendees                                                                     |
+| feeds      | a site's address becomes a feed, and a later headline arrives at the next poll                                                            |
+| fund       | seven people join by invite, twelve spaces are made, the export goes in as companies, people and deals, then a second sheet of bare names |
+| mcp        | an assistant on a token reads, offers a memory that waits in Review, writes a task; a read-only token writes nothing                      |
+| meetings   | a calendar event becomes a meeting, and the Granola note joins it                                                                         |
+| privacy    | a teammate sees an email on the record but not its body, in the thread or in search, until its owner shares their mail                    |
+| reply      | a reply written on the record is sent and comes back onto its thread                                                                      |
 
 The journeys share one workspace and run in name order. That is deliberate. A model set up by the first journey is there for the import, a second recorder is on the page when the first one's journey runs, and the journeys have to hold anyway.
 
@@ -81,7 +81,7 @@ Import, from putting the fund's export through the wizard:
 3. A member column matches on email only. The old tool names its champions, so that column reads 0 of 2,141. 74 deals name two champions and the owner field takes one.
 4. Nothing takes the old tool's created date. Every record is born on import day, and time in stage starts there.
 5. Labels fold into spaces one pick at a time. 147 labels took 135 picks, about a second each. The picks are not kept for the next pass.
-6. One label pick in about 300 did not hold. The picker went back to "No space" after the choice. The journey now picks again and counts how often. It has not happened since, so it is a race I cannot yet reproduce on demand.
+6. A sheet of bare names makes a second company for a name the workspace already holds. The mapping step says "Match on name.", and the plan still reads every row as new. On a 300-deal fund, 42 name-only rows held 11 exact names of existing companies. All 42 were created, 12 names then belonged to two companies, and the duplicate scan offered 47 pairs to merge by hand in Review. This is the case the old tracker forced: a list of startups kept beside the tool.
 7. The preview's head writes "2141 create" and its button writes "Commit 2,141 rows".
 8. The import is fast enough. 2,141 companies commit in about 30 to 45 seconds, 1,237 people in under 20, 2,141 deals in under 20.
 
@@ -120,7 +120,6 @@ Limits of the fakes, so nobody mistakes them for coverage:
 
 - The clock is not wired in, so nothing checks a schedule firing on its own, a token expiring, or a task going overdue.
 - No journey moves a deal through stages, uses the portfolio ledger, or exercises templates, the mandate or Today.
-- The second sheet of startup names exists in the generator and no journey imports it yet. It is the dedupe case: two in five of its names are already deals, retyped with a suffix or in capitals.
 - The fund has no generated timeline yet. The plan is mail and meetings laid around each deal's created date, played through the world file.
 - CI does not run `pnpm sim`. It needs Chromium and the pgvector Postgres the unit job already has.
 - A run against real accounts, to check the fakes against the services, stays a separate local run. It needs a test Google account and its own OAuth client.
