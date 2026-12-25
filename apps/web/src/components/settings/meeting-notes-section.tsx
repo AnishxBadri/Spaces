@@ -160,6 +160,7 @@ function RecorderAccount({ account }: { account: RecorderAccountView }) {
           size="sm"
           variant="outline"
           disabled={pending}
+          aria-label={`Disconnect ${label}`}
           onClick={() => void disconnect()}
         >
           Disconnect
@@ -208,7 +209,7 @@ function RecorderAccount({ account }: { account: RecorderAccountView }) {
             <Checkbox
               checked={account.typedNotes}
               disabled={pending}
-              aria-label="Typed notes"
+              aria-label={`${label} typed notes`}
               onCheckedChange={(next) =>
                 void save(
                   { ...current, typedNotes: next },
@@ -223,7 +224,7 @@ function RecorderAccount({ account }: { account: RecorderAccountView }) {
           <Checkbox
             checked={account.transcript}
             disabled={pending}
-            aria-label="Transcript"
+            aria-label={`${label} transcript`}
             onCheckedChange={(next) =>
               void save(
                 { ...current, transcript: next },

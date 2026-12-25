@@ -27,15 +27,9 @@ test('a calendar event becomes a meeting on the company, and the recorder’s no
   // Each tick saves by itself; the next waits for the first to show.
   await simPage.getByRole('checkbox', { name: 'Deals' }).click()
   await expect(simPage.getByRole('checkbox', { name: 'Deals' })).toBeChecked()
-  // Another recorder on the page has a Transcript tick of its own: this is
-  // the one in the account that holds the Deals folder.
-  const transcript = simPage
-    .locator('div', {
-      has: simPage.getByRole('checkbox', { name: 'Deals' }),
-    })
-    .filter({ has: simPage.getByRole('button', { name: 'Disconnect' }) })
-    .last()
-    .getByRole('checkbox', { name: 'Transcript' })
+  const transcript = simPage.getByRole('checkbox', {
+    name: 'Granola transcript',
+  })
   await transcript.click()
   await expect(transcript).toBeChecked()
 

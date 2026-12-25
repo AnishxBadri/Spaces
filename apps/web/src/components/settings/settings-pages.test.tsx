@@ -16,6 +16,7 @@ import { formValuesOf, settingsFormOf } from '#/lib/integrations/settings-form'
 import { enrichmentSettings } from '#/test/plugin-settings'
 import type * as RouterModule from '@tanstack/react-router'
 import type { RouteComponent } from '@tanstack/react-router'
+import type { MeetingNotesView } from '#/lib/server-fns'
 
 /**
  * The settings pages' behaviour, walked route by route under a
@@ -206,6 +207,7 @@ let root: Root
 
 beforeEach(() => {
   for (const spy of Object.values(writes)) spy.mockClear()
+  meetingNotesLoaded = meetingNotes
   const host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
@@ -231,6 +233,7 @@ const CALENDAR = '00000000-0000-4000-8000-0000000000c2'
 const DRIVE = '00000000-0000-4000-8000-0000000000c3'
 const DEALS_MAIL = '00000000-0000-4000-8000-0000000000c4'
 const GRANOLA = '00000000-0000-4000-8000-0000000000c5'
+const FATHOM = '00000000-0000-4000-8000-0000000000c6'
 
 /** One Granola key with Deals ticked; Granola installed. */
 const meetingNotes = {
@@ -262,6 +265,9 @@ const meetingNotes = {
     },
   ],
 }
+
+/** What the Meeting notes loader hands its page; a test may swap it. */
+let meetingNotesLoaded: MeetingNotesView = meetingNotes
 
 const connection = (
   connectionId: string,
@@ -603,7 +609,7 @@ const loaders: Record<string, () => object> = {
     signature: '',
   }),
   'email-calendar/$connectionId': () => ({ view: accounts }),
-  'meeting-notes': () => meetingNotes,
+  'meeting-notes': () => meetingNotesLoaded,
   files: () => ({ view: accounts }),
   'files/$connectionId': () => ({ view: accounts }),
   tokens: () => ({
@@ -3162,8 +3168,8 @@ describe('Meeting notes, by p-M-0 05', () => {
       ['Deals', 'true'],
       ['Portfolio', 'false'],
       ['Personal', 'false'],
-      ['Typed notes', 'false'],
-      ['Transcript', 'false'],
+      ['Granola typed notes', 'false'],
+      ['Granola transcript', 'false'],
     ])
     const portfolio = document.querySelector<HTMLElement>(
       'button[aria-label="Portfolio"]',
@@ -3180,6 +3186,43 @@ describe('Meeting notes, by p-M-0 05', () => {
         transcript: false,
       },
     })
+  })
+
+  it('names each recorder’s own controls by the recorder, so two connected recorders stay apart', async () => {
+    meetingNotesLoaded = {
+      ...meetingNotes,
+      accounts: [
+        ...meetingNotes.accounts,
+        {
+          ...meetingNotes.accounts[0],
+          connectionId: FATHOM,
+          provider: 'fathom',
+          folders: null,
+        },
+      ],
+    }
+    await mount('/settings/meeting-notes')
+    const names = (selector: string) =>
+      Array.from(document.querySelectorAll(selector)).map((b) =>
+        b.getAttribute('aria-label'),
+      )
+    expect(names('button[role="checkbox"]')).toEqual([
+      'Deals',
+      'Portfolio',
+      'Personal',
+      'Granola typed notes',
+      'Granola transcript',
+      'Fathom transcript',
+    ])
+    expect(names('button[aria-label^="Disconnect"]')).toEqual([
+      'Disconnect Granola',
+      'Disconnect Fathom',
+    ])
+    // The visible text stays the bare word.
+    const transcript = document.querySelector(
+      'button[aria-label="Fathom transcript"]',
+    )
+    expect(transcript?.closest('label')?.textContent).toBe('Transcript')
   })
 
   it('takes the key write-only, in a password field', async () => {

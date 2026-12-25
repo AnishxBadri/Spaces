@@ -90,9 +90,8 @@ Mail, meetings and files:
 
 9. A Gmail, Calendar or Drive plugin binds one connection for the whole workspace. Only the keyed recorders run once per member. A second member cannot sync their own mailbox today.
 10. An email's body is never embedded, so search by meaning cannot reach mail. That may be intended. No document says so.
-11. Meeting notes holds two ticks named "Transcript" once two recorders are connected. A screen reader cannot tell them apart.
-12. Fathom has no folders, so every meeting its key can read is shared with the workspace. The ingress cannot check Fathom's webhook signature, so Fathom is poll only.
-13. Two option changes made within one render on Meeting notes overwrite each other. Only a script is that fast.
+11. Fathom has no folders, so every meeting its key can read is shared with the workspace. The ingress cannot check Fathom's webhook signature, so Fathom is poll only.
+12. Two option changes made within one render on Meeting notes overwrite each other. Only a script is that fast.
 
 Enrichment:
 
@@ -114,6 +113,7 @@ Looked into and found sound:
 - A teammate's Reply and Forward on a thread that is private to someone else's mailbox. The composer opens with the recipient and no quoted words, a forward carries the headers and none of the body, and Review offers "Connect Gmail to send" with no Send. The privacy journey asserts all of it now.
 - A deck that arrives by mail gets a kind proposed and is not read into fields. Reading a deck is something a person presses. No journey presses it yet.
 - Apollo's answer for one well-known space company's domain described a 57-person firm in another industry. The answer names the same domain, so the record is wrong at Apollo and nothing in it says so. Enrichment fills blanks only and keeps the receipt, which is the defence there is.
+- Meeting notes held two ticks named "Transcript" once two recorders were connected. Each recorder's ticks and its Disconnect are now named for the recorder.
 
 Limits of the fakes, so nobody mistakes them for coverage:
 
