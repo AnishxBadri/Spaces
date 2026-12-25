@@ -1,0 +1,126 @@
+# Simulation
+
+`pnpm sim` boots the built app with its worker and plays a fund's first weeks through it in a real browser. Every outside service is a fake inside the repo, so a run needs no keys, no accounts and no internet. It is the same run on a laptop and in a cloud session.
+
+The unit suites check a function against its contract. This checks that the pieces meet: mail arrives, the Gmail plugin syncs it, the worker extracts the deck, the record shows it, a teammate cannot read it. Most of what it has found so far sits between two parts that each pass their own tests.
+
+## Running it
+
+```
+docker compose -f docker-compose.dev.yml up -d   # or any Postgres with pgvector on DATABASE_URL
+pnpm sim                                          # builds the app and plugins, then runs every journey
+```
+
+One journey, with the build already current:
+
+```
+cd apps/e2e && pnpm exec playwright test -c playwright.sim.config.ts sim/feeds.spec.ts
+```
+
+- A run makes its own database, `spaces_e2e_<pid>_sim`, and drops it at the end. It checks that the dev and unit-suite databases hold the rows they held before.
+- `SIM_FUND_DEALS=120` shrinks the fund's export for a quick run. Unset, the import is the full 2,141 deals.
+- Two runs at once need `--output <another folder>`. Playwright empties `test-results/sim` when a run starts.
+- The whole suite takes about five minutes on a laptop.
+
+## The pieces
+
+**The world file.** `SPACES_FAKE_WORLD` names a JSONL file, one event per line: a message delivered, a calendar event put, a recording finished, a Drive file renamed, a page published. A line may carry `at`, and applies once that instant has passed. The web process and the worker read the same file, so they hold the same mailbox and the same Drive. A journey appends lines, then runs the job that would have come due. The schema is `packages/sdk/src/testing/fake-world.ts`.
+
+**The fakes.** `SPACES_FAKE_PROVIDERS=1` is the one switch, as it was before.
+
+| Outside service | What answers                                                                |
+| --------------- | --------------------------------------------------------------------------- |
+| Gmail           | the fake mailbox; it also keeps what the app sends                          |
+| Google Calendar | the fake calendar                                                           |
+| Google Drive    | the fake Drive, including its change feed                                   |
+| Granola, Fathom | the fake recorders, one key per member                                      |
+| Apollo, Exa     | a recorded cassette beside the plugin, or a world `http` line when one fits |
+| The web         | world `web` lines; any other address is a 404                               |
+| Models          | the stand-in server, `apps/web/src/test/stand-in-model-server.ts`           |
+
+The web row matters most. The URL guard still refuses what it refuses live, then reads the page from the world file. A feed poll, a website read and a clipped article never leave the machine.
+
+**The stand-in model.** A small server that speaks the Anthropic, OpenAI and Ollama wire formats. Chat answers come from an ordered rule list a journey sets. Embeddings hash words into a vector, so texts that share words sit near each other. It records every request, so a journey can assert what the app sent to a model.
+
+**The harness.** `apps/e2e/harness/sim-setup.ts` starts everything, `sim.ts` installs the plugins and runs jobs, `fixtures.ts` gives a journey its `sim` object. The package imports nothing from the workspace. It copies built files, writes SQL and drives the browser.
+
+**The fund.** `apps/e2e/harness/fund.ts` generates Northlight Ventures, an invented deep-tech fund. Its shape follows a real tracker export of the same size, and none of its content does. It has 2,141 deals over three years, two thirds of them rejected. Eight people own them, and two of those carry two thirds. Sector labels were typed by hand, so there are 155 spellings that belong in twelve spaces. Stages and sources use the old tool's names, dates are day-first, and a second sheet of bare startup names overlaps the first. The same seed gives the same fund, so the file can say what a page should count.
+
+## Journeys
+
+| Journey    | What it proves                                                                                                         |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------- |
+| ai         | a model and embeddings set up in Settings summarise an email, embed a deck, find it by meaning and answer in Ask       |
+| drive      | a folder linked to a company brings its files and their text; a file added, renamed and deleted is followed            |
+| email      | a founder's email makes the company and the person, and its deck is extracted and private                              |
+| enrichment | Enrich asks Apollo, fills the record, spends one credit, and a second press spends none                                |
+| fathom     | a Fathom recording joins the calendar's meeting by time and attendees                                                  |
+| feeds      | a site's address becomes a feed, and a later headline arrives at the next poll                                         |
+| fund       | seven people join by invite, twelve spaces are made, and the export goes in as companies, people and deals             |
+| mcp        | an assistant on a token reads, offers a memory that waits in Review, writes a task; a read-only token writes nothing   |
+| meetings   | a calendar event becomes a meeting, and the Granola note joins it                                                      |
+| privacy    | a teammate sees an email on the record but not its body, in the thread or in search, until its owner shares their mail |
+| reply      | a reply written on the record is sent and comes back onto its thread                                                   |
+
+The journeys share one workspace and run in name order. That is deliberate. A model set up by the first journey is there for the import, a second recorder is on the page when the first one's journey runs, and the journeys have to hold anyway.
+
+## Time
+
+The suite runs under the real clock. A journey that needs time to pass runs the due job itself, and in two places ages a row by SQL: the storage poll's ten-minute interval and the sign-up limiter's window.
+
+`scripts/sim-clock/` holds a proof that the whole stack runs under a clock we move, with libfaketime on Linux. Its README has the measurements. The short version is that Node, Postgres and the app follow the clock, and a jump has costs. A cron that should have fired inside the jump is lost, an active job expires, and a thirty-day jump deletes queued jobs older than their retention. TLS to real hosts breaks at thirty days. None of that is wired into `pnpm sim` yet. When it is, the world file's `at` field is already what a moved clock would read.
+
+## Findings
+
+Found by running the journeys. Fixed ones say so. The rest are open and not ticketed.
+
+Import, from putting the fund's export through the wizard:
+
+1. A select or status cell reads only when it is spelled as an existing option, and there is no value map. The old tool's nine stage names read 0 of 2,141. The journey imports a sheet whose stages were renamed by hand first.
+2. One column feeds one field, and one pass fills one object. An export row holds a company, a deal and a founder, so the same file goes in three times, and the deal pass needs the company column copied to give the deal a name.
+3. A member column matches on email only. The old tool names its champions, so that column reads 0 of 2,141. 74 deals name two champions and the owner field takes one.
+4. Nothing takes the old tool's created date. Every record is born on import day, and time in stage starts there.
+5. Labels fold into spaces one pick at a time. 147 labels took 135 picks, about a second each. The picks are not kept for the next pass.
+6. One label pick in about 300 did not hold. The picker went back to "No space" after the choice. The journey now picks again and counts how often. It has not happened since, so it is a race I cannot yet reproduce on demand.
+7. The preview's head writes "2141 create" and its button writes "Commit 2,141 rows".
+8. The import is fast enough. 2,141 companies commit in about 30 to 45 seconds, 1,237 people in under 20, 2,141 deals in under 20.
+
+Mail, meetings and files:
+
+9. A Gmail, Calendar or Drive plugin binds one connection for the whole workspace. Only the keyed recorders run once per member. A second member cannot sync their own mailbox today.
+10. A teammate is offered Reply on a thread whose body is private to someone else's mailbox. What it does was not tested.
+11. An email's body is never embedded, so search by meaning cannot reach mail. That may be intended. No document says so.
+12. With the extract lane routed, a deck that arrives by mail gets a kind proposed and no structured read.
+13. Meeting notes holds two ticks named "Transcript" once two recorders are connected. A screen reader cannot tell them apart.
+14. Fathom has no folders, so every meeting its key can read is shared with the workspace. The ingress cannot check Fathom's webhook signature, so Fathom is poll only.
+15. Two option changes made within one render on Meeting notes overwrite each other. Only a script is that fast.
+
+Enrichment:
+
+16. Apollo's real answer for one well-known space company's domain was a 57-person firm in another industry. The enricher trusts a domain match as it stands. A no-match is a 200 with an empty organisation.
+17. Under the fake switch the Enrichment page says Apollo needs a key, because the web process does not know the fake supplies one. Fake mode only.
+
+Members:
+
+18. The sign-up limiter refuses a third sign-up from one address inside ten seconds. A team joining together from one office can hit it.
+
+Fixed on this branch:
+
+- A Gmail attachment was fetched from the real API under the fake switch. It now comes from the fake mailbox.
+- Exa ran against the live service under the fake switch. It has a cassette now.
+- A website read, a feed poll and a clip reached the real internet under the fake switch. They read the world file now.
+
+Limits of the fakes, so nobody mistakes them for coverage:
+
+- The fake Drive's export of a Google Doc is not a real docx, so its text cannot be extracted. The Drive journey uses PDFs.
+- The stand-in model answers from rules. It proves the app asked the right thing and used the answer. It says nothing about whether a real model's answer is any good.
+- No fake has been compared against a recorded real answer except Apollo's organisation lookup.
+
+## What is not built
+
+- The clock is not wired in, so nothing checks a schedule firing on its own, a token expiring, or a task going overdue.
+- No journey moves a deal through stages, uses the portfolio ledger, or exercises templates, the mandate or Today.
+- The second sheet of startup names exists in the generator and no journey imports it yet. It is the dedupe case: two in five of its names are already deals, retyped with a suffix or in capitals.
+- The fund has no generated timeline yet. The plan is mail and meetings laid around each deal's created date, played through the world file.
+- CI does not run `pnpm sim`. It needs Chromium and the pgvector Postgres the unit job already has.
+- A run against real accounts, to check the fakes against the services, stays a separate local run. It needs a test Google account and its own OAuth client.
