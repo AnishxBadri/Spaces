@@ -89,6 +89,22 @@ test('a teammate sees that an email exists, never what it says', async ({
     `Private to ${SIM_OWNER.name}’s mailbox`,
   )
   await expect(theirWindow).not.toContainText(SECRET)
+  // Forwarding gives the teammate the headers and none of the words, and
+  // nothing leaves from a mailbox that is not theirs.
+  await theirWindow.getByRole('button', { name: 'Reply', exact: true }).click()
+  await theirWindow.getByText('Forward', { exact: true }).click()
+  const forwarded = theirWindow.getByRole('textbox', {
+    name: 'Message',
+    exact: true,
+  })
+  await expect(forwarded).toHaveValue(/Forwarded message/)
+  await expect(forwarded).not.toHaveValue(/nine million/)
+  await theirWindow.getByRole('button', { name: 'Review', exact: true }).click()
+  await expect(theirWindow.getByText('Connect Gmail to send')).toBeVisible()
+  await expect(
+    theirWindow.getByRole('button', { name: 'Send', exact: true }),
+  ).toHaveCount(0)
+
   const theirSearch = await search(teammate)
   await expect(theirSearch.getByText(/Nothing found|Passages/)).toBeVisible()
   await expect(theirSearch).not.toContainText(SECRET)
