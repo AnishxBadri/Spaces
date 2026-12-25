@@ -88,15 +88,20 @@ The suite runs under the real clock. A journey that needs time to pass runs the 
 
 ## Findings
 
-Found by running the journeys. Fixed ones say so. The rest are open and not ticketed.
+Found by running the journeys. Most are fixed on this branch, each in its own commit, and a fix that had a design choice says which one was made. What is still open is listed first and is not ticketed.
 
-Import, from putting the fund's export through the wizard:
+Open:
 
-2. The import is fast enough. One pass of 2,141 deals, their 2,141 companies and 1,334 founders commits in about 75 seconds.
+1. When the member whose mailbox first brought in an email disconnects, its attachment's file goes out of reach, even if a second member's mailbox holds the same email. The file is fetched with the first mailbox's own message id.
+2. A member with two Gmail addresses has one set of mail settings in effect: saving them for one address changes how the bodies from both are shared, and a reply leaves from the address connected first.
+3. A member who shares their mailbox's mail with the workspace does not widen an email another member's mailbox brought in first. That email follows its first holder's setting.
+4. An email one member's rules exclude is kept when another member's mailbox holds it too.
+5. A row that attaches by its domain or its address overwrites values the record already holds. The choice made: leave it, because that match is exact, the preview shows it and the batch can be undone. A row matched by name only fills blanks.
+6. The ingress cannot check Fathom's webhook signature, so Fathom is poll only. The choice made: leave it. A poll every fifteen minutes is soon enough for a meeting's notes, and checking Fathom's signature is new work in the ingress.
+7. A recording a teammate shared with a member inside Fathom comes in on that member's key.
+8. The web import tests print a `pg` warning about a query sent while another is running. Nothing fails, and the test that causes it has not been found.
 
-Mail, meetings and files:
-
-4. The ingress cannot check Fathom's webhook signature, so Fathom is poll only. The choice made: leave it. A poll every fifteen minutes is soon enough for a meeting's notes, and checking Fathom's signature is new work in the ingress.
+The import is fast enough: one pass of 2,141 deals, their 2,141 companies and 1,334 founders commits in about 75 seconds.
 
 Fixed on this branch:
 
