@@ -2,22 +2,18 @@ import { expect, test } from '../harness/fixtures.ts'
 import { buildFund, fundTraffic } from '../harness/fund.ts'
 
 /**
- * A mailbox on the day it is connected. One sync takes a batch of first
+ * A mailbox on the day it is connected. One sync takes a few hundred first
  * emails and their first calls at once, as a real one does, and each has to
  * land on its own company: the one the import already made when this runs
  * after the fund, a new one when it runs alone, and never two for a domain.
- *
- * Sixty emails by default, because the queues drain one job every two
- * seconds each and the journey waits for them: `SIM_VOLUME_MAIL=300` is the
- * same check at ten minutes.
  */
 
-const mail = Number(process.env.SIM_VOLUME_MAIL ?? '60')
-const meetings = Number(process.env.SIM_VOLUME_MEETINGS ?? '10')
+const mail = Number(process.env.SIM_VOLUME_MAIL ?? '300')
+const meetings = Number(process.env.SIM_VOLUME_MEETINGS ?? '40')
 const fund = buildFund({ deals: Number(process.env.SIM_FUND_DEALS ?? '2141') })
 const traffic = fundTraffic(fund, { mail, meetings })
 
-test('a mailbox of first emails and their calls land once each, on the right companies', async ({
+test('a few hundred emails and their calls land once each, on the right companies', async ({
   sim,
 }) => {
   test.setTimeout(30 * 60_000)

@@ -1,5 +1,6 @@
 import { Effect, Fiber, Layer } from 'effect'
 import { PgBoss } from 'pg-boss'
+import { workDraining } from './drain'
 import { requireEnv } from '#web/lib/server/env'
 import { QUEUES } from '@spaces/core/queue/names'
 import { startHeartbeat, workerIdentity } from './heartbeat'
@@ -167,9 +168,9 @@ async function main() {
       retryDelay: embedSource.retry.delaySeconds,
       retryBackoff: embedSource.retry.backoff,
     })
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.embedSource,
-    { batchSize: 1, includeMetadata: true },
     runJob(embedSource, { host, layer: Layer.empty }),
   )
   // The lowering half of `chunk.sensitive`: `stately` with
@@ -183,9 +184,9 @@ async function main() {
       retryDelay: restampSensitivity.retry.delaySeconds,
       retryBackoff: restampSensitivity.retry.backoff,
     })
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.restampSensitivity,
-    { batchSize: 1, includeMetadata: true },
     runJob(restampSensitivity, { host, layer: Layer.empty }),
   )
   // A binding's sync: `stately` with `singletonKey = bindingId`, so two
@@ -203,9 +204,9 @@ async function main() {
       retryDelay: syncStorageBinding.retry.delaySeconds,
       retryBackoff: syncStorageBinding.retry.backoff,
     })
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.syncStorageBinding,
-    { batchSize: 1, includeMetadata: true },
     runJob(syncStorageBinding, {
       host,
       layer: Layer.mergeAll(
@@ -226,9 +227,9 @@ async function main() {
     retryBackoff: exportDocumentRetry.backoff,
     retryDelayMax: EXPORT_RETRY_DELAY_MAX_SECONDS,
   })
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.exportDocument,
-    { batchSize: 1, includeMetadata: true },
     runJob(exportDocument, {
       host,
       layer: Layer.mergeAll(
@@ -250,9 +251,9 @@ async function main() {
         retryDelay: def.retry.delaySeconds,
         retryBackoff: def.retry.backoff,
       })
-    await boss.work(
+    await workDraining(
+      boss,
       def.name,
-      { batchSize: 1, includeMetadata: true },
       runJob(def, {
         host,
         layer: Layer.mergeAll(
@@ -277,9 +278,9 @@ async function main() {
     retryDelay: pollStorageChangesRetry.delaySeconds,
     retryBackoff: pollStorageChangesRetry.backoff,
   })
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.pollStorageChanges,
-    { batchSize: 1, includeMetadata: true },
     runJob(pollStorageChanges, {
       host,
       layer: Layer.mergeAll(
@@ -310,29 +311,29 @@ async function main() {
         retryBackoff: retry.backoff,
       })
   }
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.feedPoll,
-    { batchSize: 1, includeMetadata: true },
     runJob(feedPoll, { host, layer: feedEnqueue }),
   )
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.feedFetch,
-    { batchSize: 1, includeMetadata: true },
     runJob(feedFetch, { host, layer: feedEnqueue }),
   )
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.feedImages,
-    { batchSize: 1, includeMetadata: true },
     runJob(feedImages, { host, layer: Layer.empty }),
   )
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.feedLogo,
-    { batchSize: 1, includeMetadata: true },
     runJob(feedLogo, { host, layer: Layer.empty }),
   )
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.feedLogos,
-    { batchSize: 1, includeMetadata: true },
     runJob(feedLogos, { host, layer: feedEnqueue }),
   )
   // An enrichment run: `stately` with `singletonKey = entityId`, so a
@@ -347,9 +348,9 @@ async function main() {
       retryDelay: enrichmentRun.retry.delaySeconds,
       retryBackoff: enrichmentRun.retry.backoff,
     })
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.enrichmentRun,
-    { batchSize: 1, includeMetadata: true },
     runJob(enrichmentRun, {
       host,
       layer: Layer.mergeAll(
@@ -379,9 +380,9 @@ async function main() {
     ...embedBackfillQueue,
   })
   await updateQueue(boss, QUEUES.embedBackfill, embedBackfillQueue)
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.embedBackfill,
-    { batchSize: 1, includeMetadata: true },
     runJob(embedBackfill, { host, layer: Layer.empty }),
   )
   // Kind classify: enqueued only by `onDocumentExtracted`, with
@@ -397,9 +398,9 @@ async function main() {
       retryDelay: classifyDocument.retry.delaySeconds,
       retryBackoff: classifyDocument.retry.backoff,
     })
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.classifyDocument,
-    { batchSize: 1, includeMetadata: true },
     runJob(classifyDocument, { host, layer: Layer.empty }),
   )
   // Live-file ledger events: classify's shape — enqueued only by
@@ -413,9 +414,9 @@ async function main() {
       retryDelay: proposeLedgerEvent.retry.delaySeconds,
       retryBackoff: proposeLedgerEvent.retry.backoff,
     })
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.proposeLedgerEvent,
-    { batchSize: 1, includeMetadata: true },
     runJob(proposeLedgerEvent, { host, layer: Layer.empty }),
   )
   // Summarize: the deck reader's shape — `exclusive`, so pg-boss refuses a
@@ -430,9 +431,9 @@ async function main() {
       retryDelay: summarize.retry.delaySeconds,
       retryBackoff: summarize.retry.backoff,
     })
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.summarize,
-    { batchSize: 1, includeMetadata: true },
     runJob(summarize, { host, layer: Layer.empty }),
   )
   // An email's summary and categories: `stately` with
@@ -446,9 +447,9 @@ async function main() {
       retryDelay: summarizeEmail.retry.delaySeconds,
       retryBackoff: summarizeEmail.retry.backoff,
     })
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.summarizeEmail,
-    { batchSize: 1, includeMetadata: true },
     runJob(summarizeEmail, { host, layer: Layer.empty }),
   )
   // A recorded note's action items: `stately` with
@@ -461,9 +462,9 @@ async function main() {
       retryDelay: recordedNoteTasks.retry.delaySeconds,
       retryBackoff: recordedNoteTasks.retry.backoff,
     })
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.recordedNoteTasks,
-    { batchSize: 1, includeMetadata: true },
     runJob(recordedNoteTasks, { host, layer: Layer.empty }),
   )
   // Its nightly backfill: `singleton`, so two runs never walk one page; a
@@ -474,9 +475,9 @@ async function main() {
     expireInSeconds: 6 * 60 * 60,
     heartbeatSeconds: 60,
   })
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.summarizeEmailBackfill,
-    { batchSize: 1, includeMetadata: true },
     runJob(summarizeEmailBackfill, { host, layer: Layer.empty }),
   )
   // Space-tag suggestions: pressed on a record's Spaces rail,
@@ -491,9 +492,9 @@ async function main() {
       retryDelay: suggestSpaces.retry.delaySeconds,
       retryBackoff: suggestSpaces.retry.backoff,
     })
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.suggestSpaces,
-    { batchSize: 1, includeMetadata: true },
     runJob(suggestSpaces, { host, layer: Layer.empty }),
   )
   // Re-check: every company once turned down for one space, asked again
@@ -514,9 +515,9 @@ async function main() {
       retryBackoff: recheckSpace.retry.backoff,
       expireInSeconds: RECHECK_EXPIRE_SECONDS,
     })
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.recheckSpace,
-    { batchSize: 1, includeMetadata: true },
     runJob(recheckSpace, { host, layer: Layer.empty }),
   )
   // Key terms: the deck reader's shape — `exclusive` with
@@ -531,9 +532,9 @@ async function main() {
       retryDelay: extractKeyTerms.retry.delaySeconds,
       retryBackoff: extractKeyTerms.retry.backoff,
     })
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.extractKeyTerms,
-    { batchSize: 1, includeMetadata: true },
     runJob(extractKeyTerms, { host, layer: Layer.empty }),
   )
   // Read with vision: the deck reader's shape — `exclusive` with
@@ -550,9 +551,9 @@ async function main() {
       retryDelay: visionDocument.retry.delaySeconds,
       retryBackoff: visionDocument.retry.backoff,
     })
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.visionDocument,
-    { batchSize: 1, includeMetadata: true },
     runJob(visionDocument, { host, layer: ExtractionStore.layer }),
   )
   // AI attributes: one cell per job, pressed on the record rail or
@@ -568,9 +569,9 @@ async function main() {
       retryDelay: attributeRun.retry.delaySeconds,
       retryBackoff: attributeRun.retry.backoff,
     })
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.attributeRun,
-    { batchSize: 1, includeMetadata: true },
     runJob(attributeRun, { host, layer: Layer.empty }),
   )
   // Column run: the per-cell program over every row of one saved
@@ -592,9 +593,9 @@ async function main() {
       retryBackoff: attributeColumnRun.retry.backoff,
       expireInSeconds: COLUMN_RUN_EXPIRE_SECONDS,
     })
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.attributeColumnRun,
-    { batchSize: 1, includeMetadata: true },
     runJob(attributeColumnRun, { host, layer: Layer.empty }),
   )
   // The forwarding mailbox: `singleton`, so two polls never share
@@ -614,9 +615,9 @@ async function main() {
     retryBackoff: pollMailboxRetry.backoff,
   })
   const mailSchedule = mailScheduleLayer(boss)
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.pollMailbox,
-    { batchSize: 1, includeMetadata: true },
     runJob(pollMailbox, { host, layer: mailSchedule }),
   )
   await Effect.runPromise(
@@ -629,9 +630,9 @@ async function main() {
     retryLimit: 0,
     expireInSeconds: IMPORT_COMMIT_EXPIRE_SECONDS,
   })
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.importCommit,
-    { batchSize: 1, includeMetadata: true },
     runJob(importCommit, { host, layer: Layer.empty }),
   )
   // The workspace export: one fixed key on an `exclusive` queue, so a
@@ -643,9 +644,9 @@ async function main() {
     retryLimit: 0,
     expireInSeconds: EXPORT_WORKSPACE_EXPIRE_SECONDS,
   })
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.exportWorkspace,
-    { batchSize: 1, includeMetadata: true },
     runJob(exportWorkspace, { host, layer: Layer.empty }),
   )
   // Every other queue, `standard`; one made above or on an earlier boot is
@@ -679,9 +680,9 @@ async function main() {
   // Extraction is the CPU-bound one: a whole batch on one tick would block
   // this process the way inline extraction would block the web one.
   // includeMetadata is what gives JobContext its attempt / isFinalAttempt.
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.extractDocument,
-    { batchSize: 1, includeMetadata: true },
     runJob(extractDocument, { host, layer: ExtractionStore.layer }),
   )
   // Chunking + embedding, enqueued by extraction once the text is
@@ -689,26 +690,26 @@ async function main() {
   // with null vectors for the lexical lane. Batch of one: a document's
   // embed calls are one provider's latency, and two in series on one tick
   // would be two. No Layer — its I/O is `db` and `embed()`.
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.embedDocument,
-    { batchSize: 1, includeMetadata: true },
     runJob(embedDocument, { host, layer: Layer.empty }),
   )
   // The URL clip's fetch half: `clipUrlProgram` wrote the row before any
   // network call, so a slow page is never somebody's request. Batch of one:
   // pages fetched on one tick are timeouts sharing a process. No Layer — its
   // I/O is `db` and one guarded `fetch`.
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.clipDocument,
-    { batchSize: 1, includeMetadata: true },
     runJob(clipDocument, { host, layer: Layer.empty }),
   )
   // A pasted storage-source link: the plugin's provider is built per job from
   // the wired host, bound to the pasting user's connection. Batch of one, for
   // the clip's reason: each is one provider's latency.
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.fetchStorageFile,
-    { batchSize: 1, includeMetadata: true },
     runJob(fetchStorageFile, {
       host,
       layer: Layer.merge(
@@ -720,9 +721,9 @@ async function main() {
   // Link a Drive folder: one getFolder through the binding user's grant,
   // then the guarded bind, which sends the first sync. Batch of one, for the
   // fetch's reason.
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.bindStorageFolder,
-    { batchSize: 1, includeMetadata: true },
     runJob(bindStorageFolder, {
       host,
       layer: Layer.merge(
@@ -733,9 +734,9 @@ async function main() {
   )
   // A re-bind's folder check, and its commit, which sends the re-list.
   // Batch of one, for the bind's reason.
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.rebindStorageFolder,
-    { batchSize: 1, includeMetadata: true },
     runJob(rebindStorageFolder, {
       host,
       layer: Layer.merge(
@@ -748,49 +749,49 @@ async function main() {
   // run, so the default batch of one is right; includeMetadata is what
   // `runJob` reads retryCount/retryLimit from, and the job itself carries no
   // Layer — its whole I/O is that statement.
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.dedupeSweep,
-    { includeMetadata: true },
     runJob(dedupeSweep, { host, layer: Layer.empty }),
   )
   // The deck reader. A model call per filed record, so a batch of
   // one: two decks on one tick would be two providers' latency in series.
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.readDeck,
-    { batchSize: 1, includeMetadata: true },
     runJob(readDeck, { host, layer: Layer.empty }),
   )
   // The orphan-blob sweep, registered exactly as the dedupe sweep
   // above: one statement's worth of work per candidate, so the default batch
   // of one is right, and includeMetadata is what `runJob` reads
   // retryCount/retryLimit from. No Layer — its I/O is `db` and `storage()`.
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.sweepOrphanBlobs,
-    { includeMetadata: true },
     runJob(sweepOrphanBlobs, { host, layer: Layer.empty }),
   )
   // Stored webhook deliveries past their retention: one delete, no Layer.
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.pruneIngress,
-    { includeMetadata: true },
     runJob(pruneIngress, { host, layer: Layer.empty }),
   )
   // Headlines past their 90 days: one delete, no Layer.
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.feedPrune,
-    { includeMetadata: true },
     runJob(feedPrune, { host, layer: Layer.empty }),
   )
   // MCP call log rows past their 90 days: one delete, no Layer.
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.mcpCallPrune,
-    { includeMetadata: true },
     runJob(pruneMcpCalls, { host, layer: Layer.empty }),
   )
   // A next meeting that has started becomes last contact: one recompute.
-  await boss.work(
+  await workDraining(
+    boss,
     QUEUES.rollInteractionStats,
-    { includeMetadata: true },
     runJob(rollInteractionStats, { host, layer: Layer.empty }),
   )
 

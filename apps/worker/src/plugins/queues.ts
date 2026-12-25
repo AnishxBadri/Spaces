@@ -1,6 +1,7 @@
 import { Duration, Effect, Layer, Result, Schema } from 'effect'
 import { and, asc, eq, sql } from 'drizzle-orm'
 import type { PgBoss } from 'pg-boss'
+import { workDraining } from '../drain'
 import { db } from '@spaces/db'
 import {
   accountConnection,
@@ -84,6 +85,7 @@ export type PluginBoss = Pick<
   | 'createQueue'
   | 'updateQueue'
   | 'work'
+  | 'notifyWorker'
   | 'offWork'
   | 'schedule'
   | 'unschedule'
@@ -724,22 +726,21 @@ const work = <TData>(
   concurrency: number,
   breaker: JobBreaker,
 ): Promise<string> =>
-  options.boss.work(
+  workDraining(
+    options.boss,
     def.name,
-    {
-      batchSize: 1,
-      includeMetadata: true,
-      localConcurrency: concurrency,
-      ...(options.pollingIntervalSeconds === undefined
-        ? {}
-        : { pollingIntervalSeconds: options.pollingIntervalSeconds }),
-    },
     runJob(def, {
       host: options.host,
       layer: Layer.empty,
       breaker,
       ...(options.ledger === undefined ? {} : { ledger: options.ledger }),
     }),
+    {
+      localConcurrency: concurrency,
+      ...(options.pollingIntervalSeconds === undefined
+        ? {}
+        : { pollingIntervalSeconds: options.pollingIntervalSeconds }),
+    },
   )
 
 /**
@@ -898,15 +899,9 @@ const workTick = (
   plan: PluginQueue,
   tick: PluginQueueName,
 ): Promise<string> =>
-  options.boss.work(
+  workDraining(
+    options.boss,
     tick,
-    {
-      batchSize: 1,
-      includeMetadata: true,
-      ...(options.pollingIntervalSeconds === undefined
-        ? {}
-        : { pollingIntervalSeconds: options.pollingIntervalSeconds }),
-    },
     runJob(
       {
         name: tick,
@@ -922,6 +917,9 @@ const workTick = (
         ...(options.ledger === undefined ? {} : { ledger: options.ledger }),
       },
     ),
+    options.pollingIntervalSeconds === undefined
+      ? {}
+      : { pollingIntervalSeconds: options.pollingIntervalSeconds },
   )
 
 // ---------------------------------------------------------------------------

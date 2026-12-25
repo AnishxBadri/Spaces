@@ -20,7 +20,7 @@ cd apps/e2e && pnpm exec playwright test -c playwright.sim.config.ts sim/feeds.s
 - A run makes its own database, `spaces_e2e_<pid>_sim`, and drops it at the end. It checks that the dev and unit-suite databases hold the rows they held before.
 - `SIM_FUND_DEALS=120` shrinks the fund's export for a quick run. Unset, the import is the full 2,141 deals.
 - Two runs at once need `--output <another folder>`. Playwright empties `test-results/sim` when a run starts.
-- The whole suite takes about seven minutes on a laptop. `SIM_VOLUME_MAIL=300` makes the volume journey a ten-minute one.
+- The whole suite takes about six minutes on a laptop.
 
 ## The pieces
 
@@ -61,7 +61,7 @@ The web row matters most. The URL guard still refuses what it refuses live, then
 | meetings   | a calendar event becomes a meeting, and the Granola note joins it                                                                         |
 | privacy    | a teammate sees an email on the record but not its body, in the thread or in search, until its owner shares their mail                    |
 | reply      | a reply written on the record is sent and comes back onto its thread                                                                      |
-| volume     | sixty first emails and ten first calls arrive in one sync and each lands once, one company per domain, one person per address             |
+| volume     | three hundred first emails and forty first calls arrive in one sync and each lands once, one company per domain, one person per address   |
 
 The journeys share one workspace and run in name order. That is deliberate. A model set up by the first journey is there for the import, a second recorder is on the page when the first one's journey runs, and the journeys have to hold anyway.
 
@@ -96,10 +96,6 @@ Mail, meetings and files:
 14. Fathom has no folders, so every meeting its key can read is shared with the workspace. The ingress cannot check Fathom's webhook signature, so Fathom is poll only.
 15. Two option changes made within one render on Meeting notes overwrite each other. Only a script is that fast.
 
-Volume:
-
-16. The worker takes one job per queue every two seconds. Thirty emails made thirty summary jobs and thirty website reads that needed 0.5 and 0.9 seconds of work in total and took 58 seconds to drain. At that pace the follow-on work for a 2,000-message mailbox takes over an hour, with the machine idle. The sync itself read the thirty messages in 1.3 seconds.
-
 Enrichment:
 
 17. Apollo's real answer for one well-known space company's domain was a 57-person firm in another industry. The enricher trusts a domain match as it stands. A no-match is a 200 with an empty organisation.
@@ -114,6 +110,7 @@ Fixed on this branch:
 - A Gmail attachment was fetched from the real API under the fake switch. It now comes from the fake mailbox.
 - Exa ran against the live service under the fake switch. It has a cassette now.
 - A website read, a feed poll and a clip reached the real internet under the fake switch. They read the world file now.
+- The worker took one job per queue every two seconds, so thirty emails' follow-on jobs needed 1.4 seconds of work and 58 to drain. A worker now fetches again as soon as its job is settled and an idle queue still polls at its interval. 300 emails settle in about a minute, where 60 took two.
 
 Limits of the fakes, so nobody mistakes them for coverage:
 
