@@ -525,6 +525,25 @@ export const assembleProgram = Effect.fn('assembleProgram')(function* (
     ))
       others.set(o.id, { kind: o.kind, name: o.name })
 
+  // A deal is one opportunity in one company: the company is what is filed
+  // in spaces and what mail and meetings stand on, with the deal's people.
+  // So a deal reads its spaces and its conversations through them, as its
+  // record's Interactions tab does.
+  const through = (slug: string): Array<string> =>
+    seed.kind !== 'deal'
+      ? []
+      : links
+          .filter(
+            (l) =>
+              l.fromEntityId === seedId &&
+              l.relation === 'references' &&
+              l.attrSlug === slug &&
+              others.has(l.toEntityId),
+          )
+          .map((l) => l.toEntityId)
+  const filedAs = [seedId, ...through('company')]
+  const spokenWith = [...filedAs, ...through('people')]
+
   const noteIds = otherIds.filter((id) => others.get(id)?.kind === 'note')
   const docIds = otherIds.filter((id) => others.get(id)?.kind === 'document')
 
@@ -719,10 +738,10 @@ export const assembleProgram = Effect.fn('assembleProgram')(function* (
   // An archived space leaves the climb; the filing that reached it stays.
   const tags = yield* query(() =>
     db
-      .select({ spaceId: entitySpace.spaceId, path: space.path })
+      .selectDistinct({ spaceId: entitySpace.spaceId, path: space.path })
       .from(entitySpace)
       .innerJoin(space, eq(space.entityId, entitySpace.spaceId))
-      .where(eq(entitySpace.entityId, seedId))
+      .where(inArray(entitySpace.entityId, filedAs))
       .orderBy(asc(space.path)),
   )
   // Where it sits, and the companies beside it in its leaf spaces.
@@ -758,12 +777,16 @@ export const assembleProgram = Effect.fn('assembleProgram')(function* (
   for (const i of yield* query(() =>
     db
       .select({ i: interaction })
-      .from(interactionEntity)
-      .innerJoin(
-        interaction,
-        eq(interaction.id, interactionEntity.interactionId),
+      .from(interaction)
+      .where(
+        inArray(
+          interaction.id,
+          db
+            .select({ id: interactionEntity.interactionId })
+            .from(interactionEntity)
+            .where(inArray(interactionEntity.entityId, spokenWith)),
+        ),
       )
-      .where(eq(interactionEntity.entityId, seedId))
       .orderBy(desc(interaction.occurredAt), asc(interaction.id))
       .limit(INTERACTIONS_MAX),
   )) {

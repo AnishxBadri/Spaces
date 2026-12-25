@@ -117,6 +117,7 @@ Fixed on this branch:
 - The preview's head wrote "2141 create" and its button "Commit 2,141 rows". The head groups thousands now, and the journey reads the count as the page prints it.
 - The label picks were not kept for the next pass. A new Spaces column now arrives with every label an earlier committed import took to a space already picked, so a second sheet asks only about labels the first never saw.
 - Fathom has no folders, so every meeting a member's key could read was shared with the workspace, their one-to-ones with a colleague included. Fathom is now asked only for meetings with somebody from outside, and one that answers internal anyway is left where it is. The choice made: no tick for internal meetings, because the calendar does not file a meeting among the team either. A recording a teammate shared with the member inside Fathom still comes in on the member's key.
+- A deal's context held nothing of its company. Mail and meetings stand on the company and its people, and a space holds the company, so an assistant asked whether a deal was ready for committee read the deal's stage and none of what was said or what its space asks. A deal now reads its company's filings and its company's and people's conversations as its own. The choice made: read through the company, and do not file every deal in a space, because a company is what a space holds.
 
 Looked into and found sound:
 

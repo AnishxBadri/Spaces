@@ -419,4 +419,55 @@ describe('a record’s standing lines', () => {
     expect(await check(teammate, 'asker')).toBe(ref.line(line.id))
     expect(await check(admin, 'asker')).toBe(ref.line(line.id))
   })
+
+  it('a deal reads its company’s spaces and conversations as its own', async () => {
+    const f = await fixtures()
+    const { setValues } = await import('../attributes/values')
+    const { interaction, interactionEntity } =
+      await import('@spaces/db/schema/interactions')
+    const photonics = await f.aSpace('Photonics')
+    await f.criteria(photonics.id, 'Light, not copper.')
+    const co = await f.company('Lumenco', [photonics.id])
+    const made = (
+      await f.db
+        .insert(f.entity)
+        .values({ kind: 'deal', canonicalName: `Lumenco seed ${f.tag}` })
+        .returning({ id: f.entity.id })
+    ).at(0)
+    if (!made) throw new Error('no deal')
+    const deal = made.id
+    await setValues({
+      entityId: deal,
+      patch: { stage: 'diligence', company: co },
+      actor: { type: 'user', id: f.me.id },
+    })
+    const call = (
+      await f.db
+        .insert(interaction)
+        .values({
+          kind: 'call',
+          subject: `Lumenco intro call ${f.tag}`,
+          occurredAt: new Date('2026-08-29T11:00:00Z'),
+        })
+        .returning({ id: interaction.id })
+    ).at(0)
+    if (!call) throw new Error('no call')
+    await f.db
+      .insert(interactionEntity)
+      .values({ interactionId: call.id, entityId: co })
+
+    // The deal is filed nowhere itself and nobody spoke to "the deal": it
+    // reads what its company is filed under and what was said to it.
+    const items = (await f.assemble(deal)).items
+    expect(ofKind(items, 'criteria').map((l) => l.text)).toEqual([
+      'Criteria · Photonics: Light, not copper.',
+    ])
+    expect(ofKind(items, 'interaction').map((l) => l.text)).toEqual([
+      `call on 2026-08-29: Lumenco intro call ${f.tag}`,
+    ])
+    // A company reads its own, as before, and not its deals' people's.
+    expect(
+      ofKind((await f.assemble(co)).items, 'interaction').map((l) => l.text),
+    ).toEqual([`call on 2026-08-29: Lumenco intro call ${f.tag}`])
+  })
 })
