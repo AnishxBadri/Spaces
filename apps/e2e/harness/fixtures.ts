@@ -6,6 +6,8 @@ import { ENV, fromEnv } from './shared.ts'
 import type { EnvName } from './shared.ts'
 import { appendWorld, failedRuns, runJob, settle, withDb } from './sim.ts'
 import type { FailedRun, WorldLine } from './sim.ts'
+import { modelRequests, resetModel, setModelRules } from './sim-model.ts'
+import type { ModelRequest, ModelRule } from './sim-model.ts'
 
 type Target = {
   /** Where the instance answers, `http://localhost:<port>`. */
@@ -63,6 +65,13 @@ type Sim = {
   readonly failedRuns: () => Promise<Array<FailedRun>>
   /** As `Target.logMark`: what the server and worker wrote since the mark. */
   readonly logMark: () => Promise<() => Promise<string>>
+  /** The stand-in model server, reached once a Settings credential points at `url`. */
+  readonly model: {
+    readonly url: string
+    readonly setRules: (rules: ReadonlyArray<ModelRule>) => Promise<void>
+    readonly requests: () => Promise<Array<ModelRequest>>
+    readonly reset: () => Promise<void>
+  }
 }
 
 /**
@@ -100,6 +109,7 @@ export const test = base.extend<{
     const databaseUrl = fromEnv(ENV.simDb)
     const logFile = fromEnv(ENV.simLog)
     const world = fromEnv(ENV.simWorld)
+    const modelUrl = fromEnv(ENV.simModelUrl)
     await provide({
       url: fromEnv(ENV.simUrl),
       db: (run) => withDb(databaseUrl, run),
@@ -110,6 +120,12 @@ export const test = base.extend<{
       logMark: async () => {
         const at = (await readFile(logFile, 'utf8')).length
         return async () => (await readFile(logFile, 'utf8')).slice(at)
+      },
+      model: {
+        url: modelUrl,
+        setRules: (rules) => setModelRules(modelUrl, rules),
+        requests: () => modelRequests(modelUrl),
+        reset: () => resetModel(modelUrl),
       },
     })
   },

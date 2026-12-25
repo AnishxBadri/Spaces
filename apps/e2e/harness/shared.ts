@@ -28,6 +28,8 @@ export const ENV = {
   simLog: 'E2E_SIM_LOG',
   simWorld: 'E2E_SIM_WORLD',
   simStorage: 'E2E_SIM_STORAGE',
+  /** The stand-in model server's address, for a credential's base URL and its control routes. */
+  simModelUrl: 'E2E_SIM_MODEL_URL',
 } as const
 
 export type EnvName = (typeof ENV)[keyof typeof ENV]
