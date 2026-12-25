@@ -1,4 +1,6 @@
-import { readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+import { workspaceRoot } from '@spaces/core/writes/vault/key'
 import type {
   FakeDriveSeedItem,
   FakeFathomApi,
@@ -28,6 +30,26 @@ const FAKE_WORLD_ENV = 'SPACES_FAKE_WORLD'
 
 export const fakeProvidersOn = (): boolean =>
   process.env[FAKE_PROVIDERS_ENV] === '1'
+
+const PLUGIN_ID = /^[a-z0-9][a-z0-9-]*$/
+
+/**
+ * Whether the worker hands `pluginId` a stand-in key, so a missing key is not
+ * missing: the flag is on and the plugin commits a cassette in this
+ * workspace. Only a plugin that requires a key is asked, and a keyed
+ * plugin's fake is its cassette. Off, always false, and the disk is not read.
+ */
+export const fakeKeyStandsIn = (pluginId: string): boolean => {
+  if (!fakeProvidersOn()) return false
+  const root = workspaceRoot()
+  return (
+    root !== null &&
+    PLUGIN_ID.test(pluginId) &&
+    existsSync(
+      join(root, 'plugins', pluginId, 'fixtures', 'cassette', 'cassette.json'),
+    )
+  )
+}
 
 /**
  * The reader over the world file at `file`. A file that is not there yet

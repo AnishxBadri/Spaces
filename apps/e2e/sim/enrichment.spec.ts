@@ -4,7 +4,7 @@ import { SIM_OWNER } from '../harness/sim.ts'
 import { expect, test } from '../harness/fixtures.ts'
 
 /**
- * Enrich, end to end: Apollo is switched on under Settings › Enrichment, the
+ * Enrich, end to end: Apollo reads on under Settings › Enrichment, the
  * world says what Apollo knows about one company, and the owner presses
  * Enrich on its page. The real Apollo plugin asks the fake, the values land
  * on the record with one credit spent, and a second press inside the re-use
@@ -78,13 +78,7 @@ test('Enrich asks Apollo, fills the record and spends one credit, once', async (
   ])
   await sim.run('plugin.gmail.sync')
 
-  // A source is asked once it has its key: Configure leads to the plugin's
-  // page, where the key is pasted as an operator would paste it.
-  await simPage.goto(`${sim.url}/settings/enrichment`)
-  await simPage.getByRole('link', { name: /Configure/ }).click()
-  await simPage.locator('input[type="password"]').first().fill('sim-apollo-key')
-  await simPage.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(simPage.getByText(/saved · reloading/)).toBeVisible()
+  // The fake hands Apollo its key, so the source is asked with none pasted.
   await simPage.goto(`${sim.url}/settings/enrichment`)
   await expect(
     simPage.getByRole('switch', { name: 'Ask Apollo' }),

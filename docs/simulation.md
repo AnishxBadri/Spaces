@@ -94,8 +94,6 @@ Mail, meetings and files:
 
 Enrichment:
 
-18. Under the fake switch the Enrichment page says Apollo needs a key, because the web process does not know the fake supplies one. Fake mode only.
-
 Members:
 
 19. The sign-up limiter refuses a third sign-up from one address inside ten seconds. A team joining together from one office can hit it.
@@ -114,6 +112,7 @@ Looked into and found sound:
 - Apollo's answer for one well-known space company's domain described a 57-person firm in another industry. The answer names the same domain, so the record is wrong at Apollo and nothing in it says so. Enrichment fills blanks only and keeps the receipt, which is the defence there is.
 - Meeting notes held two ticks named "Transcript" once two recorders were connected. Each recorder's ticks and its Disconnect are now named for the recorder.
 - Two option changes made on Meeting notes before the first save returned overwrote each other. Each save is now built from the latest settings and the saves run in order.
+- Under the fake switch the Enrichment page said Apollo needed a key. A keyed plugin with an in-repo fake now reads as having its key when the switch is on, and nothing changes when it is off.
 
 Limits of the fakes, so nobody mistakes them for coverage:
 

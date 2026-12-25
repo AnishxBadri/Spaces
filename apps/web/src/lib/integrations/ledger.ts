@@ -44,6 +44,7 @@ import {
   isBundledPlugin,
 } from '#/lib/connections/products'
 import { describeExternalOrigin } from '#/lib/server/external-origin'
+import { fakeKeyStandsIn } from '#/lib/fakes/world'
 import {
   capabilitiesOf,
   durationOf,
@@ -263,13 +264,19 @@ export const manifestOf = (stored: unknown): Manifest | null => {
   return parsed.success ? parsed.data : null
 }
 
+/** `keyStandsIn`: a fake hands the plugin its key, as `fakeKeyStandsIn` says. */
 export const stateOf = (
   row: Row,
   manifest: Manifest | null,
+  keyStandsIn: boolean,
 ): IntegrationState => {
   if (!row.enabled) return 'off'
   if (row.status === 'disabled') return 'tripped'
-  if (manifest?.requires?.credential !== undefined && row.credentialId === null)
+  if (
+    manifest?.requires?.credential !== undefined &&
+    row.credentialId === null &&
+    !keyStandsIn
+  )
     return 'needs-key'
   if (row.status === 'degraded' && row.lastError === MISSING_SETTINGS)
     return 'needs-setup'
@@ -633,7 +640,7 @@ const readRows = Effect.fn('readRows')(function* (
         version: row.version,
         roles,
         enabled: row.enabled,
-        state: stateOf(row, manifest),
+        state: stateOf(row, manifest, fakeKeyStandsIn(row.capabilityId)),
         reason: row.lastError,
         summary: latest.summary ?? manifest?.description ?? null,
         lastRun: latest.lastRun,
