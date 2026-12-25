@@ -91,11 +91,8 @@ test('every member’s mailbox and calendar bring their share, and what two hold
       held.who.push(member.email)
       holders.set(mail.messageId, held)
     }
-  // A meeting between members only is not filed: a finding, until it is fixed.
   const meetings = new Set(
-    worlds.flatMap(({ world }) =>
-      world.meetings.filter((m) => !m.internal).map((m) => m.id),
-    ),
+    worlds.flatMap(({ world }) => world.meetings.map((m) => m.id)),
   )
   console.log(
     `[team] ${team.length} members: ${worlds
