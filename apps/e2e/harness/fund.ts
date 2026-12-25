@@ -646,6 +646,13 @@ const NAME_TAILS = [
   'zone',
 ]
 
+/** Company names another journey in the same workspace uses. */
+const TAKEN_ELSEWHERE: ReadonlySet<string> = new Set([
+  'Helioforge',
+  'Malwaforge',
+  'Vayusense',
+])
+
 const VERBS = ['Builds', 'Makes', 'Designs', 'Develops', 'Sells']
 const BUYERS = [
   'for utilities',
@@ -763,7 +770,11 @@ export function buildFund(
 ): Fund {
   const size = options.deals ?? 2141
   const random = seeded(options.seed ?? 20231201)
-  const names = shuffledPairs(random, NAME_HEADS, NAME_TAILS, '')
+  // Less the names other journeys give their own companies, so every row
+  // of the export is a company the workspace has not met.
+  const names = shuffledPairs(random, NAME_HEADS, NAME_TAILS, '').filter(
+    (name) => !TAKEN_ELSEWHERE.has(name),
+  )
   const founderNames = shuffledPairs(random, FIRST_NAMES, LAST_NAMES, ' ')
   const founders: Array<string> = []
   if (size + 200 > names.length)

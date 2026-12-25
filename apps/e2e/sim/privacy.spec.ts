@@ -82,15 +82,17 @@ test('a teammate sees that an email exists, never what it says', async ({
   await expect(await search(owner)).toContainText(SECRET)
 
   // The teammate sees the thread on the record, who wrote and to whom, and
-  // that the body is the owner's. Search has nothing to say.
+  // that the body is the owner's. Search may answer with files the
+  // workspace shares, never with this mail.
   const theirWindow = await openThread(teammate)
   await expect(theirWindow).toContainText(
     `Private to ${SIM_OWNER.name}’s mailbox`,
   )
   await expect(theirWindow).not.toContainText(SECRET)
   const theirSearch = await search(teammate)
-  await expect(theirSearch).toContainText('Nothing found')
+  await expect(theirSearch.getByText(/Nothing found|Passages/)).toBeVisible()
   await expect(theirSearch).not.toContainText(SECRET)
+  await expect(theirSearch).not.toContainText(SUBJECT)
 
   // The owner opens their mail to the workspace, and now the teammate reads.
   await owner.goto(`${sim.url}/companies/${company}?tab=interactions`)

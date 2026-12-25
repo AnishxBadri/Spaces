@@ -117,6 +117,18 @@ test('the old export goes in as companies, its labels folded into spaces', async
   simPage: page,
 }) => {
   test.setTimeout(45 * 60_000)
+  // Other journeys in this workspace have made companies of their own.
+  const companies = () =>
+    sim.db(
+      async (client) =>
+        (
+          await client.query<{ n: number }>(
+            `select count(*)::int as n from entity
+              where kind = 'company' and merged_into_id is null`,
+          )
+        ).rows.at(0)?.n ?? 0,
+    )
+  const before = await companies()
   await upload(
     page,
     sim.url,
@@ -191,13 +203,6 @@ test('the old export goes in as companies, its labels folded into spaces', async
   // What the old tool held is what the app now holds: every company once,
   // and each space holding the companies whose labels fold into it.
   const held = await sim.db(async (client) => ({
-    companies:
-      (
-        await client.query<{ n: number }>(
-          `select count(*)::int as n from entity
-            where kind = 'company' and merged_into_id is null`,
-        )
-      ).rows.at(0)?.n ?? 0,
     bySpace: new Map(
       (
         await client.query<{ name: string; n: number }>(
@@ -210,7 +215,7 @@ test('the old export goes in as companies, its labels folded into spaces', async
       ).rows.map((row) => [row.name, row.n]),
     ),
   }))
-  expect(held.companies).toBe(fund.deals.length)
+  expect((await companies()) - before).toBe(fund.deals.length)
   for (const [space, count] of fund.expected.bySpace)
     expect(held.bySpace.get(space), space).toBe(count)
   expect(await sim.failedRuns()).toEqual([])

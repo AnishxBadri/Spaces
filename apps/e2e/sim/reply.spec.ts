@@ -78,7 +78,9 @@ test('a reply from the record is sent by the mailbox and joins its thread', asyn
   // One conversation on the record, both directions.
   const after = await openThread()
   await expect(after).toContainText('2 messages')
-  await expect(after).toContainText('the pilot furnace ran for six weeks')
+  // The founder's message is folded above the reply: its first words, or
+  // its summary when the workspace has a model.
+  await expect(after).toContainText('Nandini Bhatt → you')
   // A sent message is drawn as the HTML it went out as, in a frame of its own.
   await expect(after.frameLocator('iframe').getByText(REPLY)).toBeVisible()
   await expect(
