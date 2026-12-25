@@ -93,8 +93,7 @@ Found by running the journeys. Fixed ones say so. The rest are open and not tick
 Import, from putting the fund's export through the wizard:
 
 1. Labels fold into spaces one pick at a time. 147 labels took 135 picks, about a second each.
-2. A sheet of bare names makes a second company for a name the workspace already holds. The mapping step says "Match on name.", and the plan still reads every row as new. At full size the sheet has 300 rows and 47 of them are the exact names of companies already there. All 300 were created, 60 names then belonged to two companies, and the duplicate scan offered 1,109 pairs to settle by hand in Review. This is the case the old tracker forced: a list of startups kept beside the tool.
-3. The import is fast enough. 2,141 companies commit in about 30 to 45 seconds, 1,237 people in under 20, 2,141 deals in under 20.
+2. The import is fast enough. 2,141 companies commit in about 30 to 45 seconds, 1,237 people in under 20, 2,141 deals in under 20.
 
 Mail, meetings and files:
 
@@ -120,6 +119,7 @@ Fixed on this branch:
 - One column fed one field and one pass filled one object, so an export row that holds a company, a deal and a founder went in three times. One pass of a deal sheet now makes or finds each row's company and founder. The choices made: a reference column that makes its record can carry that record's own fields from other columns (Company › Domain, People › Email), the company and the person are found by their own identity before one is made, a deal with no name column takes its company's name, and a Spaces column files the deal and its company. The fund journey imports the old tool's export once.
 - Nothing took the old tool's created date, so every record was born on import day and time in stage started there. A column can now be mapped to Created. The choices made: it dates each record the import creates, that record's birth in its history and a deal's time in stage; the company and the person a row makes take the row's day; a record that is attached keeps its own; a day in the future is refused.
 - A meeting between members only was never filed, whatever its title named, so the investment committee on a deal did not reach the deal's company. And a meeting stood on a company's record only when somebody from the company was in it, so a reference call with a customer landed on the customer alone. A meeting's title now names a company when it holds the company's name as whole words, and the meeting is filed on that company beside whatever its attendees resolve to. The choices made: only a live company counts, a name under four characters never matches, the longer of two nested names wins, two unrelated names match neither, a committee is filed only when its title names a company, and the title's edge follows a rename as an attendee's does.
+- A sheet of bare names made a second company for each name the workspace already held. The mapping step said "Match on name." and the plan read every row as new, so the fund's side sheet of startup names twinned dozens of companies and the duplicate scan offered more than a thousand pairs. A row with no identity key now attaches to the one live record of its name. The choices made: the match ignores case and spacing and nothing else, a name several records share creates a new record and says so, the preview marks a row matched by name, and a person can overrule one row either way before the commit.
 
 Looked into and found sound:
 

@@ -368,9 +368,10 @@ export type Resolved =
   | {
       verdict: 'attach'
       entityId: string
-      matchedOn: { kind: CoreIdentityKey; value: string }
+      matchedOn: { kind: CoreIdentityKey | 'name'; value: string }
     }
-  | { verdict: 'create' }
+  /** `sharedName`: records the row's name belongs to, when more than one. */
+  | { verdict: 'create'; sharedName?: number }
   | { verdict: 'refused'; reason: string }
 
 export type RowInput = {
@@ -444,10 +445,19 @@ export function planRows(
             verdict: 'attach',
             entityId: resolved.entityId,
             matchedOn: resolved.matchedOn,
+            ...(resolved.matchedOn.kind === 'name'
+              ? { nameMatch: resolved.entityId }
+              : {}),
           },
         }
       case 'create':
-        return { rowNum: row.rowNum, plan: base }
+        return {
+          rowNum: row.rowNum,
+          plan:
+            resolved.sharedName === undefined
+              ? base
+              : { ...base, sharedName: resolved.sharedName },
+        }
     }
   })
   for (const group of identityGroups(planned)) markGroup(group)
@@ -692,6 +702,31 @@ export function applyDecision(
   return changed
 }
 
+/**
+ * A person's word on a row matched by name: `create` makes a new record
+ * after all, `attach` returns it to the record of that name. Null when the
+ * row has no name match or already does what is asked.
+ */
+export function overruleNameMatch(
+  plan: RowPlan,
+  verdict: 'attach' | 'create',
+): RowPlan | null {
+  const id = plan.nameMatch
+  if (id === undefined || plan.verdict === verdict) return null
+  if (plan.verdict !== 'attach' && plan.verdict !== 'create') return null
+  const rest: RowPlan = { ...plan }
+  delete rest.entityId
+  delete rest.matchedOn
+  delete rest.overruled
+  if (verdict === 'create') return { ...rest, verdict, overruled: true }
+  return {
+    ...rest,
+    verdict,
+    entityId: id,
+    matchedOn: { kind: 'name', value: plan.name ?? '' },
+  }
+}
+
 // ---------------------------------------------------------------------------
 // The report
 // ---------------------------------------------------------------------------
@@ -901,15 +936,22 @@ export function whyOf(
       return `${e.record === undefined ? column : `${e.record} › ${column}`}: ${e.reason}${more}`
     }
     case 'attach': {
-      const key = plan.matchedOn
-        ? `${KEY_LABELS[plan.matchedOn.kind]} ${plan.matchedOn.value}`
-        : 'matched'
+      const on = plan.matchedOn
+      const key = !on
+        ? 'matched'
+        : on.kind === 'name'
+          ? 'matched by name'
+          : `${KEY_LABELS[on.kind]} ${on.value}`
       return skipped ? `${key} · ${skipped}` : key
     }
     case 'create': {
       if (skipped) return `${skipped}${via}`
       const key = firstKey(plan.identity)
-      return `${key ? `new ${key}` : 'new · name only'}${via}`
+      if (key) return `new ${key}${via}`
+      if (plan.overruled) return `new · not the record of that name${via}`
+      if (plan.sharedName !== undefined)
+        return `new · ${String(plan.sharedName)} records share the name${via}`
+      return `new · name only${via}`
     }
     case 'collide':
       return `${firstKey(plan.identity) ?? 'same key'} · also row ${(plan.collidesWith ?? []).join(', ')}`

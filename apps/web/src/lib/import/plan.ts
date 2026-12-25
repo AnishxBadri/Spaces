@@ -12,6 +12,7 @@ import {
   countsFrom,
   creatorFor,
   nameFromReference,
+  overruleNameMatch,
   planRows,
   readRow,
   withReferences,
@@ -23,10 +24,12 @@ import {
 } from '@spaces/core/writes/entities/resolve'
 import { mappingObjectOf, mappingProblemsOf, readColumns } from './mapping'
 import {
+  liveRecordsNamed,
   lookupReferences,
   lookupRelated,
   referenceColumnsOf,
 } from './references'
+import { referenceKey } from '@spaces/core/import/references'
 import { loadPreviewSpaces } from './filings'
 import {
   COMMITTING,
@@ -170,6 +173,42 @@ const resolveRow = Effect.fn('resolveImportRow')(function* (
     : { verdict: 'create' }
 })
 
+/**
+ * A row with no identity key that would create is matched on its name, in
+ * the plan only: one live record of the object with that name exactly
+ * (case and spacing aside, as `referenceKey` forms it) makes it an attach
+ * by name; two or more leave it a create that says so. Fuzzy never enters:
+ * `Acme Pvt Ltd` is not `Acme`.
+ */
+const matchOnName = Effect.fn('matchOnName')(function* (
+  objectId: string,
+  inputs: Array<RowInput>,
+) {
+  const open = inputs.filter(
+    (row) =>
+      row.resolved?.verdict === 'create' &&
+      row.read.name !== null &&
+      Object.keys(row.identity).length === 0,
+  )
+  if (open.length === 0) return
+  const named = yield* liveRecordsNamed(objectId, [
+    ...new Set(open.map((row) => referenceKey(row.read.name ?? ''))),
+  ])
+  for (const row of open) {
+    const key = referenceKey(row.read.name ?? '')
+    const records = [...(named.get(key) ?? new Map<string, string>()).keys()]
+    const only = records.at(0)
+    if (records.length === 1 && only !== undefined)
+      row.resolved = {
+        verdict: 'attach',
+        entityId: only,
+        matchedOn: { kind: 'name', value: key },
+      }
+    else if (records.length > 1)
+      row.resolved = { verdict: 'create', sharedName: records.length }
+  }
+})
+
 export type PlanImportResult = { counts: PlanCounts }
 
 /**
@@ -250,6 +289,7 @@ export const planImportProgram = Effect.fn('planImportProgram')(function* (
       resolved: yield* resolveRow(object.kind, read),
     })
   }
+  if (object.kind !== 'deal') yield* matchOnName(object.id, inputs)
   // The name's column, or the first name part's when the parts make it.
   const named = mapping.findIndex((t) => t.target === 'name')
   const nameColumn =
@@ -442,6 +482,63 @@ export const decideImportCollisionProgram = Effect.fn(
 })
 
 // ---------------------------------------------------------------------------
+// A name match's overrule
+// ---------------------------------------------------------------------------
+
+/**
+ * A person's word on one row matched by name: create a new record instead
+ * of attaching, or attach after all. Stored on the row under the batch's
+ * lock, as a collision's decision is.
+ */
+export const overruleImportNameMatchProgram = Effect.fn(
+  'overruleImportNameMatchProgram',
+)(function* (input: {
+  batchId: string
+  rowNum: number
+  verdict: 'attach' | 'create'
+}): Effect.fn.Return<PlanImportResult, ImportFailure> {
+  yield* plannedBatch(input.batchId)
+  const changed = yield* query(() =>
+    db.transaction(async (tx) => {
+      const locked = (
+        await tx
+          .select({ status: importBatch.status })
+          .from(importBatch)
+          .where(eq(importBatch.id, input.batchId))
+          .for('update')
+      ).at(0)
+      if (locked?.status !== 'planned') return null
+      const plan = (
+        await tx
+          .select({ plan: importRow.plan })
+          .from(importRow)
+          .where(
+            and(
+              eq(importRow.batchId, input.batchId),
+              eq(importRow.rowNum, input.rowNum),
+            ),
+          )
+      ).at(0)?.plan
+      const next = plan ? overruleNameMatch(plan, input.verdict) : null
+      if (next === null) return false
+      await writePlans(tx, input.batchId, [
+        { rowNum: input.rowNum, plan: next },
+      ])
+      return true
+    }),
+  )
+  if (changed === null)
+    return yield* new ImportRefused({
+      reason: 'The preview is out of date — continue from the mapping',
+    })
+  if (!changed)
+    return yield* new ImportRefused({
+      reason: `Row ${input.rowNum} has no name match to ${input.verdict === 'create' ? 'set aside' : 'return to'}`,
+    })
+  return { counts: yield* countsOf(input.batchId) }
+})
+
+// ---------------------------------------------------------------------------
 // The report
 // ---------------------------------------------------------------------------
 
@@ -584,9 +681,10 @@ export const loadImportPreviewProgram = Effect.fn('loadImportPreviewProgram')(
           )
     const ids = [
       ...new Set(
-        [...rows, ...collisionRows].flatMap((r) =>
-          r.plan.entityId === undefined ? [] : [r.plan.entityId],
-        ),
+        [...rows, ...collisionRows].flatMap((r) => [
+          ...(r.plan.entityId === undefined ? [] : [r.plan.entityId]),
+          ...(r.plan.nameMatch === undefined ? [] : [r.plan.nameMatch]),
+        ]),
       ),
     ]
     const names =

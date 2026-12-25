@@ -36,7 +36,10 @@ import {
 import { QUEUES } from '@spaces/core/queue/names'
 import { enqueue, jobsByKey } from '#/lib/queue'
 import { resolveEntityInTx } from '@spaces/core/writes/entities/resolve'
-import { sweepNameSimilarity } from '@spaces/core/writes/entities/sweep'
+import {
+  canonicalId,
+  sweepNameSimilarity,
+} from '@spaces/core/writes/entities/sweep'
 import {
   AttributeValidationError,
   EntityNotFound,
@@ -623,7 +626,32 @@ async function writeRecord(
   const actor = { type: 'user' as const, id: ctx.userId }
   const identity = rawIdentity(ctx, rows)
 
-  // 3. The record, through the creator the plan named, and its values.
+  // 3. The record. A row matched by name lands on that record: no creator
+  // finds by name, so the plan's match is the one the commit keeps.
+  if (
+    plan.verdict === 'attach' &&
+    plan.matchedOn?.kind === 'name' &&
+    plan.entityId !== undefined
+  ) {
+    const entityId = await canonicalId(plan.entityId)
+    const set = await setValuesInTx(tx, {
+      entityId,
+      patch: values,
+      actor,
+      source: 'import',
+      batchId: ctx.batchId,
+    })
+    after.push(reembedAll(set.reembed))
+    return finish({
+      entityId,
+      action: 'attach' as const,
+      alsoCreated,
+      after,
+      companyId: null,
+    })
+  }
+
+  // Otherwise through the creator the plan named, with its values.
   const kind = ctx.object.kind
   if (plan.creator === 'resolveEntity') {
     if (kind !== 'company' && kind !== 'person')

@@ -538,6 +538,29 @@ export const getImportPreview = createServerFn()
     }
   })
 
+/** A row matched by name: create instead, or attach after all. */
+export const overruleImportNameMatch = createServerFn({ method: 'POST' })
+  .validator(
+    input(
+      Schema.Struct({
+        batchId: uuid,
+        rowNum,
+        verdict: Schema.Literals(['attach', 'create']),
+      }),
+    ),
+  )
+  .handler(async ({ data }) => {
+    await requireUser()
+    const { overruleImportNameMatchProgram, planMessage } =
+      await import('../import/plan')
+    const { effectFn } = await import('./effect')
+    try {
+      return await effectFn(overruleImportNameMatchProgram)(data)
+    } catch (failure) {
+      throw new Error(planMessage(failure))
+    }
+  })
+
 /** One in-file collision's decision, stored on every row of it. */
 export const decideImportCollision = createServerFn({ method: 'POST' })
   .validator(

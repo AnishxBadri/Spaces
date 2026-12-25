@@ -287,9 +287,18 @@ export type RecordRowPlan = {
   creator: ImportCreator
   /** The name cell, trimmed; null when blank. */
   name: string | null
-  /** Attach: the record matched, and on which key. */
+  /**
+   * Attach: the record matched, and on which key — `name` for a row with no
+   * key whose name is exactly one live record's (case and spacing aside).
+   */
   entityId?: string
-  matchedOn?: { kind: CoreIdentityKey; value: string }
+  matchedOn?: { kind: CoreIdentityKey | 'name'; value: string }
+  /** The one live record with the row's name, kept whatever the verdict. */
+  nameMatch?: string
+  /** How many live records share the row's name, when more than one does. */
+  sharedName?: number
+  /** A person turned the name match's attach into a create. */
+  overruled?: true
   /** Attribute id → coerced value, blanks omitted. */
   patch: Record<string, ImportCellValue>
   /**

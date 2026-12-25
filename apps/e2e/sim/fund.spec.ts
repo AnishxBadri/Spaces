@@ -475,11 +475,37 @@ test('the old export goes in once, as deals on their companies and founders', as
   expect(await sim.failedRuns()).toEqual([])
 })
 
+/** A name as the import matches it: case and spacing aside, nothing else. */
+const nameKey = (name: string) => name.replace(/\s+/g, ' ').trim().toLowerCase()
+
 test('the side sheet of startup names meets the companies already there', async ({
   sim,
   simPage: page,
 }) => {
   test.setTimeout(20 * 60_000)
+  // Names held by more than one company, as the import matches a name.
+  const twinned = () =>
+    sim.db(async (client) => ({
+      byKey: new Set(
+        (
+          await client.query<{ key: string }>(
+            `select lower(btrim(regexp_replace(canonical_name, '\\s+', ' ', 'g'))) as key
+               from entity where kind = 'company' and merged_into_id is null
+              group by 1 having count(*) > 1`,
+          )
+        ).rows.map((row) => row.key),
+      ),
+      exact:
+        (
+          await client.query<{ n: number }>(
+            `select count(*)::int as n from (
+               select canonical_name from entity
+                where kind = 'company' and merged_into_id is null
+                group by canonical_name having count(*) > 1) t`,
+          )
+        ).rows.at(0)?.n ?? 0,
+    }))
+  const before = await twinned()
   await upload(
     page,
     sim.url,
@@ -488,35 +514,113 @@ test('the side sheet of startup names meets the companies already there', async 
   )
   await mapColumn(page, 'A · Startup', /^Name/)
   // Its sectors are the same hand-typed labels; folding them is the
-  // companies pass again, so this pass leaves them out.
+  // export's pass again, so this pass leaves them out.
   await mapColumn(page, 'B · Sector', /^Skip/)
-  const plan = await commit(page, sim.db)
+
+  // A row naming a company already here, but for case and spacing, attaches
+  // to it; a name retyped with a suffix or another word is a new company.
+  const companyKeys = new Set(fund.deals.map((d) => nameKey(d.company)))
+  const exact = fund.names.flatMap((row, i) =>
+    companyKeys.has(nameKey(row.name)) ? [i + 1] : [],
+  )
+  const overruled = exact.at(0)
+  const restored = exact.at(1)
+  if (overruled === undefined || restored === undefined)
+    throw new Error('[fund] the side sheet names fewer than two companies')
+  const n = (value: number) => value.toLocaleString('en-US')
+  const rows = fund.names.length
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(
+    page.getByRole('heading', {
+      name: `${n(rows - exact.length)} create · ${n(exact.length)} attach.`,
+      exact: true,
+    }),
+  ).toBeVisible({ timeout: 300_000 })
+
+  // One of them is somebody else's company of that name: it creates. A
+  // second is overruled and then given back its match.
+  await page.getByRole('link', { name: 'attach', exact: true }).click()
+  await page
+    .getByRole('button', { name: `Create row ${overruled} instead` })
+    .click()
+  await page
+    .getByRole('button', { name: `Create row ${restored} instead` })
+    .click()
+  await page.getByRole('link', { name: 'create', exact: true }).click()
+  await page
+    .getByRole('button', { name: new RegExp(`^Attach row ${restored} to `) })
+    .click()
+  await expect(
+    page.getByRole('heading', {
+      name: `${n(rows - exact.length + 1)} create · ${n(exact.length - 1)} attach.`,
+      exact: true,
+    }),
+  ).toBeVisible()
+  const plan = await page.getByRole('heading', { level: 1 }).innerText()
+  await page.getByRole('button', { name: /^Commit .* rows$/ }).click()
+  await committed(sim.db)
   await sim.settle()
-  // What the sheet did to the companies already here. A name the workspace
-  // holds, typed exactly, should not become a second company; this counts
-  // how many did, and how many pairs the duplicate scan then offers.
-  const exact = fund.names.filter(
-    (row) => row.alreadyADeal && fund.deals.some((d) => d.company === row.name),
-  ).length
-  const after = await sim.db(async (client) => ({
-    twins:
+
+  const landed = await sim.db(
+    async (client) =>
       (
-        await client.query<{ n: number }>(
-          `select count(*)::int as n from (
-             select canonical_name from entity
-              where kind = 'company' and merged_into_id is null
-              group by canonical_name having count(*) > 1) t`,
+        await client.query<{
+          row: number
+          verdict: string
+          name: string
+          created: boolean
+        }>(
+          `select r.row_num as row, r.verdict, e.canonical_name as name,
+                e.created_at >= b.created_at as created
+           from import_row r
+           join import_batch b on b.id = r.batch_id
+           join entity e on e.id = r.entity_id
+          where r.batch_id = (select id from import_batch order by created_at desc limit 1)
+          order by r.row_num`,
         )
-      ).rows.at(0)?.n ?? 0,
-    candidates:
+      ).rows,
+  )
+  const byRow = new Map(landed.map((row) => [row.row, row]))
+  // Every exact row but the overruled one landed on the company already here.
+  const attached = exact.filter((row) => row !== overruled)
+  expect(
+    attached.filter((row) => {
+      const got = byRow.get(row)
+      return (
+        got?.verdict !== 'attach' ||
+        got.created ||
+        nameKey(got.name) !== nameKey(fund.names[row - 1].name)
+      )
+    }),
+  ).toEqual([])
+  expect(byRow.get(overruled)).toMatchObject({
+    verdict: 'create',
+    created: true,
+  })
+
+  // No name belongs to two companies that did not before, but the one
+  // overruled and a name the sheet itself typed twice that is no company's.
+  const after = await twinned()
+  const typed = new Map<string, number>()
+  for (const row of fund.names)
+    if (!companyKeys.has(nameKey(row.name)))
+      typed.set(nameKey(row.name), (typed.get(nameKey(row.name)) ?? 0) + 1)
+  const expected = new Set([
+    nameKey(fund.names[overruled - 1].name),
+    ...[...typed].flatMap(([key, count]) => (count > 1 ? [key] : [])),
+  ])
+  const fresh = [...after.byKey].filter((key) => !before.byKey.has(key))
+  expect(fresh.sort()).toEqual([...expected].sort())
+  const candidates = await sim.db(
+    async (client) =>
       (
         await client.query<{ n: number }>(
           'select count(*)::int as n from duplicate_candidate',
         )
       ).rows.at(0)?.n ?? 0,
-  }))
+  )
   console.log(
-    `[fund] names plan: ${plan} for ${fund.names.length} rows; ${exact} rows name a company already here exactly, ${after.twins} names now belong to two companies, ${after.candidates} duplicate pairs offered`,
+    `[fund] names plan: ${plan} for ${rows} rows; ${exact.length} rows name a company already here exactly and ${attached.length} attached, ${after.exact} names now belong to two companies (${fresh.length} new by the import's match), ${candidates} duplicate pairs offered`,
   )
   expect(await sim.failedRuns()).toEqual([])
 })

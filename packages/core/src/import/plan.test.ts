@@ -11,6 +11,7 @@ import {
   countPlans,
   creatorFor,
   landingRows,
+  overruleNameMatch,
   planRows,
   readRow,
   referenceLands,
@@ -591,5 +592,60 @@ describe('a created column', () => {
       0,
     )
     expect(planned.plan.createdAt).toBe('2024-04-03')
+  })
+})
+
+describe('a row matched by name', () => {
+  const bare = (name: string): RowInput => ({
+    rowNum: 1,
+    read: readRow([name], [{ target: 'name' }], companies),
+    identity: {},
+    resolved: {
+      verdict: 'attach',
+      entityId: 'e-acme',
+      matchedOn: { kind: 'name', value: 'acme' },
+    },
+  })
+
+  it('attaches, marked as matched by name, and keeps the match', () => {
+    const [row] = planRows([bare(' ACME ')], 'resolveEntity', 0)
+    expect(row.plan).toMatchObject({
+      verdict: 'attach',
+      entityId: 'e-acme',
+      nameMatch: 'e-acme',
+    })
+    expect(whyOf(row.plan, null)).toBe('matched by name')
+  })
+
+  it('turns into a create and back at a person’s word', () => {
+    const [row] = planRows([bare('Acme')], 'resolveEntity', 0)
+    const created = overruleNameMatch(row.plan, 'create')
+    expect(created).toMatchObject({ verdict: 'create', overruled: true })
+    expect(created?.entityId).toBeUndefined()
+    expect(created?.nameMatch).toBe('e-acme')
+    expect(whyOf(created ?? row.plan, null)).toBe(
+      'new · not the record of that name',
+    )
+    const back = created ? overruleNameMatch(created, 'attach') : null
+    expect(back).toMatchObject({ verdict: 'attach', entityId: 'e-acme' })
+    expect(back?.overruled).toBeUndefined()
+    // Nothing to overrule: no match, or already so.
+    expect(overruleNameMatch(row.plan, 'attach')).toBeNull()
+    const [plain] = planRows(
+      [{ ...bare('Acme'), resolved: { verdict: 'create' } }],
+      'resolveEntity',
+      0,
+    )
+    expect(overruleNameMatch(plain.plan, 'attach')).toBeNull()
+  })
+
+  it('creates, saying so, when the name is several records’', () => {
+    const [row] = planRows(
+      [{ ...bare('Acme'), resolved: { verdict: 'create', sharedName: 2 } }],
+      'resolveEntity',
+      0,
+    )
+    expect(row.plan).toMatchObject({ verdict: 'create', sharedName: 2 })
+    expect(whyOf(row.plan, null)).toBe('new · 2 records share the name')
   })
 })

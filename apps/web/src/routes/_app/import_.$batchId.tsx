@@ -57,6 +57,7 @@ import {
   getLedgerImport,
   listObjects,
   mapImportColumn,
+  overruleImportNameMatch,
   pickImportOptionValue,
   pickImportSpaceLabel,
   planImport,
@@ -307,6 +308,12 @@ function ImportBatchPage() {
     )
   }
 
+  function overrule(rowNum: number, verdict: 'attach' | 'create') {
+    void write(() =>
+      overruleImportNameMatch({ data: { batchId: batch.id, rowNum, verdict } }),
+    )
+  }
+
   /**
    * Commit, or Retry failed rows: the job is enqueued keyed by the batch,
    * and the page turns into its receipt on the next load.
@@ -529,6 +536,7 @@ function ImportBatchPage() {
               batchId={batch.id}
               disabled={busy}
               onDecide={decide}
+              onOverrule={overrule}
             />
           </div>
         </ImportSheet>

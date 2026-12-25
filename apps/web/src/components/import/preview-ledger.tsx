@@ -225,13 +225,76 @@ function RecordLane({
   return name
 }
 
-function DecisionLane({
+/** What a row matched by name may be turned into, and the button that does it. */
+export type Overrule = (rowNum: number, verdict: 'attach' | 'create') => void
+
+/**
+ * A row matched by name: its record, and the one way to overrule the
+ * match — create instead, or attach after all.
+ */
+function NameMatchLane({
   view,
-  plan,
+  row,
+  disabled,
+  onOverrule,
 }: {
   view: ImportPreviewView
-  plan: RowPlan
+  row: PreviewRow
+  disabled: boolean
+  onOverrule: Overrule
 }): ReactNode {
+  const plan = row.plan
+  const id = plan.nameMatch
+  if (id === undefined) return null
+  const attached = plan.verdict === 'attach'
+  const name = Object.hasOwn(view.matched, id)
+    ? view.matched[id]
+    : (plan.name ?? '')
+  return (
+    <span className="flex min-w-0 items-center justify-end gap-2">
+      {attached ? (
+        <span className="min-w-0 truncate">
+          <RecordLane view={view} plan={plan} />
+        </span>
+      ) : null}
+      <Button
+        size="sm"
+        variant="ghost"
+        disabled={disabled}
+        aria-label={
+          attached
+            ? `Create row ${String(row.rowNum)} instead`
+            : `Attach row ${String(row.rowNum)} to ${name}`
+        }
+        onClick={() => onOverrule(row.rowNum, attached ? 'create' : 'attach')}
+      >
+        {attached ? 'Create instead' : 'Attach instead'}
+      </Button>
+    </span>
+  )
+}
+
+function DecisionLane({
+  view,
+  row,
+  disabled,
+  onOverrule,
+}: {
+  view: ImportPreviewView
+  row: PreviewRow
+  disabled: boolean
+  onOverrule: Overrule
+}): ReactNode {
+  const plan = row.plan
+  if (plan.nameMatch !== undefined)
+    return (
+      <NameMatchLane
+        view={view}
+        row={row}
+        disabled={disabled}
+        onOverrule={onOverrule}
+      />
+    )
   switch (plan.verdict) {
     case 'attach':
       return <RecordLane view={view} plan={plan} />
@@ -255,9 +318,13 @@ const HEAD = ['Row', 'Name', 'Verdict', 'Why', 'What lands', 'Decision']
 function LedgerLanes({
   view,
   row,
+  disabled = true,
+  onOverrule = () => undefined,
 }: {
   view: ImportPreviewView
   row: PreviewRow
+  disabled?: boolean
+  onOverrule?: Overrule
 }) {
   const plan = row.plan
   const badge = BADGE[plan.verdict]
@@ -292,7 +359,12 @@ function LedgerLanes({
           plan.verdict === 'no-land' ? 'text-destructive' : 'text-graphite',
         )}
       >
-        <DecisionLane view={view} plan={plan} />
+        <DecisionLane
+          view={view}
+          row={row}
+          disabled={disabled}
+          onOverrule={onOverrule}
+        />
       </span>
     </>
   )
@@ -345,7 +417,17 @@ function AlsoRow({
   )
 }
 
-function Row({ view, row }: { view: ImportPreviewView; row: PreviewRow }) {
+function Row({
+  view,
+  row,
+  disabled,
+  onOverrule,
+}: {
+  view: ImportPreviewView
+  row: PreviewRow
+  disabled?: boolean
+  onOverrule?: Overrule
+}) {
   return (
     <li
       className={cn(
@@ -353,7 +435,12 @@ function Row({ view, row }: { view: ImportPreviewView; row: PreviewRow }) {
         row.plan.verdict === 'no-land' && 'bg-[var(--badge-rose)]',
       )}
     >
-      <LedgerLanes view={view} row={row} />
+      <LedgerLanes
+        view={view}
+        row={row}
+        {...(disabled !== undefined ? { disabled } : {})}
+        {...(onOverrule ? { onOverrule } : {})}
+      />
     </li>
   )
 }
@@ -505,11 +592,13 @@ export function PreviewLedger({
   batchId,
   disabled,
   onDecide,
+  onOverrule,
 }: {
   view: ImportPreviewView
   batchId: string
   disabled: boolean
   onDecide: (rowNum: number, decision: CollisionDecision) => void
+  onOverrule: Overrule
 }) {
   const more = view.matching - view.rows.length
   return (
@@ -525,7 +614,13 @@ export function PreviewLedger({
       <ol aria-label="Preview rows">
         {ledgerItems(view).map((item) =>
           item.kind === 'row' ? (
-            <Row key={itemKey(item)} view={view} row={item.row} />
+            <Row
+              key={itemKey(item)}
+              view={view}
+              row={item.row}
+              disabled={disabled}
+              onOverrule={onOverrule}
+            />
           ) : item.kind === 'also' ? (
             <AlsoRow
               key={itemKey(item)}

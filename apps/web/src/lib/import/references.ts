@@ -254,6 +254,17 @@ const exactKey = (
  * Steps 2–3: every live record of the object whose name alias — or whose
  * own name, for a record born without one — equals a key, by key.
  */
+/**
+ * Every live record of the object named exactly `key` (as `referenceKey`
+ * forms it), by key: what a row with no identity key is matched on by name.
+ */
+export const liveRecordsNamed = Effect.fn('liveRecordsNamed')(function* (
+  objectId: string,
+  keys: ReadonlyArray<string>,
+): Effect.fn.Return<Map<string, Map<string, string>>, ImportFailed> {
+  return yield* query(() => nameCandidates(objectId, keys))
+})
+
 async function nameCandidates(
   objectId: string,
   keys: ReadonlyArray<string>,
