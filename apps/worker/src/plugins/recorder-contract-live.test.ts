@@ -507,24 +507,21 @@ describe('fathom, one run per member key', () => {
       sourceRef: row.id,
     })
     const calls = (await callsOf(row.id)).map((c) => c.subject).sort()
-    expect(calls).toEqual([
-      '1:1 with Sam',
-      'Acme Robotics — board prep',
-      'Ohmium intro',
-    ])
+    // The member's one-to-one with a colleague is never asked for.
+    expect(calls).toEqual(['Acme Robotics — board prep', 'Ohmium intro'])
     // No transcript opt-in: never asked for. The key went in X-Api-Key.
     expect(
       api.requests.every((r) => r.query.include_transcript === undefined),
     ).toBe(true)
-    expect(await receiptsOf(row.id)).toBe(4)
+    expect(await receiptsOf(row.id)).toBe(3)
 
     // The cursor moved: the next run asks from the newest meeting on and writes nothing.
     api.clearRequests()
     await fathomSync(row.id)
     expect(api.requests.at(0)?.query.created_after).toEqual(expect.any(String))
     expect(await recorderEvents(flent)).toEqual([key(41002)])
-    expect(await callsOf(row.id)).toHaveLength(3)
-    expect(await receiptsOf(row.id)).toBe(4)
+    expect(await callsOf(row.id)).toHaveLength(2)
+    expect(await receiptsOf(row.id)).toBe(3)
   })
 
   it('a member whose key Fathom refuses is marked, and the others still run', async () => {
