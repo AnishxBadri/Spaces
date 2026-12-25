@@ -38,21 +38,6 @@ const passedOn = story.deals.find(
     d.beats.some((b) => b.kind === 'meeting'),
 )
 
-/**
- * A meeting stands on a company's record only when somebody from the company
- * is in it. The committee, which is members only, is not filed at all, and a
- * call with a customer about the company lands on the customer. Both are
- * findings; until they are fixed the journey reads the app as it is.
- */
-const filed = (m: MeetingBeat) => !m.internal
-const onItsCompany = (d: DealStory, m: MeetingBeat) =>
-  m.attendees.some((a) =>
-    d.people.some(
-      (p) =>
-        p.email === a.email && (p.role === 'founder' || p.role === 'cofounder'),
-    ),
-  )
-
 /** What of a deal the owner's accounts hold, oldest first. */
 const held = (d: DealStory): Array<MailBeat | MeetingBeat> =>
   d.beats.filter(
@@ -199,12 +184,11 @@ test('two years of the owner’s mail, calendar and recordings land once each', 
         .join(' | ') || 'none'
     }`,
   )
-  expect(missing.filter(filed).map((m) => m.title)).toEqual([])
-  expect(after.meetings).toHaveLength(world.meetings.filter(filed).length)
+  // The committee too, which is members only and filed by its title.
+  expect(missing.map((m) => m.title)).toEqual([])
+  expect(after.meetings).toHaveLength(world.meetings.length)
   // And each one the owner recorded carries its write-up, once.
-  const unrecorded = world.recorded.filter(
-    (m) => filed(m) && onCalendar.get(m.id) !== 1,
-  )
+  const unrecorded = world.recorded.filter((m) => onCalendar.get(m.id) !== 1)
   expect(unrecorded.map((m) => m.title)).toEqual([])
   expect(after.twinnedDomains).toEqual([])
   expect(after.twinnedPeople).toEqual([])
@@ -247,7 +231,9 @@ test('a deal in diligence reads in the story’s order, with its write-ups and f
   )
   expect(company, deal.deal.company).toBeDefined()
 
-  // What the record holds, oldest first, against what the story says.
+  // What the record holds, oldest first, against what the story says: every
+  // meeting stands on the company its title names, so the reference call and
+  // the committee are here beside the calls with the founders.
   const rows = await sim.db(
     async (client) =>
       (
@@ -270,9 +256,7 @@ test('a deal in diligence reads in the story’s order, with its write-ups and f
         )
       ).rows,
   )
-  const told = held(deal).filter(
-    (b) => b.kind === 'mail' || onItsCompany(deal, b),
-  )
+  const told = held(deal)
   expect(rows.map((r) => r.key)).toEqual(
     told.map((b) => (b.kind === 'mail' ? b.messageId : b.id)),
   )

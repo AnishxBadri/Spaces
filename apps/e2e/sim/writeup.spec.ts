@@ -171,9 +171,10 @@ test('a deal in diligence is written up from the story, and reads back whole', a
   // through its company, which is what is filed there.
   expect(context).toContain(`Criteria · ${brief.space}: ${brief.criteriaText}`)
   expect(context).toContain(brief.habit)
-  // So do the conversations, which stand on the company and its people.
+  // So do the conversations, which stand on the company and its people, or
+  // on the company their title names: the committee among them.
   const lastHeld = deal.beats
-    .filter((b) => b.kind === 'meeting' && !b.upcoming && !b.internal)
+    .filter((b) => b.kind === 'meeting' && !b.upcoming)
     .at(-1)
   expect(lastHeld?.kind).toBe('meeting')
   if (lastHeld?.kind === 'meeting') expect(context).toContain(lastHeld.title)
