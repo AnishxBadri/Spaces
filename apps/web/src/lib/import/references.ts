@@ -3,6 +3,7 @@ import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { entity, entityAlias, objectDef, user } from '@spaces/db/schema'
 import {
+  CORE_IDENTITY_KEYS,
   CORE_OBJECTS,
   coreKindOf,
   identityKeysOf,
@@ -12,6 +13,7 @@ import {
   cellIdentityKind,
   matchMember,
   referenceKey,
+  relatedClaim,
 } from '@spaces/core/import/references'
 import {
   matchIdentity,
@@ -29,7 +31,9 @@ import type {
   ReferenceColumn,
   ReferenceLookup,
   ReferenceOutcome,
+  RelatedLookup,
 } from '@spaces/core/import/references'
+import type { ReadRow } from '@spaces/core/import/plan'
 
 /**
  * Reference cells find their record — the database half. A `record_reference`
@@ -325,7 +329,12 @@ async function lookupRecords(
     const found = [...(named.get(key) ?? new Map<string, string>()).entries()]
     const only = found.at(0)
     if (found.length === 1 && only) {
-      out.set(key, { status: 'found', entityId: only[0], name: only[1] })
+      out.set(key, {
+        status: 'found',
+        entityId: only[0],
+        name: only[1],
+        byName: true,
+      })
       continue
     }
     if (found.length > 1) {
@@ -404,3 +413,95 @@ export const lookupReferences = Effect.fn('lookupReferences')(function* (
   }
   return out
 })
+
+// ---------------------------------------------------------------------------
+// Related records
+// ---------------------------------------------------------------------------
+
+/**
+ * What the rows' `related` identity keys find, for `withReferences`: each
+ * distinct key of each reference column's object looked up once, exactly
+ * as a resolve would (`matchIdentity`), and, for the records a cell found
+ * by name, the identity key kinds they already hold.
+ */
+export const lookupRelated = Effect.fn('lookupRelated')(function* (
+  columns: ReadonlyMap<number, ReferenceColumn>,
+  reads: ReadonlyArray<ReadRow>,
+  lookup: ReferenceLookup,
+): Effect.fn.Return<RelatedLookup, ImportFailed> {
+  const byKey = new Map<
+    string,
+    Map<string, { entityId: string; name: string }>
+  >()
+  const named = new Set<string>()
+  for (const column of columns.values()) {
+    if (column.type !== 'record' || column.target === null) continue
+    const target = column.target
+    const claims = new Map<string, { kind: CoreIdentityKey; value: string }>()
+    for (const read of reads) {
+      const values = read.related?.[column.attributeId]
+      if (!values) continue
+      for (const [kind, value] of Object.entries(values.identity))
+        if (isKey(kind)) claims.set(relatedClaim(kind, value), { kind, value })
+      const raw = read.refs.find((r) => r.column === column.column)?.raw
+      const outcome =
+        raw === undefined
+          ? undefined
+          : lookup.get(column.column)?.get(referenceKey(raw))
+      if (outcome?.status === 'found' && outcome.byName === true)
+        named.add(outcome.entityId)
+    }
+    if (claims.size === 0) continue
+    const hits = new Map<string, { entityId: string; name: string }>()
+    for (const [claim, { kind, value }] of claims) {
+      const id = yield* query(() => identityHit(target, kind, value, value))
+      if (id !== null) hits.set(claim, { entityId: id, name: '' })
+    }
+    const names = yield* query(() =>
+      namesOf([...new Set([...hits.values()].map((h) => h.entityId))]),
+    )
+    for (const hit of hits.values())
+      hit.name = names.get(hit.entityId) ?? hit.entityId
+    byKey.set(column.attributeId, hits)
+  }
+  const keyed = new Map<string, Set<CoreIdentityKey>>()
+  const ids = [...named]
+  for (const chunk of chunks(ids)) {
+    const rows = yield* query(() =>
+      db
+        .select({ entityId: entityAlias.entityId, kind: entityAlias.kind })
+        .from(entityAlias)
+        .where(
+          and(
+            inArray(entityAlias.entityId, chunk),
+            eq(entityAlias.isIdentity, true),
+          ),
+        ),
+    )
+    for (const r of rows) {
+      if (!isKey(r.kind)) continue
+      const held = keyed.get(r.entityId) ?? new Set<CoreIdentityKey>()
+      held.add(r.kind)
+      keyed.set(r.entityId, held)
+    }
+  }
+  return { byKey, keyed }
+})
+
+function isKey(kind: string): kind is CoreIdentityKey {
+  return CORE_IDENTITY_KEYS.some((k) => k === kind)
+}
+
+async function namesOf(
+  ids: ReadonlyArray<string>,
+): Promise<Map<string, string>> {
+  const names = new Map<string, string>()
+  for (const chunk of chunks(ids)) {
+    const rows = await db
+      .select({ id: entity.id, name: entity.canonicalName })
+      .from(entity)
+      .where(inArray(entity.id, chunk))
+    for (const r of rows) names.set(r.id, r.name)
+  }
+  return names
+}

@@ -7,6 +7,7 @@ import type {
   AttributeOptions,
   AttributeType,
   CoreIdentityKey,
+  ObjectKind,
 } from '../attributes/registry'
 import { coerce, summarizeColumn } from './coerce'
 import { isNamePart } from '../attributes/person-name'
@@ -16,6 +17,7 @@ import type {
   ColumnTarget,
   ImportDateOrder,
   Mapping,
+  RelatedField,
 } from '@spaces/db/schema/import'
 
 /**
@@ -25,7 +27,7 @@ import type {
  * object maps with no importer code. The shape itself is declared at the
  * `import_batch.mapping` column and re-exported here.
  */
-export type { ColumnTarget, ImportDateOrder, Mapping }
+export type { ColumnTarget, ImportDateOrder, Mapping, RelatedField }
 
 /** What the mapping needs of one attribute row. */
 export type MappingAttribute = {
@@ -43,6 +45,27 @@ export type MappingAttribute = {
  * identity keys, which the caller reads through `identityKeysOf`.
  */
 export type MappingRegistry = {
+  attributes: ReadonlyArray<MappingAttribute>
+  identityKeys: ReadonlyArray<CoreIdentityKey>
+  /**
+   * The object each record reference points at, by the reference
+   * attribute's id: what a `related` column may fill. Absent on a registry
+   * read without them.
+   */
+  related?: Readonly<Partial<Record<string, RelatedRegistry>>>
+  /**
+   * The reference whose record names a row with no name column: a deal
+   * takes its company's name. Absent on every other object.
+   */
+  nameFrom?: string
+}
+
+/** A referenced object as a `related` column sees it. */
+export type RelatedRegistry = {
+  objectId: string
+  kind: ObjectKind | null
+  singular: string
+  plural: string
   attributes: ReadonlyArray<MappingAttribute>
   identityKeys: ReadonlyArray<CoreIdentityKey>
 }
@@ -77,6 +100,48 @@ export function mappableAttributes(
 ): Array<MappingAttribute> {
   return registry.attributes.filter(
     (a) => !a.archived && a.options.identityKey === undefined,
+  )
+}
+
+/**
+ * The fields of a referenced record a `related` column may fill: its
+ * identity keys and its mappable attributes less the references, which
+ * would be a reference of a reference.
+ */
+export function relatedFields(related: RelatedRegistry): Array<RelatedField> {
+  return [
+    ...related.identityKeys.map((key): RelatedField => ({
+      kind: 'identity',
+      key,
+    })),
+    ...mappableAttributes(related)
+      .filter((a) => !isReferenceType(a.type))
+      .map((a): RelatedField => ({ kind: 'attribute', attributeId: a.id })),
+  ]
+}
+
+/** `Company › Domain`: the reference, then the field of its record. */
+export function relatedFieldName(
+  registry: MappingRegistry,
+  via: string,
+  field: RelatedField,
+): string | null {
+  const reference = registry.attributes.find((a) => a.id === via)
+  const related = registry.related?.[via]
+  if (!reference || !related) return null
+  const name =
+    field.kind === 'identity'
+      ? IDENTITY_KEY_LABELS[field.key]
+      : related.attributes.find((a) => a.id === field.attributeId)?.name
+  return name === undefined ? null : `${reference.name} › ${name}`
+}
+
+/** Whether a referenced object offers the field. */
+function relatedOffers(related: RelatedRegistry, field: RelatedField): boolean {
+  return relatedFields(related).some((f) =>
+    f.kind === 'identity'
+      ? field.kind === 'identity' && field.key === f.key
+      : field.kind === 'attribute' && field.attributeId === f.attributeId,
   )
 }
 
@@ -153,6 +218,8 @@ function claimOf(t: ColumnTarget): string | null {
       return `identity:${t.key}`
     case 'ledger':
       return `ledger:${t.field}`
+    case 'related':
+      return `related:${t.via}:${t.field.kind === 'identity' ? `identity:${t.field.key}` : t.field.attributeId}`
     case 'ignore':
     case 'new':
     case 'spaces':
@@ -369,6 +436,19 @@ export function specFor(
     }
     case 'identity':
       return identitySpec(target.key)
+    case 'related': {
+      const related = registry.related?.[target.via]
+      if (!related || !relatedOffers(related, target.field)) return null
+      const field = target.field
+      if (field.kind === 'identity') return identitySpec(field.key)
+      const attr = related.attributes.find((a) => a.id === field.attributeId)
+      if (!attr) return null
+      return {
+        kind: 'typed',
+        type: attr.type,
+        options: withOrder(attr.options, target.dateOrder),
+      }
+    }
     case 'new':
       return {
         kind: 'typed',
@@ -546,6 +626,10 @@ export function validateMapping(
         column: i,
         reason: `${name(i)}: create the new attribute or skip the column`,
       })
+    if (t.target === 'related') {
+      const problem = relatedProblem(mapping, registry, t)
+      if (problem) problems.push({ column: i, reason: `${name(i)} ${problem}` })
+    }
   })
   const names = byClaim.get('name') ?? []
   // A person's First and Last name columns make the name.
@@ -557,7 +641,12 @@ export function validateMapping(
         (a) => a.id === t.attributeId && isNamePart(a.slug),
       ),
   )
-  if (names.length === 0 && !parts)
+  // A deal with no name column takes its company's.
+  const nameFrom = registry.nameFrom
+  const named =
+    nameFrom !== undefined &&
+    mapping.some((t) => t.target === 'attribute' && t.attributeId === nameFrom)
+  if (names.length === 0 && !parts && !named)
     problems.unshift({ column: null, reason: 'Map one column to the name' })
   for (const [claim, columns] of byClaim) {
     if (columns.length < 2) continue
@@ -571,6 +660,32 @@ export function validateMapping(
     })
   }
   return problems
+}
+
+/**
+ * Why a `related` column cannot be read, as the end of a sentence that
+ * starts with the column's name; null when it can. A field whose reference
+ * no column maps has no record to land on, so it is refused, never dropped.
+ */
+function relatedProblem(
+  mapping: Mapping,
+  registry: MappingRegistry,
+  t: Extract<ColumnTarget, { target: 'related' }>,
+): string | null {
+  const reference = registry.attributes.find(
+    (a) => a.id === t.via && !a.archived,
+  )
+  const related = registry.related?.[t.via]
+  if (!reference || !related)
+    return 'maps to a field of a record this import cannot reach'
+  if (!relatedOffers(related, t.field))
+    return `maps to a ${related.singular.toLowerCase()} field that is archived or gone`
+  const mapped = mapping.some(
+    (m) => m.target === 'attribute' && m.attributeId === t.via,
+  )
+  return mapped
+    ? null
+    : `fills the ${related.singular.toLowerCase()}, but no column is mapped to ${reference.name}`
 }
 
 /** The mapped columns where nothing parses — called out before the step advances. */

@@ -51,6 +51,7 @@ const view = (
   object: { kind: 'company', slug: 'companies', plural: 'Companies' },
   header: ['Name', 'Domain'],
   spaces: null,
+  related: [],
 })
 
 /** The opening tag of the `Commit 43 rows` button, from its own `<button`. */

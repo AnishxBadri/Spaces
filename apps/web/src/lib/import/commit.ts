@@ -67,7 +67,12 @@ import type {
   CommitRun,
 } from '@spaces/core/import/commit'
 import type { ImportAlsoCreate, RowPlan } from '@spaces/core/import/plan'
-import type { Mapping, MappingAttribute } from '@spaces/core/import/mapping'
+import type {
+  Mapping,
+  MappingAttribute,
+  RelatedRegistry,
+} from '@spaces/core/import/mapping'
+import type { ImportReference } from '@spaces/core/import/references'
 import type { ImportBatchStatus, ImportVerdict } from '@spaces/db/schema'
 import type { JobRunStatus } from '@spaces/db/schema/jobs'
 import type { ImportFailure } from './stage'
@@ -239,6 +244,8 @@ type RunContext = {
   made: Map<string, string>
   /** Spaces a filing may go into: live when the run began. */
   liveSpaces: Set<string>
+  /** Each reference's object, by the reference attribute's id. */
+  related: Partial<Record<string, RelatedRegistry>>
 }
 
 /** Work that must wait for the row's transaction to commit. */
@@ -302,6 +309,7 @@ async function makeSecondary(
 ): Promise<{ id: string; after: Array<AfterCommit> }> {
   const plan = entry.plan
   const kind = ctx.objects.get(entry.objectId)?.kind ?? null
+  const values = relatedSlugPatch(ctx.related[entry.attributeId], plan.patch)
   if (plan.creator === 'resolveEntity') {
     if (kind !== 'company' && kind !== 'person')
       throw new Error('The referenced object is not a company or a person')
@@ -311,16 +319,19 @@ async function makeSecondary(
       keys: plan.identity,
       source: IMPORT_SOURCE,
       createdBy: ctx.userId,
+      values,
       valuesSource: 'import',
       batchId: ctx.batchId,
     })
     const after = [reembedAll(out.reembed), () => emitDomainEvent(out.emit)]
     if (out.sweepName !== null)
       after.push(resolveSweep(out.entityId, out.sweepName))
+    // Born since the preview: the row's fields fill its blanks, as on any attach.
+    if (out.action === 'attached' && Object.keys(values).length > 0)
+      after.push(...(await fillRelated(tx, ctx, out.entityId, values)))
     return { id: out.entityId, after }
   }
   if (plan.creator === 'createRecordProgram') {
-    const values: Record<string, unknown> = {}
     for (const [key, value] of Object.entries(plan.identity))
       if (key === 'domain' || key === 'linkedin')
         values[IDENTITY_KEY_ATTRIBUTES[key].slug] = value
@@ -340,6 +351,78 @@ async function makeSecondary(
     }
   }
   throw new Error('A deal is born with its company — import Deals separately')
+}
+
+/** A referenced record's patch by slug, over its object's live registry. */
+function relatedSlugPatch(
+  related: RelatedRegistry | undefined,
+  patch: Record<string, unknown>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const [attributeId, value] of Object.entries(patch)) {
+    const def = related?.attributes.find(
+      (a) => a.id === attributeId && !a.archived,
+    )
+    if (def) out[def.slug] = value
+  }
+  return out
+}
+
+/**
+ * The row's fields for a record it found: values by slug, its identity keys
+ * as the attributes that hold them (a list where the attribute holds many).
+ */
+function fillPatch(
+  related: RelatedRegistry | undefined,
+  fill: NonNullable<Extract<ImportReference, { to: 'record' }>['fill']>,
+): Record<string, unknown> {
+  const out = relatedSlugPatch(related, fill.patch)
+  for (const [key, value] of Object.entries(fill.identity)) {
+    const def = related?.attributes.find(
+      (a) => a.options.identityKey === key && !a.archived,
+    )
+    if (def) out[def.slug] = def.options.multi === true ? [value] : value
+  }
+  return out
+}
+
+/**
+ * A found record's blanks, filled from the row: fill-blanks mode, so a value
+ * anyone already holds there stays and the row's is dropped.
+ */
+async function fillRelated(
+  tx: Tx,
+  ctx: RunContext,
+  entityId: string,
+  patch: Record<string, unknown>,
+): Promise<Array<AfterCommit>> {
+  const set = await setValuesInTx(tx, {
+    entityId,
+    patch,
+    actor: { type: 'user', id: ctx.userId },
+    source: 'import',
+    batchId: ctx.batchId,
+    fillBlanks: true,
+  })
+  return [reembedAll(set.reembed)]
+}
+
+/**
+ * A deal row's people work at its company: each person the row makes or
+ * finds takes the company in their Companies when they hold none.
+ */
+async function linkPeopleToCompany(
+  tx: Tx,
+  ctx: RunContext,
+  people: ReadonlyArray<string>,
+  companyId: string,
+): Promise<Array<AfterCommit>> {
+  const after: Array<AfterCommit> = []
+  for (const personId of new Set(people))
+    after.push(
+      ...(await fillRelated(tx, ctx, personId, { companies: [companyId] })),
+    )
+  return after
 }
 
 /** The row's identity cells as the sheet spelled them — its creator normalises. */
@@ -411,8 +494,12 @@ async function writeRow(
   rows: ReadonlyArray<LoadedRow>,
 ): Promise<RowWrite> {
   const write = await writeRecord(tx, ctx, plan, rows)
-  const filedEntity = write.companyId ?? write.entityId
-  const filed = await fileRecord(tx, ctx, filedEntity, plan, write.after)
+  // A deal row files the deal and its company; never its people.
+  const filed = await fileRecord(tx, ctx, write.entityId, plan, write.after)
+  if (write.companyId !== null && write.companyId !== write.entityId)
+    filed.push(
+      ...(await fileRecord(tx, ctx, write.companyId, plan, write.after)),
+    )
   return {
     entityId: write.entityId,
     action: write.action,
@@ -464,6 +551,14 @@ async function writeRecord(
     after.push(...out.after)
     alsoCreated[key] = out.id
     refIds.set(key, out.id)
+  }
+
+  // The row's fields for each record a reference found fill its blanks.
+  for (const ref of plan.references ?? []) {
+    if (ref.to !== 'record' || ref.fill === undefined) continue
+    const fill = fillPatch(ctx.related[ref.attributeId], ref.fill)
+    if (Object.keys(fill).length > 0)
+      after.push(...(await fillRelated(tx, ctx, ref.entityId, fill)))
   }
 
   // 2. The references: a hit is already in the patch; a create lands now.
@@ -519,6 +614,16 @@ async function writeRecord(
   if (plan.creator === 'dealBirth') {
     const { company, stage, ...rest } = values
     if (typeof company !== 'string') throw new Error('A deal needs its company')
+    const people = rest.people
+    if (Array.isArray(people))
+      after.push(
+        ...(await linkPeopleToCompany(
+          tx,
+          ctx,
+          people.filter((p) => typeof p === 'string'),
+          company,
+        )),
+      )
     const born = await Effect.runPromise(
       birthDealProgram(
         {
@@ -666,7 +771,7 @@ export const commitImportProgram = Effect.fn('commitImportProgram')(function* (
             verdict: 'create',
             creator: ref.creator,
             name: ref.createName,
-            patch: {},
+            patch: ref.patch ?? {},
             identity: ref.identity,
             errors: [],
             skippedCells: [],
@@ -690,6 +795,7 @@ export const commitImportProgram = Effect.fn('commitImportProgram')(function* (
     liveSpaces: rows.some((r) => r.plan.spaces !== undefined)
       ? new Set((yield* liveImportSpaces()).map((s) => s.id))
       : new Set(),
+    related: object.registry.related ?? {},
   }
 
   const byNum = new Map(rows.map((r) => [r.rowNum, r]))

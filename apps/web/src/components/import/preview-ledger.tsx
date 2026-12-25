@@ -19,6 +19,7 @@ import type {
   CollisionDecision,
   ImportAlsoCreate,
   ImportVerdict,
+  ObjectCount,
   PlanCounts,
   RowPlan,
 } from '@spaces/core/import/plan'
@@ -54,6 +55,7 @@ export const BADGE: Record<ImportVerdict, { color: string; label: string }> = {
 
 export function PreviewHeader({
   counts,
+  objects,
   filename,
   onBack,
   backing,
@@ -61,6 +63,8 @@ export function PreviewHeader({
   committing = false,
 }: {
   counts: PlanCounts
+  /** The rows' object and what their references make or attach, by object. */
+  objects?: { plural: string; related: ReadonlyArray<ObjectCount> }
   filename: string
   onBack: () => void
   backing: boolean
@@ -72,7 +76,7 @@ export function PreviewHeader({
   return (
     <PageHeader
       eyebrow="Import · Records"
-      title={verdictSentence(counts)}
+      title={verdictSentence(counts, objects)}
       description={
         <span className="tabular">
           {filename} · {counts.total.toLocaleString('en-US')} rows · nothing

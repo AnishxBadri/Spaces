@@ -5,8 +5,9 @@ import {
   FUND_MEMBERS,
   FUND_SPACES,
   FUND_STAGE_IN_APP,
-  buildFund,
 } from '../harness/fund.ts'
+import { northlight } from '../harness/northlight.ts'
+import { storyExport } from '../harness/story.ts'
 import { joinByInvite } from '../harness/team.ts'
 
 /**
@@ -21,8 +22,8 @@ import { joinByInvite } from '../harness/team.ts'
  * is here to find out.
  */
 
-const size = Number(process.env.SIM_FUND_DEALS ?? '2141')
-const fund = buildFund({ deals: size })
+const story = northlight()
+const fund = story.fund
 
 test.describe.configure({ mode: 'serial' })
 
@@ -114,40 +115,140 @@ test('the admin makes the spaces the fund thinks in', async ({
   for (const space of FUND_SPACES) expect(names).toContain(space.name)
 })
 
-test('the old export goes in as companies, its labels folded into spaces', async ({
+/** Give one column of the mapping step its target. */
+async function mapColumn(page: Page, column: string, target: RegExp) {
+  const picker = page.getByLabel(`Map column ${column}`)
+  await picker.click()
+  await page.getByRole('option', { name: target }).first().click()
+  await expect(picker).toContainText(target)
+}
+
+/** Open a column's picker, press one of its settings, and close it again. */
+async function columnSetting(
+  page: Page,
+  column: string,
+  setting: (page: Page) => Promise<void>,
+) {
+  await page.getByLabel(`Map column ${column}`).click()
+  await setting(page)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('listbox')).toHaveCount(0)
+}
+
+/**
+ * In a mapping-step panel, give each named value its pick: `region` is the
+ * panel, `combobox` the picker's name for a value. A value already reading
+ * as its pick, or not in the panel, is left alone. Returns the picks made.
+ */
+async function pickEach(
+  page: Page,
+  region: string,
+  picks: ReadonlyMap<string, string>,
+  combobox: (value: string) => string | RegExp,
+): Promise<number> {
+  const panel = page.getByRole('region', { name: region })
+  await panel.waitFor()
+  let made = 0
+  for (const [value, pick] of picks) {
+    const picker = panel.getByRole('combobox', {
+      name: combobox(value),
+      exact: true,
+    })
+    if ((await picker.count()) === 0) continue
+    if ((await picker.innerText()).trim() === pick) continue
+    // The last picker's list fades out after its choice. Wait for it to be
+    // gone, or this click can land in that list and choose for the wrong
+    // value.
+    await expect(page.getByRole('listbox')).toHaveCount(0)
+    await picker.click()
+    await page
+      .getByRole('listbox')
+      .getByRole('option', { name: pick, exact: true })
+      .click()
+    await expect(picker).toHaveText(pick)
+    made++
+  }
+  return made
+}
+
+/** From the mapping step: plan, commit, and wait until the rows are written. */
+async function commit(
+  page: Page,
+  db: <T>(run: (client: Client) => Promise<T>) => Promise<T>,
+  heading?: string,
+) {
+  await page.getByRole('button', { name: 'Continue' }).click()
+  const button = page.getByRole('button', { name: /^Commit .* rows$/ })
+  await button.waitFor({ timeout: 300_000 })
+  if (heading !== undefined)
+    await expect(
+      page.getByRole('heading', { name: heading, exact: true }),
+    ).toBeVisible()
+  const plan = await page.getByRole('heading', { level: 1 }).innerText()
+  await button.click()
+  await committed(db)
+  return plan
+}
+
+/** The old tool's sources, as the app's options name them. */
+const SOURCE_IN_APP: ReadonlyMap<string, string> = new Map([
+  ['Proprietary', 'Outbound'],
+  ['Incubator', 'Referral'],
+  ['IB', 'Referral'],
+  ['VC', 'Referral'],
+  ['Event', 'Event'],
+])
+
+test('the old export goes in once, as deals on their companies and founders', async ({
   sim,
   simPage: page,
 }) => {
   test.setTimeout(45 * 60_000)
   // Other journeys in this workspace have made companies of their own.
-  const companies = () =>
+  const count = (kind: string) =>
     sim.db(
       async (client) =>
         (
           await client.query<{ n: number }>(
             `select count(*)::int as n from entity
-              where kind = 'company' and merged_into_id is null`,
+              where kind = $1 and merged_into_id is null`,
+            [kind],
           )
         ).rows.at(0)?.n ?? 0,
     )
-  const before = await companies()
+  const before = await count('company')
   await upload(
     page,
     sim.url,
-    { name: 'northlight-deals.csv', csv: fund.dealsCsv },
-    'Companies',
+    { name: 'northlight-deals.csv', csv: storyExport(story) },
+    'Deals',
   )
 
-  // The wizard reads the headers itself: name, the website as the identity,
-  // the description, and Industry as spaces.
-  await expect(page.getByLabel('Map column A · Company Name')).toContainText(
-    'Name',
-  )
-  await expect(page.getByLabel('Map column B · Website')).toContainText(
-    'Domain',
-  )
+  // The wizard reads Stage, Source and Industry itself.
+  await expect(page.getByLabel('Map column D · Stage')).toContainText('Stage')
+  await expect(page.getByLabel('Map column F · Source')).toContainText('Source')
   await expect(page.getByLabel('Map column G · Industry')).toContainText(
     'Spaces',
+  )
+  // The row's company and founder are the deal's references, and the
+  // columns beside them are their fields. No column names the deal: it
+  // takes its company's name.
+  await mapColumn(page, 'A · Company Name', /^Company/)
+  await columnSetting(page, 'A · Company Name', (p) =>
+    p.getByRole('checkbox', { name: 'Create missing companies' }).click(),
+  )
+  await mapColumn(page, 'B · Website', /^Company › Domain/)
+  await mapColumn(page, 'C · Description', /^Company › Description/)
+  await mapColumn(page, 'J · Founder Name', /^People/)
+  await columnSetting(page, 'J · Founder Name', (p) =>
+    p.getByRole('checkbox', { name: 'Create missing people' }).click(),
+  )
+  await mapColumn(page, 'K · Founder Email', /^People › Email/)
+  await mapColumn(page, 'E · Champion', /^Owner/)
+  await mapColumn(page, 'M · Reason', /^Close reason/)
+  await mapColumn(page, 'L · Closed At', /^Close date/)
+  await columnSetting(page, 'L · Closed At', (p) =>
+    p.getByRole('radio', { name: 'Day first' }).click(),
   )
 
   // Each label the old tool held takes the space it belongs in. A label
@@ -158,46 +259,48 @@ test('the old export goes in as companies, its labels folded into spaces', async
       const space = FUND_SPACES.find((s) => s.labels.includes(label))
       if (space !== undefined) wanted.set(label.toLowerCase(), space.name)
     }
-  let picks = 0
-  for (const [label, space] of wanted) {
-    const picker = page
-      .getByRole('region', { name: 'Labels in G · Industry' })
-      .getByRole('combobox', {
-        name: new RegExp(`^Space for ${escaped(label)}$`, 'i'),
-      })
-    if ((await picker.innerText()).trim() === space) continue
-    // The last picker's list fades out after its choice. Wait for it to be
-    // gone, or this click can land in that list and choose for the wrong
-    // label.
-    await expect(page.getByRole('listbox')).toHaveCount(0)
-    await picker.click()
-    await page
-      .getByRole('listbox')
-      .getByRole('option', { name: space, exact: true })
-      .click()
-    await expect(picker).toHaveText(space)
-    picks++
-  }
+  const labelPicks = await pickEach(
+    page,
+    'Labels in G · Industry',
+    wanted,
+    (label) => new RegExp(`^Space for ${escaped(label)}$`, 'i'),
+  )
   console.log(
-    `[fund] ${wanted.size} labels: ${picks} picked by hand, ${wanted.size - picks} fitted by name`,
+    `[fund] ${wanted.size} labels: ${labelPicks} picked by hand, ${wanted.size - labelPicks} fitted by name`,
+  )
+  // The old tool's stages and sources: one spelled as an app option but for
+  // case, spaces or punctuation reads by itself; each other one is a pick.
+  const stagePicks = await pickEach(
+    page,
+    'Values in D · Stage',
+    new Map([...FUND_STAGE_IN_APP].map(([old, app]) => [old, app.label])),
+    (old) => `Option for ${old}`,
+  )
+  const sourcePicks = await pickEach(
+    page,
+    'Values in F · Source',
+    SOURCE_IN_APP,
+    (old) => `Option for ${old}`,
+  )
+  console.log(
+    `[fund] ${FUND_STAGE_IN_APP.size} old stages: ${stagePicks} picked by hand; ${SOURCE_IN_APP.size} old sources: ${sourcePicks}`,
   )
 
-  await page.getByRole('button', { name: 'Continue' }).click()
-  // The plan: every row a new company, none colliding.
-  await expect(
-    page.getByRole('heading', {
-      name: `${fund.deals.length.toLocaleString('en-US')} create · 0 attach.`,
-      exact: true,
-    }),
-  ).toBeVisible({ timeout: 300_000 })
+  // The plan: every row a new deal on a new company, every founder new.
+  const n = (value: number) => value.toLocaleString('en-US')
   const started = Date.now()
-  await page.getByRole('button', { name: /^Commit .* rows$/ }).click()
-  await committed(sim.db)
+  const plan = await commit(
+    page,
+    sim.db,
+    `${n(fund.deals.length)} deals create · ${n(fund.deals.length)} companies create · ${n(fund.expected.founders)} people create.`,
+  )
   await sim.settle()
-  console.log(`[fund] commit settled in ${Date.now() - started}ms`)
+  console.log(`[fund] plan: ${plan} · settled in ${Date.now() - started}ms`)
 
-  // What the old tool held is what the app now holds: every company once,
-  // and each space holding the companies whose labels fold into it.
+  const names = fund.deals.map((d) => d.company)
+  const founderEmails = fund.deals.flatMap((d) =>
+    d.founder === null ? [] : [d.founder.email],
+  )
   const held = await sim.db(async (client) => ({
     bySpace: new Map(
       (
@@ -210,110 +313,6 @@ test('the old export goes in as companies, its labels folded into spaces', async
         )
       ).rows.map((row) => [row.name, row.n]),
     ),
-  }))
-  expect((await companies()) - before).toBe(fund.deals.length)
-  for (const [space, count] of fund.expected.bySpace)
-    expect(held.bySpace.get(space), space).toBe(count)
-  expect(await sim.failedRuns()).toEqual([])
-})
-
-/** Give one column of the mapping step its target. */
-async function mapColumn(page: Page, column: string, target: RegExp) {
-  const picker = page.getByLabel(`Map column ${column}`)
-  await picker.click()
-  await page.getByRole('option', { name: target }).first().click()
-  await expect(picker).toContainText(target)
-}
-
-/** From the mapping step: plan, commit, and wait until the rows are written. */
-async function commit(
-  page: Page,
-  db: <T>(run: (client: Client) => Promise<T>) => Promise<T>,
-) {
-  await page.getByRole('button', { name: 'Continue' }).click()
-  const button = page.getByRole('button', { name: /^Commit .* rows$/ })
-  await button.waitFor({ timeout: 300_000 })
-  const plan = await page.getByRole('heading', { level: 1 }).innerText()
-  await button.click()
-  await committed(db)
-  return plan
-}
-
-test('the founders go in as people, each on their company', async ({
-  sim,
-  simPage: page,
-}) => {
-  test.setTimeout(45 * 60_000)
-  await upload(
-    page,
-    sim.url,
-    { name: 'northlight-founders.csv', csv: fund.peopleCsv },
-    'People',
-  )
-  await mapColumn(page, 'A · Founder Name', /^Name/)
-  await mapColumn(page, 'B · Founder Email', /^Email/)
-  await mapColumn(page, 'C · Company Name', /^Companies/)
-  console.log(`[fund] people plan: ${await commit(page, sim.db)}`)
-  await sim.settle()
-
-  const people = await sim.db(
-    async (client) =>
-      (
-        await client.query<{ n: number }>(
-          `select count(*)::int as n from entity
-            where kind = 'person' and merged_into_id is null`,
-        )
-      ).rows.at(0)?.n ?? 0,
-  )
-  // One person per founder's address; the team's own records are people too.
-  expect(people).toBeGreaterThanOrEqual(fund.expected.founders)
-  expect(await sim.failedRuns()).toEqual([])
-})
-
-test('the deals go in on their companies, staged and owned', async ({
-  sim,
-  simPage: page,
-}) => {
-  test.setTimeout(45 * 60_000)
-  await upload(
-    page,
-    sim.url,
-    { name: 'northlight-pipeline.csv', csv: fund.dealsSheetCsv },
-    'Deals',
-  )
-  await mapColumn(page, 'A · Deal', /^Name/)
-  await mapColumn(page, 'B · Company', /^Company/)
-  await mapColumn(page, 'C · Stage', /^Stage/)
-  await mapColumn(page, 'D · Owner', /^Owner/)
-  await mapColumn(page, 'E · Spaces', /^Spaces/)
-
-  // The old tool's stages: one spelled as an app stage but for case, spaces
-  // or punctuation reads by itself; each other one is a pick in the panel.
-  const values = page.getByRole('region', { name: 'Values in C · Stage' })
-  await values.waitFor()
-  let stagePicks = 0
-  for (const [old, app] of FUND_STAGE_IN_APP) {
-    const picker = values.getByRole('combobox', {
-      name: `Option for ${old}`,
-      exact: true,
-    })
-    if ((await picker.count()) === 0) continue
-    await expect(page.getByRole('listbox')).toHaveCount(0)
-    await picker.click()
-    await page
-      .getByRole('listbox')
-      .getByRole('option', { name: app.label, exact: true })
-      .click()
-    await expect(picker).toHaveText(app.label)
-    stagePicks++
-  }
-  console.log(
-    `[fund] ${FUND_STAGE_IN_APP.size} old stages: ${stagePicks} picked by hand`,
-  )
-  console.log(`[fund] deals plan: ${await commit(page, sim.db)}`)
-  await sim.settle()
-
-  const held = await sim.db(async (client) => ({
     byStage: new Map(
       (
         await client.query<{ stage: string; n: number }>(
@@ -331,15 +330,67 @@ test('the deals go in on their companies, staged and owned', async ({
         )
       ).rows.map((row) => [row.email, row.n]),
     ),
+    deals: (
+      await client.query<{
+        deal: string
+        company: string | null
+        reason: string | null
+      }>(
+        `select d.canonical_name as deal, c.canonical_name as company,
+                d.values->>'close_reason' as reason
+           from entity d
+           left join entity c on c.id::text = d.values->>'company'
+          where d.kind = 'deal' and d.merged_into_id is null
+            and d.canonical_name = any($1)`,
+        [names],
+      )
+    ).rows,
+    founders: new Map(
+      (
+        await client.query<{ email: string; company: string | null }>(
+          `select m.email, c.canonical_name as company
+             from entity p
+            cross join lateral jsonb_array_elements_text(
+              coalesce(p.values -> 'emails', '[]'::jsonb)) as m(email)
+             left join entity c on c.id::text = p.values -> 'companies' ->> 0
+            where p.kind = 'person' and p.merged_into_id is null
+              and m.email = any($1)`,
+          [founderEmails],
+        )
+      ).rows.map((row) => [row.email, row.company]),
+    ),
   }))
+
+  // What the old tool held is what the app now holds: every company once,
+  // each space holding the companies whose labels fold into it.
+  expect((await count('company')) - before).toBe(fund.deals.length)
+  for (const [space, total] of fund.expected.bySpace)
+    expect(held.bySpace.get(space), space).toBe(total)
   console.log('[fund] deals by stage', [...held.byStage])
-  for (const [stage, count] of fund.expected.byAppStage)
-    expect(held.byStage.get(stage), stage).toBe(count)
-  // The Owner column names the champions. One name is that member. A deal
+  for (const [stage, total] of fund.expected.byAppStage)
+    expect(held.byStage.get(stage), stage).toBe(total)
+  // The Champion column names the owners. One name is that member. A deal
   // naming two skips the cell, because the field takes one member, and
   // takes the owner's default: the admin, who ran the import.
-  for (const [email, count] of fund.expected.byOwner)
-    expect(held.byOwner.get(email), email).toBe(count)
+  for (const [email, total] of fund.expected.byOwner)
+    expect(held.byOwner.get(email), email).toBe(total)
+
+  // Each deal sits on its company, named for it, with the story's reason.
+  expect(held.deals).toHaveLength(fund.deals.length)
+  expect(held.deals.filter((d) => d.company !== d.deal)).toEqual([])
+  const reasons = new Map(held.deals.map((d) => [d.deal, d.reason]))
+  const wrongReasons = story.deals.filter(
+    (d) => (reasons.get(d.deal.company) ?? null) !== d.closeReason,
+  )
+  expect(wrongReasons.map((d) => d.deal.company)).toEqual([])
+  // Each founder is one person, at their company.
+  expect(held.founders.size).toBe(fund.expected.founders)
+  const misplaced = fund.deals.filter(
+    (d) =>
+      d.founder !== null && held.founders.get(d.founder.email) !== d.company,
+  )
+  expect(misplaced.map((d) => d.company)).toEqual([])
+
   const twoNamed = fund.deals
     .filter((d) => d.champions.length > 1)
     .map((d) => d.company)

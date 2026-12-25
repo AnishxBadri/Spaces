@@ -11,6 +11,7 @@ import {
   assignCreates,
   countsFrom,
   creatorFor,
+  nameFromReference,
   planRows,
   readRow,
   withReferences,
@@ -21,7 +22,11 @@ import {
   previewResolve,
 } from '@spaces/core/writes/entities/resolve'
 import { mappingObjectOf, mappingProblemsOf, readColumns } from './mapping'
-import { lookupReferences, referenceColumnsOf } from './references'
+import {
+  lookupReferences,
+  lookupRelated,
+  referenceColumnsOf,
+} from './references'
 import { loadPreviewSpaces } from './filings'
 import {
   COMMITTING,
@@ -35,10 +40,11 @@ import type {
   CoreIdentityKey,
   ObjectKind,
 } from '@spaces/core/attributes/registry'
-import type { Mapping } from '@spaces/core/import/mapping'
+import type { Mapping, MappingRegistry } from '@spaces/core/import/mapping'
 import type {
   CollisionDecision,
   ImportVerdict,
+  ObjectCount,
   PlanCounts,
   PlannedRow,
   ReadRow,
@@ -109,22 +115,35 @@ async function writePlans(
  */
 function identityOf(
   kind: ObjectKind | null,
-  read: ReadRow,
+  keys: Partial<Record<CoreIdentityKey, string>>,
 ): Partial<Record<CoreIdentityKey, string>> {
   const out: Partial<Record<CoreIdentityKey, string>> = {}
   if (kind === 'company' || kind === 'person') {
-    for (const k of normalizeKeys({ kind, keys: read.keys }))
-      out[k.kind] = k.valueNorm
+    for (const k of normalizeKeys({ kind, keys })) out[k.kind] = k.valueNorm
     return out
   }
   if (kind === 'deal') return out
   for (const k of CORE_IDENTITY_KEYS) {
-    const raw = read.keys[k]
+    const raw = keys[k]
     if (raw === undefined) continue
     const norm = normalizeIdentityValue(k, raw)
     if (norm) out[k] = norm
   }
   return out
+}
+
+/** The row's `related` keys normalised as each referenced object's creator would. */
+function withRelatedIdentity(
+  read: ReadRow,
+  registry: MappingRegistry,
+): ReadRow {
+  if (read.related === undefined) return read
+  const related: NonNullable<ReadRow['related']> = {}
+  for (const [via, values] of Object.entries(read.related)) {
+    const kind = registry.related?.[via]?.kind ?? null
+    related[via] = { ...values, identity: identityOf(kind, values.keys) }
+  }
+  return { ...read, related }
 }
 
 /**
@@ -208,17 +227,24 @@ export const planImportProgram = Effect.fn('planImportProgram')(function* (
   const refColumns = yield* referenceColumnsOf(mapping, object.registry)
   const lookup = yield* lookupReferences(refColumns, rows)
 
-  const inputs: Array<RowInput> = []
-  for (const row of rows) {
-    const read = withReferences(
+  const reads = rows.map((row) =>
+    withRelatedIdentity(
       readRow(row.cells, mapping, object.registry),
-      refColumns,
-      lookup,
+      object.registry,
+    ),
+  )
+  const related = yield* lookupRelated(refColumns, reads, lookup)
+
+  const inputs: Array<RowInput> = []
+  for (const [i, row] of rows.entries()) {
+    const read = nameFromReference(
+      withReferences(reads[i], refColumns, lookup, related),
+      object.registry.nameFrom,
     )
     inputs.push({
       rowNum: row.rowNum,
       read,
-      identity: identityOf(object.kind, read),
+      identity: identityOf(object.kind, read.keys),
       resolved: yield* resolveRow(object.kind, read),
     })
   }
@@ -447,6 +473,12 @@ export type ImportPreviewView = {
   header: Array<string> | null
   /** What the batch will file into spaces; null when no row names one. */
   spaces: PreviewSpaces | null
+  /**
+   * The records the rows' references make or attach, per referenced object,
+   * for each reference column that makes its record or carries its fields;
+   * empty when none does.
+   */
+  related: Array<ObjectCount>
 }
 
 function filterWhere(filter: PreviewFilter) {
@@ -574,6 +606,56 @@ export const loadImportPreviewProgram = Effect.fn('loadImportPreviewProgram')(
       object: { kind: object.kind, slug: object.slug, plural: object.plural },
       header: batch.header,
       spaces: yield* loadPreviewSpaces(input.batchId),
+      related: yield* relatedCountsOf(
+        input.batchId,
+        fitMapping(batch.mapping ?? [], batch.header?.length ?? 0),
+        object.registry,
+      ),
     }
   },
 )
+
+/**
+ * The reference columns a head counts by object: those that make their
+ * record (create missing) or carry its fields.
+ */
+function countedReferences(mapping: Mapping): Set<string> {
+  const out = new Set<string>()
+  for (const t of mapping) {
+    if (t.target === 'attribute' && t.createMissing === true)
+      out.add(t.attributeId)
+    if (t.target === 'related') out.add(t.via)
+  }
+  return out
+}
+
+/**
+ * Each counted reference's records, off the landing rows' plans: the
+ * distinct records found (attach) and the distinct creates planned.
+ */
+const relatedCountsOf = Effect.fn('relatedCountsOf')(function* (
+  batchId: string,
+  mapping: Mapping,
+  registry: MappingRegistry,
+) {
+  const counted = countedReferences(mapping)
+  if (counted.size === 0) return []
+  const tallies = yield* query(() =>
+    db.execute<{ via: string; attach: number; create: number }>(sql`
+      select ref ->> 'attributeId' as via,
+             count(distinct ref ->> 'entityId') filter (where ref ->> 'to' = 'record')::int as attach,
+             count(distinct ref ->> 'key') filter (where ref ->> 'to' = 'create')::int as create
+        from ${importRow} r
+       cross join lateral jsonb_array_elements(coalesce(r.plan -> 'references', '[]'::jsonb)) ref
+       where r.batch_id = ${batchId}
+         and r.verdict in ('attach', 'create', 'merged')
+       group by 1`),
+  )
+  const byVia = new Map(tallies.rows.map((t) => [t.via, t]))
+  return [...counted].flatMap((via): Array<ObjectCount> => {
+    const plural = registry.related?.[via]?.plural
+    if (plural === undefined) return []
+    const t = byVia.get(via)
+    return [{ plural, create: t?.create ?? 0, attach: t?.attach ?? 0 }]
+  })
+})

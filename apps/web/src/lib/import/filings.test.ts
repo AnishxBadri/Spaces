@@ -280,7 +280,7 @@ describe("an import's filings and auto-enrich", () => {
 })
 
 describe('a deal CSV', () => {
-  it("files each deal's company, including one the row creates, never the deal", async () => {
+  it('files each deal and its company, including one the row creates', async () => {
     const deals = await objectId('deals')
     const companyAttr = (
       await db
@@ -319,14 +319,16 @@ describe('a deal CSV', () => {
     expect(run.failed).toBe(0)
     const [seed, seriesA] = await rowsOf(batchId)
     if (!seed.entityId || !seriesA.entityId) throw new Error('no deal')
-    expect(await filedIn(seed.entityId)).toEqual([])
-    expect(await filedIn(seriesA.entityId)).toEqual([])
+    expect(await filedIn(seed.entityId)).toEqual(['Fintech'])
+    expect(await filedIn(seriesA.entityId)).toEqual(['Cooling'])
     expect(await filedIn(known.entityId)).toEqual(['Fintech'])
     const created = Object.values(seriesA.plan?.alsoCreated ?? {}).at(0)
     if (!created) throw new Error('the company was not created')
     expect(await filedIn(created)).toEqual(['Cooling'])
+    const cooling = await spaceId('Cooling')
     expect(seriesA.plan?.filed).toEqual([
-      { entityId: created, spaceId: await spaceId('Cooling') },
+      { entityId: seriesA.entityId, spaceId: cooling },
+      { entityId: created, spaceId: cooling },
     ])
   })
 })

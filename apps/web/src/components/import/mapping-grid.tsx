@@ -8,6 +8,8 @@ import {
   columnName,
   isReferenceType,
   readCell,
+  relatedFieldName,
+  relatedFields,
   shortRefusal,
   specFor,
 } from '@spaces/core/import/mapping'
@@ -37,6 +39,7 @@ import type {
   Mapping,
   MappingAttribute,
   MappingRegistry,
+  RelatedField,
 } from '@spaces/core/import/mapping'
 import type { ColumnView, ImportMappingView } from '#/lib/import/mapping'
 
@@ -88,8 +91,33 @@ function registryOf(view: ImportMappingView): MappingRegistry {
   return {
     attributes: view.attributes,
     identityKeys: view.object.identityKeys,
+    related: view.related,
+    ...(view.nameFrom !== null ? { nameFrom: view.nameFrom } : {}),
   }
 }
+
+/** A referenced record's field's type in mono: `identity`, or its type word. */
+function relatedType(
+  view: ImportMappingView,
+  via: string,
+  field: RelatedField,
+): string {
+  if (field.kind === 'identity') return 'identity'
+  const attr = view.related[via]?.attributes.find(
+    (a) => a.id === field.attributeId,
+  )
+  return attr ? typeWord(attr.type) : ''
+}
+
+/** The picker's value for a related field, unique across the list. */
+function relatedValue(via: string, field: RelatedField): string {
+  return `related:${via}:${field.kind === 'identity' ? `identity:${field.key}` : field.attributeId}`
+}
+
+const sameField = (a: RelatedField, b: RelatedField) =>
+  a.kind === 'identity'
+    ? b.kind === 'identity' && a.key === b.key
+    : b.kind === 'attribute' && a.attributeId === b.attributeId
 
 /** What a head's picker reads: the target left, its type in mono right. */
 export function targetLabel(
@@ -116,17 +144,37 @@ export function targetLabel(
         ? { name: attr.name, type: attributeType(attr, view) }
         : { name: 'Unavailable', type: '' }
     }
+    case 'related': {
+      const name = relatedFieldName(registryOf(view), target.via, target.field)
+      return name === null
+        ? { name: 'Unavailable', type: '' }
+        : { name, type: relatedType(view, target.via, target.field) }
+    }
   }
 }
 
 function dateOrderOf(target: ColumnTarget): ImportDateOrder | null {
-  if (target.target === 'attribute' || target.target === 'new')
+  if (
+    target.target === 'attribute' ||
+    target.target === 'new' ||
+    target.target === 'related'
+  )
     return target.dateOrder ?? null
   return null
 }
 
 function isDateTarget(target: ColumnTarget, view: ImportMappingView): boolean {
   if (target.target === 'new') return target.type === 'date'
+  if (target.target === 'related') {
+    const field = target.field
+    return (
+      field.kind === 'attribute' &&
+      (view.related[target.via]?.attributes.some(
+        (a) => a.id === field.attributeId && a.type === 'date',
+      ) ??
+        false)
+    )
+  }
   if (target.target !== 'attribute') return false
   return view.attributes.some(
     (a) => a.id === target.attributeId && a.type === 'date',
@@ -500,7 +548,14 @@ function TargetPicker({
       ? `attribute:${target.attributeId}`
       : target.target === 'identity'
         ? `identity:${target.key}`
-        : target.target
+        : target.target === 'related'
+          ? relatedValue(target.via, target.field)
+          : target.target
+  // Each reference whose record a column may fill, in the registry's order.
+  const reaches = view.attributes.flatMap((a) => {
+    const related = view.related[a.id]
+    return related ? [{ via: a, related }] : []
+  })
 
   function choose(next: ColumnTarget) {
     setOpen(false)
@@ -642,6 +697,32 @@ function TargetPicker({
                   ))}
                 </CommandGroup>
               ) : null}
+              {reaches.map(({ via, related }) => (
+                <CommandGroup key={via.id} heading={via.name}>
+                  {relatedFields(related).map((field) => {
+                    const value = relatedValue(via.id, field)
+                    return (
+                      <PickerRow
+                        key={value}
+                        value={value}
+                        name={
+                          relatedFieldName(registryOf(view), via.id, field) ??
+                          ''
+                        }
+                        type={relatedType(view, via.id, field)}
+                        current={
+                          target.target === 'related' &&
+                          target.via === via.id &&
+                          sameField(target.field, field)
+                        }
+                        onSelect={() =>
+                          choose({ target: 'related', via: via.id, field })
+                        }
+                      />
+                    )
+                  })}
+                </CommandGroup>
+              ))}
               <CommandGroup>
                 <PickerRow
                   value="new"
@@ -659,7 +740,8 @@ function TargetPicker({
                 />
               </CommandGroup>
             </CommandPrimitive.List>
-            {isDateTarget(target, view) && target.target === 'attribute' ? (
+            {isDateTarget(target, view) &&
+            (target.target === 'attribute' || target.target === 'related') ? (
               <DateOrderChoice
                 value={dateOrderOf(target)}
                 disabled={disabled}

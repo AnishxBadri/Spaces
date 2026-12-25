@@ -783,16 +783,6 @@ export type FundDeal = {
 
 export type Fund = {
   readonly deals: ReadonlyArray<FundDeal>
-  /** The old tool's export. */
-  readonly dealsCsv: string
-  /**
-   * The export after the operator's workarounds, for the deals pass: a deal
-   * name beside the company and the spaces already folded. The stages and
-   * the champions' names are the old tool's.
-   */
-  readonly dealsSheetCsv: string
-  /** The founders as a sheet of people, one row per deal that names one. */
-  readonly peopleCsv: string
   /** The second sheet: startup names kept beside the tool, some of them already in it. */
   readonly namesCsv: string
   readonly names: ReadonlyArray<{
@@ -1000,57 +990,11 @@ export function buildFund(
         : null,
     })
   }
-  const dealsCsv = csv([
-    [
-      'Company Name',
-      'Website',
-      'Description',
-      'Stage',
-      'Champion',
-      'Source',
-      'Industry',
-      'Created At',
-      'First Email Date',
-      'Founder Name',
-      'Founder Email',
-    ],
-    ...deals.map((d) => [
-      d.company,
-      d.domain === '' ? '' : `https://${d.domain}`,
-      d.description,
-      d.stage,
-      d.champions.join(', '),
-      d.source,
-      d.labels.join(', '),
-      d.createdAt,
-      d.firstEmailAt,
-      d.founder?.name ?? '',
-      d.founder?.email ?? '',
-    ]),
-  ])
-
   const emailOf = new Map(FUND_MEMBERS.map((m) => [m.name, m.email]))
   const owner = (deal: FundDeal) =>
     deal.champions.length === 1
       ? (emailOf.get(deal.champions.at(0) ?? '') ?? '')
       : SIM_OWNER.email
-  const dealsSheetCsv = csv([
-    ['Deal', 'Company', 'Stage', 'Owner', 'Spaces'],
-    ...deals.map((d) => [
-      d.company,
-      d.company,
-      d.stage,
-      d.champions.join(', '),
-      d.spaces.join(', '),
-    ]),
-  ])
-  const peopleCsv = csv([
-    ['Founder Name', 'Founder Email', 'Company Name'],
-    ...deals.flatMap((d) =>
-      d.founder === null ? [] : [[d.founder.name, d.founder.email, d.company]],
-    ),
-  ])
-
   // The side sheet: two in five are deals already, written the way a person
   // retypes a name (a legal suffix, another case); the rest the tool never saw.
   const sheet: Array<{ name: string; sector: string; alreadyADeal: boolean }> =
@@ -1084,9 +1028,6 @@ export function buildFund(
 
   return {
     deals,
-    dealsCsv,
-    dealsSheetCsv,
-    peopleCsv,
     namesCsv,
     names: sheet,
     expected: {

@@ -19,6 +19,7 @@ import type {
   ReferenceCell,
   ReferenceColumn,
   ReferenceLookup,
+  RelatedLookup,
 } from './references'
 import type {
   CollisionDecision,
@@ -29,6 +30,7 @@ import type {
   ImportReference,
   ImportVerdict,
   Mapping,
+  RelatedValues,
   RowPlan,
 } from '@spaces/db/schema/import'
 
@@ -108,6 +110,22 @@ export type ReadRow = {
   spaces?: Array<string>
   /** Labels in its `spaces` columns that map to none; absent when none. */
   unmappedLabels?: Array<string>
+  /**
+   * The fields its `related` columns read, by the reference attribute
+   * whose record they are on; absent when it has none.
+   */
+  related?: Record<string, RelatedRead>
+}
+
+/** One referenced record's fields as a row read them. */
+export type RelatedRead = {
+  /** Identity key → the cell as read (not yet normalised). */
+  keys: Partial<Record<CoreIdentityKey, string>>
+  /** Identity key → normalised, as the record's creator compares it. */
+  identity: Partial<Record<CoreIdentityKey, string>>
+  patch: Record<string, ImportCellValue>
+  /** The cells that read, for a skipped cell when the record never lands. */
+  cells: Array<{ column: number; raw: string }>
 }
 
 /**
@@ -157,6 +175,10 @@ export function readRow(
     if (spec === null || target.target === 'new' || target.target === 'ledger')
       return
     const raw = cells.at(column) ?? ''
+    if (target.target === 'related') {
+      readRelated(out, registry, target, column, spec, raw)
+      return
+    }
     if (spec.type === 'record_reference' || spec.type === 'actor_reference') {
       if (target.target === 'attribute' && raw.trim() !== '')
         out.refs.push({ column, attributeId: target.attributeId, raw })
@@ -207,6 +229,47 @@ export function readRow(
   return out
 }
 
+/** One `related` cell into the row's fields for that reference's record. */
+function readRelated(
+  out: ReadRow,
+  registry: MappingRegistry,
+  target: Extract<Mapping[number], { target: 'related' }>,
+  column: number,
+  spec: NonNullable<ReturnType<typeof specFor>>,
+  raw: string,
+): void {
+  const cell = readCell(spec, raw)
+  if (!cell.ok) {
+    out.skippedCells.push({
+      column,
+      raw,
+      reason: cellReason(spec, cell.reason),
+      record: referenceName(registry, target.via),
+    })
+    return
+  }
+  const value = cell.value
+  if (value === null) return
+  const related = (out.related ??= {})
+  const held = (related[target.via] ??= {
+    keys: {},
+    identity: {},
+    patch: {},
+    cells: [],
+  })
+  held.cells.push({ column, raw })
+  if (target.field.kind === 'identity') {
+    if (typeof value === 'string') held.keys[target.field.key] = value
+    return
+  }
+  held.patch[target.field.attributeId] = value
+}
+
+/** A reference attribute's name, as a related cell's issue names its record. */
+function referenceName(registry: MappingRegistry, via: string): string {
+  return registry.attributes.find((a) => a.id === via)?.name ?? 'Reference'
+}
+
 /** A name part the row read, by the part's slug. */
 function namePart(
   patch: ReadRow['patch'],
@@ -227,19 +290,60 @@ export function withReferences(
   read: ReadRow,
   columns: ReadonlyMap<number, ReferenceColumn>,
   lookup: ReferenceLookup,
+  related: RelatedLookup = EMPTY_RELATED,
 ): ReadRow {
-  if (read.refs.length === 0) return read
-  const out = resolveReferenceCells(read.refs, columns, lookup)
+  if (read.refs.length === 0 && read.related === undefined) return read
+  const refs = read.refs.map((cell) => {
+    const values = read.related?.[cell.attributeId]
+    return values ? { ...cell, related: relatedValues(values) } : cell
+  })
+  const out = resolveReferenceCells(refs, columns, lookup, related)
+  // A field whose reference found no record and plans none has nowhere to land.
+  const landed = new Set(out.references.map((r) => r.attributeId))
+  const stranded: Array<ImportCellIssue> = []
+  for (const [via, values] of Object.entries(read.related ?? {})) {
+    if (landed.has(via)) continue
+    const column = [...columns.values()].find((c) => c.attributeId === via)
+    const record =
+      column?.type === 'record' ? column.target?.singular : undefined
+    for (const cell of values.cells)
+      stranded.push({
+        column: cell.column,
+        raw: cell.raw,
+        reason: `no ${(record ?? 'record').toLowerCase()} on this row`,
+        ...(record !== undefined ? { record } : {}),
+      })
+  }
   return {
     ...read,
     patch: { ...read.patch, ...out.patch },
     errors: [...read.errors, ...out.errors],
-    skippedCells: [...read.skippedCells, ...out.skippedCells].sort(
+    skippedCells: [...read.skippedCells, ...out.skippedCells, ...stranded].sort(
       (a, b) => a.column - b.column,
     ),
     refs: [],
     references: [...read.references, ...out.references],
   }
+}
+
+const EMPTY_RELATED: RelatedLookup = { byKey: new Map(), keyed: new Map() }
+
+function relatedValues(read: RelatedRead): RelatedValues {
+  return { patch: read.patch, identity: read.identity }
+}
+
+/**
+ * A row with no name takes the name of the record `attributeId` found or
+ * plans: a deal is named for its company. A row with a name keeps it.
+ */
+export function nameFromReference(
+  read: ReadRow,
+  attributeId: string | undefined,
+): ReadRow {
+  if (read.name !== null || attributeId === undefined) return read
+  const ref = read.references.find((r) => r.attributeId === attributeId)
+  if (!ref || ref.to === 'member' || ref.name.trim() === '') return read
+  return { ...read, name: ref.name.trim() }
 }
 
 // ---------------------------------------------------------------------------
@@ -353,7 +457,7 @@ function secondaryPlan(
     verdict: 'create',
     creator: ref.creator,
     name: ref.createName,
-    patch: {},
+    patch: ref.patch ?? {},
     identity: ref.identity,
     errors: [],
     skippedCells: [],
@@ -668,13 +772,42 @@ export function awaitingDecision(counts: PlanCounts): boolean {
   return counts.collide > 0
 }
 
+/** The records one referenced object gets from a batch's references. */
+export type ObjectCount = { plural: string; create: number; attach: number }
+
 /**
  * The page title: `2,141 create · 12 attach · 3 will not land · 2 collide.`
- * Counts group thousands as the Commit button's does.
+ * With `objects`, the records a row's references make or attach are counted
+ * by object after the row's own, each attach only when there is one:
+ * `2,141 deals create · 2,098 companies create · 43 attach · 1,290 people
+ * create.` The rows' own count leaves out the secondary creates the
+ * objects count. Counts group thousands as the Commit button's does.
  */
-export function verdictSentence(counts: PlanCounts): string {
+export function verdictSentence(
+  counts: PlanCounts,
+  objects?: { plural: string; related: ReadonlyArray<ObjectCount> },
+): string {
   const n = (count: number) => count.toLocaleString('en-US')
-  const parts = [`${n(counts.create)} create`, `${n(counts.attach)} attach`]
+  const related = objects?.related ?? []
+  if (objects === undefined || related.length === 0) {
+    const parts = [`${n(counts.create)} create`, `${n(counts.attach)} attach`]
+    if (counts.noLand > 0) parts.push(`${n(counts.noLand)} will not land`)
+    if (counts.collide > 0) parts.push(`${n(counts.collide)} collide`)
+    return `${parts.join(' · ')}.`
+  }
+  const object = (plural: string, create: number, attach: number) => {
+    const out = [`${n(create)} ${plural.toLowerCase()} create`]
+    if (attach > 0) out.push(`${n(attach)} attach`)
+    return out
+  }
+  const parts = [
+    ...object(
+      objects.plural,
+      counts.create - counts.referenceCreates,
+      counts.attach,
+    ),
+    ...related.flatMap((o) => object(o.plural, o.create, o.attach)),
+  ]
   if (counts.noLand > 0) parts.push(`${n(counts.noLand)} will not land`)
   if (counts.collide > 0) parts.push(`${n(counts.collide)} collide`)
   return `${parts.join(' · ')}.`
@@ -702,7 +835,16 @@ function skippedText(
       : ''
   const raw = first.raw.trim()
   const shown = raw.length > 24 ? `${raw.slice(0, 23)}…` : raw
-  return `${headerOf(first.column, headers)} "${shown}" skipped · ${first.reason}${more}`
+  return `${issueColumn(first, headers)} "${shown}" skipped · ${first.reason}${more}`
+}
+
+/** A cell's column as a why lane names it: `Company › Website` for a related cell. */
+function issueColumn(
+  issue: ImportCellIssue,
+  headers: ReadonlyArray<string> | null,
+): string {
+  const header = headerOf(issue.column, headers)
+  return issue.record === undefined ? header : `${issue.record} › ${header}`
 }
 
 const KEY_LABELS: Record<CoreIdentityKey, string> = {
@@ -736,7 +878,8 @@ export function whyOf(
       if (!e) return 'does not read'
       const more =
         plan.errors.length > 1 ? ` · +${plan.errors.length - 1} more` : ''
-      return `${columnName(e.column, headers)}: ${e.reason}${more}`
+      const column = columnName(e.column, headers)
+      return `${e.record === undefined ? column : `${e.record} › ${column}`}: ${e.reason}${more}`
     }
     case 'attach': {
       const key = plan.matchedOn

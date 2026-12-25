@@ -67,10 +67,19 @@ export type ImportBatchStatus = (typeof importBatchStatus.enumValues)[number]
  *   that files nothing. Any number of columns may take it. `proposed` holds
  *   the labels whose space the AI picked and nobody has changed since, with
  *   the model's confidence: what the batch records as AI-proposed.
+ * - `related` — a field of the record a reference column of the same row
+ *   makes or attaches (`via`, the import object's reference attribute):
+ *   `Company › Domain` on a deal. The referenced record is found on its
+ *   identity keys from the row first.
  */
 export type ImportDateOrder = 'dmy' | 'mdy'
 
 export type ImportAttributeType = (typeof attributeType.enumValues)[number]
+
+/** A field of a referenced record: one of its attributes, or an identity key. */
+export type RelatedField =
+  | { kind: 'attribute'; attributeId: string }
+  | { kind: 'identity'; key: CoreIdentityKey }
 
 export type ColumnTarget =
   | { target: 'name' }
@@ -94,6 +103,12 @@ export type ColumnTarget =
       target: 'spaces'
       labels: Record<string, string | null>
       proposed?: Record<string, number>
+    }
+  | {
+      target: 'related'
+      via: string
+      field: RelatedField
+      dateOrder?: ImportDateOrder
     }
   | LedgerTarget
 
@@ -188,11 +203,29 @@ export type ImportCreator =
 
 export type CollisionDecision = 'keep-first' | 'keep-second' | 'skip-both'
 
-/** One cell that did not read: its column index, the cell, and why. */
-export type ImportCellIssue = { column: number; raw: string; reason: string }
+/**
+ * One cell that did not read: its column index, the cell, and why. `record`
+ * names the reference attribute when the cell is a field of the record that
+ * reference makes or attaches, not of the row's own.
+ */
+export type ImportCellIssue = {
+  column: number
+  raw: string
+  reason: string
+  record?: string
+}
 
 /** A coerced cell — the write shape `setValues` takes (core's `CoercedValue`). */
 export type ImportCellValue = string | number | boolean | Array<string>
+
+/**
+ * A referenced record's own fields, read from `related` columns of the row:
+ * attribute id → value, and identity key → normalised value.
+ */
+export type RelatedValues = {
+  patch: Record<string, ImportCellValue>
+  identity: Partial<Record<CoreIdentityKey, string>>
+}
 
 /**
  * A reference cell the plan settled: the record it found, the
@@ -207,6 +240,8 @@ export type ImportReference =
       attributeId: string
       entityId: string
       name: string
+      /** The row's fields for the record found; they fill its blanks only. */
+      fill?: RelatedValues
     }
   | {
       to: 'member'
@@ -226,6 +261,8 @@ export type ImportReference =
       creator: ImportCreator
       createName: string | null
       identity: Partial<Record<CoreIdentityKey, string>>
+      /** The row's fields for the record, by its object's attribute ids. */
+      patch?: Record<string, ImportCellValue>
     }
 
 /**

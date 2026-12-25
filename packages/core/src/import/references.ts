@@ -3,12 +3,14 @@ import {
   normalizeEmail,
   normalizeLinkedin,
 } from '@spaces/sdk/identity'
+import { CORE_IDENTITY_KEYS } from '../attributes/registry'
 import type { CoreIdentityKey, ObjectKind } from '../attributes/registry'
 import type {
   ImportCellIssue,
   ImportCellValue,
   ImportCreator,
   ImportReference,
+  RelatedValues,
 } from '@spaces/db/schema/import'
 
 /**
@@ -57,7 +59,8 @@ export type ReferenceColumn =
 
 /** What one reference cell found. */
 export type ReferenceOutcome =
-  | { status: 'found'; entityId: string; name: string }
+  /** `byName` when the cell found it by name, not by an identity key. */
+  | { status: 'found'; entityId: string; name: string; byName?: true }
   | { status: 'member'; userId: string; name: string }
   /** Two or more records answer to the name; their names, sorted. */
   | { status: 'ambiguous'; names: Array<string> }
@@ -77,6 +80,25 @@ export type ReferenceLookup = ReadonlyMap<
   number,
   ReadonlyMap<string, ReferenceOutcome>
 >
+
+/**
+ * What the identity keys `related` columns give a referenced record found.
+ * `byKey`: reference attribute id → `kind:valueNorm` → the live record that
+ * holds it. `keyed`: for each record a reference cell found by name, the
+ * identity key kinds it already holds.
+ */
+export type RelatedLookup = {
+  byKey: ReadonlyMap<
+    string,
+    ReadonlyMap<string, { entityId: string; name: string }>
+  >
+  keyed: ReadonlyMap<string, ReadonlySet<CoreIdentityKey>>
+}
+
+/** The claim a related identity key is looked up under. */
+export function relatedClaim(kind: CoreIdentityKey, valueNorm: string): string {
+  return `${kind}:${valueNorm}`
+}
 
 /**
  * The one form a reference cell is compared in: whitespace collapsed,
@@ -187,8 +209,16 @@ export function matchMember(
   return { status: 'missing', identity: null }
 }
 
-/** One non-blank reference cell of a row, waiting on its lookup. */
-export type ReferenceCell = { column: number; attributeId: string; raw: string }
+/**
+ * One non-blank reference cell of a row, waiting on its lookup, with the
+ * fields the row's `related` columns give the record it names.
+ */
+export type ReferenceCell = {
+  column: number
+  attributeId: string
+  raw: string
+  related?: RelatedValues
+}
 
 /** The batch-wide key of a secondary create: one per object and name (or key). */
 export function createKey(
@@ -221,6 +251,7 @@ export function resolveReferenceCells(
   cells: ReadonlyArray<ReferenceCell>,
   columns: ReadonlyMap<number, ReferenceColumn>,
   lookup: ReferenceLookup,
+  related: RelatedLookup = { byKey: new Map(), keyed: new Map() },
 ): ReferenceResult {
   const out: ReferenceResult = {
     patch: {},
@@ -231,9 +262,15 @@ export function resolveReferenceCells(
   for (const cell of cells) {
     const column = columns.get(cell.column)
     if (!column) continue
-    const outcome: ReferenceOutcome = lookup
-      .get(cell.column)
-      ?.get(referenceKey(cell.raw)) ?? { status: 'missing', identity: null }
+    const values = cell.related
+    const outcome = relatedOutcome(
+      cell,
+      lookup.get(cell.column)?.get(referenceKey(cell.raw)) ?? {
+        status: 'missing',
+        identity: null,
+      },
+      related,
+    )
     const base = { column: cell.column, attributeId: cell.attributeId }
     if (outcome.status === 'found') {
       out.patch[cell.attributeId] =
@@ -245,6 +282,7 @@ export function resolveReferenceCells(
         to: 'record',
         entityId: outcome.entityId,
         name: outcome.name,
+        ...(values && hasValues(values) ? { fill: values } : {}),
       })
       continue
     }
@@ -266,18 +304,29 @@ export function resolveReferenceCells(
     ) {
       const target = column.target
       const name = cell.raw.trim()
-      const identity = outcome.identity
+      // The row's own keys for the record come first; the cell's, if it
+      // reads as one, joins them.
+      const identity: Partial<Record<CoreIdentityKey, string>> = {
+        ...(outcome.identity
+          ? { [outcome.identity.kind]: outcome.identity.value }
+          : {}),
+        ...values?.identity,
+      }
+      const keyed = firstClaim(values?.identity ?? {}) ?? outcome.identity
       out.references.push({
         ...base,
         to: 'create',
-        key: createKey(target.objectId, cell.raw, identity),
+        key: createKey(target.objectId, cell.raw, keyed),
         name,
         objectId: target.objectId,
         creator: target.creator,
         // The resolver births on a key alone; the other two need a name.
         createName:
-          identity && target.creator === 'resolveEntity' ? null : name,
-        identity: identity ? { [identity.kind]: identity.value } : {},
+          outcome.identity && target.creator === 'resolveEntity' ? null : name,
+        identity,
+        ...(values && Object.keys(values.patch).length > 0
+          ? { patch: values.patch }
+          : {}),
       })
       continue
     }
@@ -291,6 +340,53 @@ export function resolveReferenceCells(
     else out.skippedCells.push({ column: cell.column, raw: cell.raw, reason })
   }
   return out
+}
+
+function hasValues(values: RelatedValues): boolean {
+  return (
+    Object.keys(values.patch).length > 0 ||
+    Object.keys(values.identity).length > 0
+  )
+}
+
+/** The first identity key the row gives, in the keys' own order. */
+function firstClaim(
+  identity: Partial<Record<CoreIdentityKey, string>>,
+): { kind: CoreIdentityKey; value: string } | null {
+  for (const kind of CORE_IDENTITY_KEYS) {
+    const value = identity[kind]
+    if (value !== undefined) return { kind, value }
+  }
+  return null
+}
+
+/**
+ * A reference cell's outcome once the row's own identity keys for the
+ * record are heard: a record holding one of them is the record, whatever
+ * the cell says, as the resolver would find it. Otherwise the cell's own
+ * outcome stands, except that a record it found by name which already holds
+ * a different key of a kind the row gives is another record: missing.
+ */
+function relatedOutcome(
+  cell: ReferenceCell,
+  outcome: ReferenceOutcome,
+  related: RelatedLookup,
+): ReferenceOutcome {
+  const identity = cell.related?.identity
+  if (identity === undefined) return outcome
+  const held = related.byKey.get(cell.attributeId)
+  for (const kind of CORE_IDENTITY_KEYS) {
+    const value = identity[kind]
+    if (value === undefined) continue
+    const hit = held?.get(relatedClaim(kind, value))
+    if (hit) return { status: 'found', entityId: hit.entityId, name: hit.name }
+  }
+  if (outcome.status !== 'found' || outcome.byName !== true) return outcome
+  const kinds = related.keyed.get(outcome.entityId)
+  const other = CORE_IDENTITY_KEYS.some(
+    (k) => identity[k] !== undefined && kinds?.has(k) === true,
+  )
+  return other ? { status: 'missing', identity: null } : outcome
 }
 
 /**

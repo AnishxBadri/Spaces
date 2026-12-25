@@ -8,7 +8,7 @@ import {
 import { isLedgerField } from '@spaces/core/import/ledger'
 import { requireUser } from './shared'
 import { input } from './input'
-import type { ColumnTarget } from '@spaces/core/import/mapping'
+import type { ColumnTarget, RelatedField } from '@spaces/core/import/mapping'
 
 /**
  * Staged import. Every handler is `requireUser()` plus an import program,
@@ -204,6 +204,10 @@ const attributeName = Schema.Trim.check(
   Schema.isMaxLength(80),
 )
 
+const identityKey = Schema.String.check(
+  Schema.makeFilter(isCoreIdentityKey, { message: 'Not an identity key' }),
+)
+
 /**
  * One column's target at the boundary. The identity key and the new
  * attribute's type are checked against core's own lists
@@ -219,14 +223,7 @@ const columnTargetInput = Schema.Union([
     /** A record reference column plans what it does not find. */
     createMissing: Schema.optional(Schema.Literal(true)),
   }),
-  Schema.Struct({
-    target: Schema.Literal('identity'),
-    key: Schema.String.check(
-      Schema.makeFilter(isCoreIdentityKey, {
-        message: 'Not an identity key',
-      }),
-    ),
-  }),
+  Schema.Struct({ target: Schema.Literal('identity'), key: identityKey }),
   Schema.Struct({ target: Schema.Literal('ignore') }),
   Schema.Struct({
     target: Schema.Literal('new'),
@@ -244,7 +241,25 @@ const columnTargetInput = Schema.Union([
     target: Schema.Literal('ledger'),
     field: ledgerField,
   }),
+  Schema.Struct({
+    target: Schema.Literal('related'),
+    via: uuid,
+    field: Schema.Union([
+      Schema.Struct({ kind: Schema.Literal('attribute'), attributeId: uuid }),
+      Schema.Struct({ kind: Schema.Literal('identity'), key: identityKey }),
+    ]),
+    dateOrder: Schema.optional(dateOrder),
+  }),
 ])
+
+function relatedFieldOf(
+  f: Extract<typeof columnTargetInput.Type, { target: 'related' }>['field'],
+): RelatedField {
+  if (f.kind === 'attribute')
+    return { kind: 'attribute', attributeId: f.attributeId }
+  if (!isCoreIdentityKey(f.key)) throw new Error('Not an identity key')
+  return { kind: 'identity', key: f.key }
+}
 
 /** The parsed input as the stored shape — optional keys omitted, never `undefined`. */
 function toColumnTarget(t: typeof columnTargetInput.Type): ColumnTarget {
@@ -267,6 +282,14 @@ function toColumnTarget(t: typeof columnTargetInput.Type): ColumnTarget {
     case 'ledger':
       if (!isLedgerField(t.field)) throw new Error('Not an event field')
       return { target: 'ledger', field: t.field }
+    case 'related': {
+      return {
+        target: 'related',
+        via: t.via,
+        field: relatedFieldOf(t.field),
+        ...(t.dateOrder ? { dateOrder: t.dateOrder } : {}),
+      }
+    }
     case 'new': {
       if (!isNewAttributeType(t.type))
         throw new Error('Not a type a cell can hold')

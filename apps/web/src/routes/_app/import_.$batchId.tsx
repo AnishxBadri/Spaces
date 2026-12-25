@@ -510,6 +510,7 @@ function ImportBatchPage() {
       <div className="flex h-full flex-col">
         <PreviewHeader
           counts={preview.counts}
+          objects={{ plural: preview.object.plural, related: preview.related }}
           filename={batch.filename}
           onBack={backToMapping}
           backing={backing}

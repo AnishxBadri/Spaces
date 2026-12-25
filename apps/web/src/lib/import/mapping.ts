@@ -3,6 +3,7 @@ import { and, asc, desc, eq, isNotNull } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { importBatch, importRow } from '@spaces/db/schema'
 import { importObjectOf } from '@spaces/core/writes/import/registry'
+import { objectIdForKind } from '@spaces/core/writes/attributes/objects'
 import {
   assignColumn,
   autoMap,
@@ -14,6 +15,7 @@ import {
   mappableAttributes,
   optionLabelsFrom,
   pickOptionValue,
+  relatedFields,
   specFor,
   summarizeSpec,
   unparsedColumns,
@@ -61,6 +63,7 @@ import type {
   MappingAttribute,
   MappingProblem,
   MappingRegistry,
+  RelatedRegistry,
   Replaced,
 } from '@spaces/core/import/mapping'
 import type {
@@ -105,27 +108,77 @@ export type MappingObject = {
   registry: MappingRegistry
 }
 
+const readObject = (objectId: string) =>
+  importObjectOf(objectId).pipe(
+    Effect.mapError((e) => new ImportFailed({ cause: e.cause })),
+  )
+
+/**
+ * The live object each live, written record reference points at, by the
+ * reference's id: what a `related` column may fill. A derived reference
+ * (a company's deals) is the other half of one written elsewhere.
+ */
+const relatedOf = Effect.fn('relatedOf')(function* (
+  registry: MappingRegistry,
+): Effect.fn.Return<Partial<Record<string, RelatedRegistry>>, ImportFailed> {
+  const out: Partial<Record<string, RelatedRegistry>> = {}
+  for (const attr of registry.attributes) {
+    if (attr.archived || attr.type !== 'record_reference') continue
+    if (attr.options.derived === true) continue
+    const kind = attr.options.targetKind
+    const targetId =
+      attr.options.targetObjectId ??
+      (kind === undefined
+        ? null
+        : yield* objectIdForKind(kind).pipe(
+            Effect.mapError((cause) => new ImportFailed({ cause })),
+          ))
+    if (targetId === null) continue
+    const object = yield* readObject(targetId)
+    if (!object || object.archived) continue
+    out[attr.id] = {
+      objectId: object.id,
+      kind: object.kind,
+      singular: object.singular,
+      plural: object.plural,
+      attributes: object.registry.attributes,
+      identityKeys: object.registry.identityKeys,
+    }
+  }
+  return out
+})
+
 /**
  * The target object's attributes and identity keys, read once through
- * `importObjectOf`, the registry read the workspace export writes from.
+ * `importObjectOf`, the registry read the workspace export writes from,
+ * with the objects its references point at. A deal with no name column is
+ * named for its company.
  */
 export const mappingObjectOf = Effect.fn('mappingObjectOf')(function* (
   objectId: string,
 ): Effect.fn.Return<MappingObject, ImportRefused | ImportFailed> {
-  const object = yield* importObjectOf(objectId).pipe(
-    Effect.mapError((e) => new ImportFailed({ cause: e.cause })),
-  )
+  const object = yield* readObject(objectId)
   if (!object || object.archived)
     return yield* new ImportRefused({
       reason: 'That object is archived or no longer exists',
     })
+  const company =
+    object.kind === 'deal'
+      ? object.registry.attributes.find(
+          (a) => a.slug === 'company' && !a.archived,
+        )
+      : undefined
   return {
     id: object.id,
     slug: object.slug,
     kind: object.kind,
     singular: object.singular,
     plural: object.plural,
-    registry: object.registry,
+    registry: {
+      ...object.registry,
+      related: yield* relatedOf(object.registry),
+      ...(company ? { nameFrom: company.id } : {}),
+    },
   }
 })
 
@@ -326,6 +379,28 @@ function offered(
         : 'A column cannot hold that type'
     case 'ledger':
       return 'An event field belongs to a ledger import'
+    case 'related': {
+      const related = registry.related?.[target.via]
+      if (!related)
+        return 'That reference points at no record this import reaches'
+      const offers = relatedFields(related).some((f) =>
+        f.kind === 'identity'
+          ? target.field.kind === 'identity' && target.field.key === f.key
+          : target.field.kind === 'attribute' &&
+            target.field.attributeId === f.attributeId,
+      )
+      if (!offers)
+        return `That ${related.singular.toLowerCase()} field is archived or cannot hold a cell`
+      const field = target.field
+      const isDate =
+        field.kind === 'attribute' &&
+        related.attributes.some(
+          (a) => a.id === field.attributeId && a.type === 'date',
+        )
+      if (target.dateOrder !== undefined && !isDate)
+        return 'A date order belongs to a date column'
+      return null
+    }
   }
 }
 
@@ -732,6 +807,10 @@ export type ImportMappingView = {
   attributes: Array<MappingAttribute>
   /** Reference attribute id → what it points at (`record → Companies`, `member`). */
   references: Partial<Record<string, ReferenceLabel>>
+  /** Reference attribute id → the object a `related` column fills. */
+  related: Partial<Record<string, RelatedRegistry>>
+  /** The reference a nameless row is named for; null when none. */
+  nameFrom: string | null
   mapping: Mapping
   columns: Array<ColumnView>
   /** What stops the step advancing — empty when it may. */
@@ -879,6 +958,8 @@ export const loadImportMappingProgram = Effect.fn('loadImportMappingProgram')(
       },
       attributes: mappableAttributes(registry),
       references: yield* referenceLabelsOf(registry),
+      related: registry.related ?? {},
+      nameFrom: registry.nameFrom ?? null,
       mapping,
       columns,
       problems: mappingProblemsOf(mapping, registry, batch.header, summaries),
