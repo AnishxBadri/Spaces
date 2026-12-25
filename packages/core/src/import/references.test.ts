@@ -3,6 +3,7 @@ import { CORE_IDENTITY_KEYS } from '../attributes/registry'
 import {
   cellIdentityKind,
   createKey,
+  matchMember,
   referenceKey,
   referenceReason,
   summarizeReferences,
@@ -61,6 +62,40 @@ describe('what a cell reads as', () => {
   })
 })
 
+describe('matchMember', () => {
+  const MEMBERS = [
+    { id: 'u-k', name: 'Kabir Rao', email: 'kabir@fund.example' },
+    { id: 'u-m', name: 'Meera Pillai', email: 'meera@fund.example' },
+    { id: 'u-s1', name: 'Sam Roy', email: 'sam@fund.example' },
+    { id: 'u-s2', name: 'SAM ROY', email: 'sroy@fund.example' },
+  ]
+  it('finds one member by address or by name, ignoring case and outer spaces', () => {
+    const kabir = { status: 'member', userId: 'u-k', name: 'Kabir Rao' }
+    expect(matchMember('Kabir@Fund.example', MEMBERS)).toEqual(kabir)
+    expect(matchMember('  kabir rao ', MEMBERS)).toEqual(kabir)
+  })
+  it('answers no one for a name nobody has, or part of one', () => {
+    const missing = { status: 'missing', identity: null }
+    expect(matchMember('Kabir', MEMBERS)).toEqual(missing)
+    expect(matchMember('ghost@fund.example', MEMBERS)).toEqual(missing)
+    expect(matchMember('Kabir Rao, Ghost', MEMBERS)).toEqual(missing)
+  })
+  it('refuses a name two members share', () => {
+    expect(matchMember('Sam Roy', MEMBERS)).toEqual({
+      status: 'shared-name',
+      count: 2,
+    })
+  })
+  it('refuses a cell naming two members, naming them', () => {
+    const both = {
+      status: 'several-members',
+      names: ['Kabir Rao', 'Meera Pillai'],
+    }
+    expect(matchMember('Kabir Rao, Meera Pillai', MEMBERS)).toEqual(both)
+    expect(matchMember('kabir rao & meera@fund.example', MEMBERS)).toEqual(both)
+  })
+})
+
 describe('reasons', () => {
   it('names the object, both candidates, and the member rule', () => {
     const col = companyColumn()
@@ -85,9 +120,15 @@ describe('reasons', () => {
       attributeId: 'a-owner',
       required: false,
     }
-    expect(referenceReason(member, { status: 'not-email' })).toBe(
-      "use the member's email",
+    expect(referenceReason(member, { status: 'shared-name', count: 2 })).toBe(
+      '2 members share the name — use the email',
     )
+    expect(
+      referenceReason(member, {
+        status: 'several-members',
+        names: ['Kabir Rao', 'Meera Pillai'],
+      }),
+    ).toBe('the field takes one member, not 2')
     expect(referenceReason(member, { status: 'missing', identity: null })).toBe(
       'no such member',
     )

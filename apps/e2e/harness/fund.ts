@@ -697,8 +697,8 @@ export type Fund = {
   readonly dealsCsv: string
   /**
    * The export after the operator's workarounds, for the deals pass: a deal
-   * name beside the company, the first champion's address in place of the
-   * names, and the spaces already folded. The stages are the old tool's.
+   * name beside the company and the spaces already folded. The stages and
+   * the champions' names are the old tool's.
    */
   readonly dealsSheetCsv: string
   /** The founders as a sheet of people, one row per deal that names one. */
@@ -714,7 +714,12 @@ export type Fund = {
     readonly byStage: ReadonlyMap<string, number>
     /** Deals per stage, by the app's option id. */
     readonly byAppStage: ReadonlyMap<string, number>
-    /** Deals per owner's address: the first champion named. */
+    /**
+     * Deals per owner's address: the champion, on the deals that name one.
+     * The owner field takes one member, so a deal naming two skips the cell
+     * and takes the owner's default, the member who ran the import: the
+     * admin.
+     */
     readonly byOwner: ReadonlyMap<string, number>
     readonly founders: number
     readonly byChampion: ReadonlyMap<string, number>
@@ -893,14 +898,16 @@ export function buildFund(
 
   const emailOf = new Map(FUND_MEMBERS.map((m) => [m.name, m.email]))
   const owner = (deal: FundDeal) =>
-    emailOf.get(deal.champions.at(0) ?? '') ?? ''
+    deal.champions.length === 1
+      ? (emailOf.get(deal.champions.at(0) ?? '') ?? '')
+      : SIM_OWNER.email
   const dealsSheetCsv = csv([
     ['Deal', 'Company', 'Stage', 'Owner', 'Spaces'],
     ...deals.map((d) => [
       d.company,
       d.company,
       d.stage,
-      owner(d),
+      d.champions.join(', '),
       d.spaces.join(', '),
     ]),
   ])

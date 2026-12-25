@@ -409,7 +409,8 @@ describe('reference cells (SPA-168)', () => {
           'anish@fund.example',
           { status: 'member', userId: 'u-1', name: 'Anish' },
         ],
-        ['anish', { status: 'not-email' }],
+        ['anish', { status: 'missing', identity: null }],
+        ['anish, priya', { status: 'several-members', names: ['A', 'P'] }],
         ['ghost@fund.example', { status: 'missing', identity: null }],
       ]),
     ],
@@ -468,9 +469,16 @@ describe('reference cells (SPA-168)', () => {
     )
   })
 
-  it('a member is an email: a bare name and an unknown address are skipped', () => {
+  it('a member no one is, or two members in one cell, is skipped', () => {
     expect(read(['Seed', '', '', 'Anish']).skippedCells).toEqual([
-      { column: 3, raw: 'Anish', reason: "use the member's email" },
+      { column: 3, raw: 'Anish', reason: 'no such member' },
+    ])
+    expect(read(['Seed', '', '', 'Anish, Priya']).skippedCells).toEqual([
+      {
+        column: 3,
+        raw: 'Anish, Priya',
+        reason: 'the field takes one member, not 2',
+      },
     ])
     const ghost = read(['Seed', '', '', 'ghost@fund.example'])
     expect(ghost.patch).toEqual({})

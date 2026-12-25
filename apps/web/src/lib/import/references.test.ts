@@ -437,34 +437,50 @@ describe('create missing', () => {
   })
 })
 
-describe('an owner is a member, by email', () => {
-  it('resolves an address case-insensitively; a bare name or an unknown address is skipped', async () => {
-    await db
-      .insert(user)
-      .values({ id: 'u-priya', name: 'Priya', email: 'priya@fund.example' })
+describe('an owner is a member, by email or name', () => {
+  it('resolves an address or a name; no one, a shared name or two members are skipped', async () => {
+    await db.insert(user).values([
+      { id: 'u-priya', name: 'Priya Nair', email: 'priya@fund.example' },
+      { id: 'u-dev', name: 'Dev', email: 'dev@fund.example' },
+      { id: 'u-sam-1', name: 'Sam Roy', email: 'sam@fund.example' },
+      { id: 'u-sam-2', name: 'sam roy', email: 'sam.roy@fund.example' },
+    ])
     const deals = await objectId('deals')
     const owner = await attributeId(deals, 'owner')
     const batchId = await dealBatch(
       ['Deal', 'Company', 'Owner'],
       [
         ['A', '', ' Priya@Fund.Example '],
-        ['B', '', 'Priya'],
+        ['B', '', '  PRIYA   nair '],
         ['C', '', 'ghost@fund.example'],
+        ['D', '', 'Priya'],
+        ['E', '', 'Sam Roy'],
+        ['F', '', 'Priya Nair, Dev'],
       ],
     )
     await Effect.runPromise(planImportProgram(batchId))
     const a = await plan(batchId, 1)
     expect(a.patch).toEqual({ [owner]: 'u-priya' })
-    expect(referenceLands(a)).toBe('→ Priya')
+    expect(referenceLands(a)).toBe('→ Priya Nair')
+    expect((await plan(batchId, 2)).patch).toEqual({ [owner]: 'u-priya' })
     const header = ['Deal', 'Company', 'Owner']
-    expect(whyOf(await plan(batchId, 2), header)).toBe(
-      `Owner "Priya" skipped · use the member's email · deal birth`,
-    )
     const c = await plan(batchId, 3)
     // Never a fallback to the importing user.
     expect(c.patch).toEqual({})
     expect(whyOf(c, header)).toBe(
       'Owner "ghost@fund.example" skipped · no such member · deal birth',
+    )
+    // A first name alone is not the name.
+    expect(whyOf(await plan(batchId, 4), header)).toBe(
+      'Owner "Priya" skipped · no such member · deal birth',
+    )
+    expect(whyOf(await plan(batchId, 5), header)).toBe(
+      'Owner "Sam Roy" skipped · 2 members share the name — use the email · deal birth',
+    )
+    const f = await plan(batchId, 6)
+    expect(f.patch).toEqual({})
+    expect(whyOf(f, header)).toBe(
+      'Owner "Priya Nair, Dev" skipped · the field takes one member, not 2 · deal birth',
     )
   })
 })

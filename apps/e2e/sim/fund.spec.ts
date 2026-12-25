@@ -337,8 +337,29 @@ test('the deals go in on their companies, staged and owned', async ({
   console.log('[fund] deals by stage', [...held.byStage])
   for (const [stage, count] of fund.expected.byAppStage)
     expect(held.byStage.get(stage), stage).toBe(count)
+  // The Owner column names the champions. One name is that member. A deal
+  // naming two skips the cell, because the field takes one member, and
+  // takes the owner's default: the admin, who ran the import.
   for (const [email, count] of fund.expected.byOwner)
     expect(held.byOwner.get(email), email).toBe(count)
+  const twoNamed = fund.deals
+    .filter((d) => d.champions.length > 1)
+    .map((d) => d.company)
+  const ownersOfTwo = await sim.db(async (client) =>
+    (
+      await client.query<{ email: string }>(
+        `select u.email from entity e
+           join "user" u on u.id = e.values->>'owner'
+          where e.kind = 'deal' and e.merged_into_id is null
+            and e.canonical_name = any($1)`,
+        [twoNamed],
+      )
+    ).rows.map((row) => row.email),
+  )
+  console.log(
+    `[fund] ${twoNamed.length} deals name two champions; their owner: ${[...new Set(ownersOfTwo)].join(', ')}`,
+  )
+  expect(ownersOfTwo).toEqual(twoNamed.map(() => FUND_MEMBERS[0].email))
   expect(await sim.failedRuns()).toEqual([])
 })
 

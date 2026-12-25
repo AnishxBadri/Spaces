@@ -66,8 +66,10 @@ export type ReferenceOutcome =
       status: 'missing'
       identity: { kind: CoreIdentityKey; value: string } | null
     }
-  /** A member column holding something that is not an address. */
-  | { status: 'not-email' }
+  /** A member cell naming a name more than one member has; how many. */
+  | { status: 'shared-name'; count: number }
+  /** A member cell naming two or more members; a member field takes one. */
+  | { status: 'several-members'; names: Array<string> }
   | { status: 'no-target' }
 
 /** Column → the cell's `referenceKey` → its outcome. */
@@ -112,7 +114,7 @@ const NAMES_SHOWN = 3
 
 /**
  * The why lane's words for an outcome: `no such company`, `2 matches: Acme
- * Inc, Acme Labs`, `use the member's email`. Null when the cell resolved.
+ * Inc, Acme Labs`, `the field takes one member`. Null when the cell resolved.
  */
 export function referenceReason(
   column: ReferenceColumn,
@@ -134,11 +136,55 @@ export function referenceReason(
       return column.type === 'member'
         ? 'no such member'
         : `no such ${(column.target?.singular ?? 'record').toLowerCase()}`
-    case 'not-email':
-      return "use the member's email"
+    case 'shared-name':
+      return `${String(outcome.count)} members share the name — use the email`
+    case 'several-members':
+      return `the field takes one member, not ${String(outcome.names.length)}`
     case 'no-target':
       return 'its object is archived'
   }
+}
+
+/** A workspace member as a member cell is matched against. */
+export type ImportMember = { id: string; name: string; email: string }
+
+/** The members a cell names whole: by address, else by name. */
+function membersNamed(
+  key: string,
+  members: ReadonlyArray<ImportMember>,
+): Array<ImportMember> {
+  if (key.includes('@'))
+    return members.filter((m) => referenceKey(m.email) === key)
+  return members.filter((m) => referenceKey(m.name) === key)
+}
+
+/** How an old tool joins two people in one cell. */
+const MEMBER_SEPARATOR = /\s*[,;&/]\s*|\s+and\s+/i
+
+/**
+ * A member cell: an address, matched exactly but for case, or a name, matched
+ * exactly but for case and spacing. A name two members share answers
+ * neither. A cell that names no one whole but splits into two or more
+ * members (`Kabir Rao, Meera Pillai`) is refused, naming them: the field
+ * takes one, and picking the first would be a guess.
+ */
+export function matchMember(
+  raw: string,
+  members: ReadonlyArray<ImportMember>,
+): ReferenceOutcome {
+  const key = referenceKey(raw)
+  const whole = membersNamed(key, members)
+  const only = whole.length === 1 ? whole.at(0) : undefined
+  if (only) return { status: 'member', userId: only.id, name: only.name }
+  if (whole.length > 1) return { status: 'shared-name', count: whole.length }
+  const parts = key.split(MEMBER_SEPARATOR).filter((p) => p !== '')
+  const named = parts.map((p) => membersNamed(p, members))
+  if (parts.length > 1 && named.every((hits) => hits.length > 0))
+    return {
+      status: 'several-members',
+      names: named.map((hits) => hits.at(0)?.name ?? ''),
+    }
+  return { status: 'missing', identity: null }
 }
 
 /** One non-blank reference cell of a row, waiting on its lookup. */

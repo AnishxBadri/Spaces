@@ -8,7 +8,11 @@ import {
   identityKeysOf,
 } from '@spaces/core/attributes/registry'
 import { creatorFor } from '@spaces/core/import/plan'
-import { cellIdentityKind, referenceKey } from '@spaces/core/import/references'
+import {
+  cellIdentityKind,
+  matchMember,
+  referenceKey,
+} from '@spaces/core/import/references'
 import {
   matchIdentity,
   normalizeIdentityValue,
@@ -41,9 +45,10 @@ import type {
  * skipped cell the operator fixes, while a wrong attach is silent and far
  * worse. Similarity belongs to the nightly sweep, which only ever suggests.
  *
- * An `actor_reference` cell is a member's email, matched exactly and
- * case-insensitively against `user.email`. A name is not accepted, and an
- * unknown address never falls back to the importing user.
+ * An `actor_reference` cell is a member's email or name, matched by core's
+ * `matchMember` against every member: exactly but for case, a name two
+ * members share answering neither. An unknown member never falls back to the
+ * importing user.
  *
  * Read-only throughout. Outside the server-fns barrel's modules: a plain
  * export there ships to the browser.
@@ -350,34 +355,16 @@ async function lookupRecords(
 // Members
 // ---------------------------------------------------------------------------
 
+/** Every member, once per column: a workspace holds a team, not a crowd. */
 async function lookupMembers(
   cells: ReadonlyMap<string, string>,
 ): Promise<Map<string, ReferenceOutcome>> {
-  const out = new Map<string, ReferenceOutcome>()
-  const emails: Array<string> = []
-  for (const [key, raw] of cells) {
-    if (!raw.includes('@')) out.set(key, { status: 'not-email' })
-    else emails.push(key)
-  }
-  const found = new Map<string, { id: string; name: string }>()
-  for (const chunk of chunks(emails)) {
-    const lower = sql<string>`lower(${user.email})`
-    const rows = await db
-      .select({ id: user.id, name: user.name, email: lower })
-      .from(user)
-      .where(inArray(lower, chunk))
-    for (const r of rows) found.set(r.email, { id: r.id, name: r.name })
-  }
-  for (const key of emails) {
-    const member = found.get(key)
-    out.set(
-      key,
-      member
-        ? { status: 'member', userId: member.id, name: member.name }
-        : { status: 'missing', identity: null },
-    )
-  }
-  return out
+  const members = await db
+    .select({ id: user.id, name: user.name, email: user.email })
+    .from(user)
+  return new Map(
+    [...cells].map(([key, raw]) => [key, matchMember(raw, members)]),
+  )
 }
 
 // ---------------------------------------------------------------------------
