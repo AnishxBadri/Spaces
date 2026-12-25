@@ -7,7 +7,7 @@ Self-hosted deal management for angel and private-capital investing (product nam
 - `docs/architecture.md`: how the system is now, packages, request flow, the domain model and its language. Read the relevant section before designing anything.
 - `docs/decisions.md`: the decision ledger, each decision's current answer and reason. A `hitl` slice usually waits on one.
 - `docs/roadmap.md`: shipped, open (one line and the Linear id per slice), next. `docs/considerations.md`: undecided ideas only.
-- `docs/simulation.md`: `pnpm sim`, the provider fakes and the world file, the invented fund, and the list of what the journeys found.
+- `docs/simulation.md`: `pnpm sim`, the provider fakes and the world file, the invented fund and its story, and the list of what the journeys found.
 - `docs/spec-plugin-sdk.md`: the plugin contract. `docs/design-contract.md`: what to do before writing tsx.
 - **Linear, team `Spaces` (SPA)**, is a rolling window of live work: new and unfinished projects and what is in build. An open slice's spec is its issue body; do not re-derive it. Shipped issues are closed and archived; the repo holds the history. Saved views: **grabbable now** (`afk`, no open blockers) and **needs me** (`hitl`). A cloud agent without Linear gets the body in its dispatch prompt.
 - Labels: **`migration`** runs `db:generate`, and the drizzle journal is a hard serialization point: one migration-bearing issue in flight at a time. **`touches:entity-refs`** is the `ENTITY_REFS` class below.
@@ -25,7 +25,7 @@ pnpm sim                                          # the fund's first weeks on pr
 - Docker daemon down: `open -a Docker`. Dev login `anish@fund.example` (the user knows the password).
 - Run everything from the root. One package: `pnpm exec turbo run test --filter=@spaces/web`. `worker`, `preview` and `db:*` are plain `--filter` proxies outside turbo. The turbo cache is local (`.turbo/`).
 - `.env.local` lives at the repo root; every loader is anchored to its own file, not to cwd. `dataDir()` is anchored to the directory holding `pnpm-workspace.yaml`, so an unset `DATA_DIR` means `<repo>/data` and `secret.key` survives a cwd change.
-- `pnpm sim` builds the app and the plugins, then runs `apps/e2e/sim/` against one instance with its worker, the fakes and a world file. `SIM_FUND_DEALS=120` shrinks the import; a second run at the same time needs `--output <folder>`. A journey must hold in a workspace the earlier ones have used.
+- `pnpm sim` builds the app and the plugins, then runs `apps/e2e/sim/` against one instance with its worker, the fakes and a world file. `SIM_FUND_DEALS=120` shrinks the import; a second run at the same time needs `--output <folder>`. A journey must hold in a workspace the earlier ones have used. A journey takes its companies, people, mail and meetings from the fund's story (`northlight()` in `apps/e2e/harness/`), not a cast of its own.
 - e2e creates and drops its own `spaces_e2e_<pid>_*` databases. With `E2E_IMAGE_URL` set it runs `specs/image/` against a composed container (CI's `image-smoke`, required for a release). First run: `pnpm --filter @spaces/e2e exec playwright install chromium`, or set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`.
 
 ### Package fences
