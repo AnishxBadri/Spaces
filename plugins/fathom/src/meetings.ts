@@ -73,6 +73,7 @@ export const meeting = Schema.Struct({
   calendar_invitees: Schema.Array(invitee).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
+  calendar_invitees_domains_type: Schema.optional(Schema.NullOr(Schema.String)),
   default_summary: Schema.optional(
     Schema.NullOr(
       Schema.Struct({
@@ -108,16 +109,24 @@ export const meetingsPage = Schema.Struct({
   next_cursor: Schema.optional(Schema.NullOr(Schema.NonEmptyString)),
 })
 
+/** Fathom's word for a meeting every invitee of which is in the recorder's own organisation. */
+const ONLY_INTERNAL = 'only_internal'
+
 /**
  * A page of the member's meetings created after `after`, with the summary
- * and, only when opted in, the transcript.
+ * and, only when opted in, the transcript. Only meetings with somebody from
+ * outside are asked for: Fathom has no folder a member could tick, and a
+ * recording of the team talking among itself is not the workspace's to hold.
  */
 export const listUrl = (
   after: string | null,
   cursor: string | undefined,
   transcript: boolean,
 ) => {
-  const query = new URLSearchParams({ include_summary: 'true' })
+  const query = new URLSearchParams({
+    include_summary: 'true',
+    calendar_invitees_domains_type: 'one_or_more_external',
+  })
   if (transcript) query.set('include_transcript', 'true')
   if (after !== null) query.set('created_after', after)
   if (cursor !== undefined) query.set('cursor', cursor)
@@ -149,6 +158,9 @@ export const recordedNoteOf = (
     instant(m.scheduled_start_time) ??
     instant(m.created_at)
   if (startedAt === null) return null
+  // The list is asked for outside meetings only; one that answers internal
+  // anyway is left where it is.
+  if (m.calendar_invitees_domains_type === ONLY_INTERNAL) return null
   const endedAt = instant(m.recording_end_time) ?? instant(m.scheduled_end_time)
   const title = present(m.title) ?? present(m.meeting_title)
   const summary = present(m.default_summary?.markdown_formatted)

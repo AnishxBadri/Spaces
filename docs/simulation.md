@@ -98,13 +98,9 @@ Import, from putting the fund's export through the wizard:
 Mail, meetings and files:
 
 9. A Gmail, Calendar or Drive plugin binds one connection for the whole workspace. Only the keyed recorders run once per member. A second member cannot sync their own mailbox today.
-10. Fathom has no folders, so every meeting its key can read is shared with the workspace. The ingress cannot check Fathom's webhook signature, so Fathom is poll only.
+10. The ingress cannot check Fathom's webhook signature, so Fathom is poll only. The choice made: leave it. A poll every fifteen minutes is soon enough for a meeting's notes, and checking Fathom's signature is new work in the ingress.
 11. A meeting between members only is never filed, whatever its title names. The investment committee on a deal does not reach the deal's record. The decision ledger says a meeting is filed when an attendee or its title resolves to a record, and the code files on attendees alone.
 12. A meeting stands on a company's record only when somebody from the company is in it. A reference call with a customer, held about the company, lands on the customer.
-
-Members:
-
-19. The sign-up limiter refuses a third sign-up from one address inside ten seconds. A team joining together from one office can hit it.
 
 Fixed on this branch:
 
@@ -120,12 +116,14 @@ Fixed on this branch:
 - An email's body was never embedded, so search by meaning could not reach mail. It is embedded now, when the email is filed, and the ai journey finds an email by words only its body holds. The choice made: a mail body goes to the embedding provider the workspace pinned, as its attachments' text and its summary already did. A private email's chunks answer only the people who may read that email, by the rule that guards a private note, and the privacy journey holds with embeddings on.
 - The preview's head wrote "2141 create" and its button "Commit 2,141 rows". The head groups thousands now, and the journey reads the count as the page prints it.
 - The label picks were not kept for the next pass. A new Spaces column now arrives with every label an earlier committed import took to a space already picked, so a second sheet asks only about labels the first never saw.
+- Fathom has no folders, so every meeting a member's key could read was shared with the workspace, their one-to-ones with a colleague included. Fathom is now asked only for meetings with somebody from outside, and one that answers internal anyway is left where it is. The choice made: no tick for internal meetings, because the calendar does not file a meeting among the team either. A recording a teammate shared with the member inside Fathom still comes in on the member's key.
 
 Looked into and found sound:
 
 - A teammate's Reply and Forward on a thread that is private to someone else's mailbox. The composer opens with the recipient and no quoted words, a forward carries the headers and none of the body, and Review offers "Connect Gmail to send" with no Send. The privacy journey asserts all of it now.
 - A deck that arrives by mail gets a kind proposed and is not read into fields. Reading a deck is something a person presses. No journey presses it yet.
 - Apollo's answer for one well-known space company's domain described a 57-person firm in another industry. The answer names the same domain, so the record is wrong at Apollo and nothing in it says so. Enrichment fills blanks only and keeps the receipt, which is the defence there is.
+- The sign-up limiter refuses a third sign-up from one address inside ten seconds, and the fund journey trips it. Three people finishing the join form in the same ten seconds is the simulation's pace, not a team's, and the next try goes through. Sign-up is by invite only, so the limit is what slows somebody guessing an invite. The choice made: leave it, and the journey clears the limiter between its joins.
 
 Limits of the fakes, so nobody mistakes them for coverage:
 

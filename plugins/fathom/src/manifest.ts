@@ -19,7 +19,7 @@ export const manifest = defineManifest({
   name: 'Fathom',
   roles: ['meeting-notes'],
   description:
-    "Adds each member's Fathom recordings to the meetings they recorded: the summary as the write-up and a link back to Fathom. A member pastes their own Fathom key; every meeting that key reads is shared, and the transcript is fetched only when the member opts in.",
+    "Adds each member's Fathom recordings to the meetings they recorded: the summary as the write-up and a link back to Fathom. A member pastes their own Fathom key; every meeting with somebody from outside that the key reads is shared, a meeting among the team alone is never fetched, and the transcript is fetched only when the member opts in.",
   requires: { connection: { provider: 'fathom', key: true } },
   settings: Schema.Struct({}),
   jobs: {

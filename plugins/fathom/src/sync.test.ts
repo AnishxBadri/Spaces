@@ -55,17 +55,20 @@ const byId = (notes: ReadonlyArray<unknown>, id: string): unknown =>
   )
 
 describe("a member's first run", () => {
-  it('hands over every recording, page by page, keyed on recording_id', async () => {
-    const h = harness()
+  it('hands over every recording with somebody from outside, page by page, keyed on recording_id', async () => {
+    const h = harness(makeFakeFathomApi({ now: NOW, pageSize: 2 }))
     const cursor = await h.ok(null)
     expect(h.handed()).toMatchSnapshot()
     expect(h.api.requests.map((r) => r.query.cursor ?? null)).toEqual([
       null,
-      'c3',
+      'c2',
     ])
-    expect(h.api.requests.at(0)?.query).toEqual({ include_summary: 'true' })
+    expect(h.api.requests.at(0)?.query).toEqual({
+      include_summary: 'true',
+      calendar_invitees_domains_type: 'one_or_more_external',
+    })
     expect(JSON.parse(cursor ?? '{}')).toEqual({
-      after: '2026-10-09T17:30:00.000Z',
+      after: '2026-10-09T15:50:00.000Z',
     })
   })
 
@@ -100,7 +103,7 @@ describe('the next run', () => {
     expect(await h.ok(cursor)).toBe(cursor)
     expect(h.handed(from)).toEqual([])
     expect(h.api.requests.at(0)?.query.created_after).toBe(
-      '2026-10-09T17:30:00.000Z',
+      '2026-10-09T15:50:00.000Z',
     )
   })
 
@@ -125,6 +128,30 @@ describe('the next run', () => {
     expect(JSON.parse(next ?? '{}')).toEqual({
       after: '2026-10-10T11:40:00.000Z',
     })
+  })
+})
+
+describe('a meeting among the team alone', () => {
+  it('is never handed over: Fathom is asked for outside meetings only', async () => {
+    const h = harness()
+    const cursor = await h.ok(null)
+    const from = h.content.calls.length
+    const template = makeFakeFathomApi({ now: NOW }).meetings().at(0)
+    if (template === undefined) throw new Error('no seed')
+    h.api.put({
+      ...template,
+      recordingId: 41077,
+      title: 'Partners weekly',
+      createdAt: '2026-10-10T11:40:00.000Z',
+      recordingStart: '2026-10-10T11:02:00.000Z',
+      recordingEnd: '2026-10-10T11:30:00.000Z',
+      invitees: [
+        { name: 'Anish', email: 'anish@fund.example' },
+        { name: 'Priya', email: 'priya@fund.example' },
+      ],
+    })
+    await h.ok(cursor)
+    expect(h.handed(from)).toEqual([])
   })
 })
 

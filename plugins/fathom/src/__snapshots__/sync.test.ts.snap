@@ -1,43 +1,7 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`a member's first run > hands over every recording, page by page, keyed on recording_id 1`] = `
+exports[`a member's first run > hands over every recording with somebody from outside, page by page, keyed on recording_id 1`] = `
 [
-  {
-    "_tag": "recorded-note",
-    "attendees": [
-      {
-        "email": "anish@fund.example",
-        "name": "Anish",
-      },
-      {
-        "email": "sam@fund.example",
-        "name": "Sam",
-      },
-    ],
-    "endedAt": "2026-10-09T17:25:00.000Z",
-    "providerNoteId": "41004",
-    "raw": {
-      "attendees": [
-        "anish@fund.example",
-        "sam@fund.example",
-      ],
-      "created_at": "2026-10-09T17:30:00.000Z",
-      "recording_end_time": "2026-10-09T17:25:00.000Z",
-      "recording_id": 41004,
-      "recording_start_time": "2026-10-09T17:02:00.000Z",
-      "share_url": "https://fathom.video/share/fake-41004",
-      "summary_markdown": "## 1:1
-- Hiring plan",
-      "title": "1:1 with Sam",
-      "url": "https://fathom.video/calls/41004",
-    },
-    "recordingUrl": "https://fathom.video/calls/41004",
-    "startedAt": "2026-10-09T17:02:00.000Z",
-    "summary": "## 1:1
-- Hiring plan",
-    "title": "1:1 with Sam",
-    "webUrl": "https://fathom.video/share/fake-41004",
-  },
   {
     "_tag": "recorded-note",
     "attendees": [
