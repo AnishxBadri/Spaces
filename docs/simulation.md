@@ -75,6 +75,7 @@ The day of the run is the day the fund moves in. Before it, only an export, a ma
 | reply      | a reply written on the record is sent and comes back onto its thread                                                                                                                                                                                                             |
 | story      | two years of the owner's mail, calendar and recordings, printed from the fund's story, land once each on the companies the import made; a deal in diligence reads in the story's order with its write-ups and files; a deal passed on ends with the pass                         |
 | team       | each of the other seven members connects their own Gmail and Calendar and holds their share of the story; one sync brings them in, an email two of them hold is one email each can read, and nobody reads an email they are not on                                               |
+| trade      | a space's trade publication, printed from the story, is added as a feed filed under that space, and its headlines name companies the space holds; what it printed more than ninety days ago is not kept                                                                          |
 | writeup    | on the day the fund moves in, the owner types a space's criteria, an assistant offers how the space wants its memos worded and files a deal's note, memo and tasks from the story, and the deal then reads back whole on its record, on Tasks and in one request for its context |
 
 The journeys share one workspace and run in name order. That is deliberate. A model set up by the first journey is there for the import, a second recorder is on the page when the first one's journey runs, and the journeys have to hold anyway.
@@ -91,15 +92,15 @@ Found by running the journeys. Fixed ones say so. The rest are open and not tick
 
 Import, from putting the fund's export through the wizard:
 
-4. Labels fold into spaces one pick at a time. 147 labels took 135 picks, about a second each.
-5. A sheet of bare names makes a second company for a name the workspace already holds. The mapping step says "Match on name.", and the plan still reads every row as new. At full size the sheet has 300 rows and 47 of them are the exact names of companies already there. All 300 were created, 60 names then belonged to two companies, and the duplicate scan offered 1,109 pairs to settle by hand in Review. This is the case the old tracker forced: a list of startups kept beside the tool.
-6. The import is fast enough. 2,141 companies commit in about 30 to 45 seconds, 1,237 people in under 20, 2,141 deals in under 20.
+1. Labels fold into spaces one pick at a time. 147 labels took 135 picks, about a second each.
+2. A sheet of bare names makes a second company for a name the workspace already holds. The mapping step says "Match on name.", and the plan still reads every row as new. At full size the sheet has 300 rows and 47 of them are the exact names of companies already there. All 300 were created, 60 names then belonged to two companies, and the duplicate scan offered 1,109 pairs to settle by hand in Review. This is the case the old tracker forced: a list of startups kept beside the tool.
+3. The import is fast enough. 2,141 companies commit in about 30 to 45 seconds, 1,237 people in under 20, 2,141 deals in under 20.
 
 Mail, meetings and files:
 
-10. The ingress cannot check Fathom's webhook signature, so Fathom is poll only. The choice made: leave it. A poll every fifteen minutes is soon enough for a meeting's notes, and checking Fathom's signature is new work in the ingress.
-11. A meeting between members only is never filed, whatever its title names. The investment committee on a deal does not reach the deal's record. The decision ledger says a meeting is filed when an attendee or its title resolves to a record, and the code files on attendees alone.
-12. A meeting stands on a company's record only when somebody from the company is in it. A reference call with a customer, held about the company, lands on the customer.
+4. The ingress cannot check Fathom's webhook signature, so Fathom is poll only. The choice made: leave it. A poll every fifteen minutes is soon enough for a meeting's notes, and checking Fathom's signature is new work in the ingress.
+5. A meeting between members only is never filed, whatever its title names. The investment committee on a deal does not reach the deal's record. The decision ledger says a meeting is filed when an attendee or its title resolves to a record, and the code files on attendees alone.
+6. A meeting stands on a company's record only when somebody from the company is in it. A reference call with a customer, held about the company, lands on the customer.
 
 Fixed on this branch:
 

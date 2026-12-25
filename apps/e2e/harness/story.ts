@@ -1662,6 +1662,20 @@ export function buildStory(fund: Fund, now: number): Story {
             company: d.deal.company,
             summary: `${d.deal.company} has closed a ${d.profile.round} round of ${money(d.profile.raising)}. Northlight Ventures took part.`,
           })
+        // And what its latest update to the fund said, a few weeks on.
+        const updates = d.beats.filter(
+          (b) =>
+            b.kind === 'mail' &&
+            b.subject.startsWith(`${d.deal.company} update`),
+        ).length
+        if (updates > 0)
+          out.push({
+            title: `${d.deal.company} passes ${counted(d.profile.payingBuyers + updates, 'paying customer')}`,
+            slug: `${d.slug}-customers-${String(updates)}`,
+            at: startOfDay(now) - (3 + (hashOf(d.slug) % 40)) * DAY,
+            company: d.deal.company,
+            summary: `${d.deal.company} now has ${counted(d.profile.payingBuyers + updates, 'paying customer')}, all ${d.profile.buyer}, and a team of ${String(d.profile.headcount + 3 * updates)}.`,
+          })
         return out
       })
       .filter((item) => item.at < now)
@@ -2100,4 +2114,49 @@ export function storyExport(story: Story): string {
       ]
     }),
   ])
+}
+
+/** A feed as its site serves it: the home page that points at it, and the RSS. */
+export function feedWorld(
+  feed: SpaceFeed,
+  items: ReadonlyArray<FeedItem> = feed.items,
+): ReadonlyArray<WorldLine> {
+  const escape = (text: string) =>
+    text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  const rss = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>${escape(feed.name)}</title>
+    <link>${feed.site}</link>
+    <description>What is being built in ${escape(feed.space)}.</description>${items
+      .map(
+        (item) => `
+    <item>
+      <title>${escape(item.title)}</title>
+      <link>${feed.site}/${item.slug}</link>
+      <guid>${feed.site}/${item.slug}</guid>
+      <pubDate>${new Date(item.at).toUTCString()}</pubDate>
+      <description>${escape(item.summary)}</description>
+    </item>`,
+      )
+      .join('')}
+  </channel>
+</rss>`
+  return [
+    {
+      provider: 'web',
+      op: 'page',
+      url: `${feed.site}/`,
+      body: `<!doctype html><html><head><title>${escape(feed.name)}</title>
+        <link rel="alternate" type="application/rss+xml" title="${escape(feed.name)}" href="${feed.site}/feed.xml">
+        </head><body><h1>${escape(feed.name)}</h1></body></html>`,
+    },
+    {
+      provider: 'web',
+      op: 'page',
+      url: `${feed.site}/feed.xml`,
+      contentType: 'application/rss+xml; charset=utf-8',
+      body: rss,
+    },
+  ]
 }
