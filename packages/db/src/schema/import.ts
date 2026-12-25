@@ -56,7 +56,10 @@ export type ImportBatchStatus = (typeof importBatchStatus.enumValues)[number]
  *   object's identity keys. `ignore` — not imported.
  * - `attribute` — a live attribute. `dateOrder` is declared, never sniffed;
  *   `createMissing` (`record_reference` only, default off) plans a record of
- *   the referenced object for a cell that names none.
+ *   the referenced object for a cell that names none. `values` (select,
+ *   status and multi-select only) maps a distinct value (lowercased,
+ *   trimmed) that is no option's label to the option it takes, or to null
+ *   for a value left empty.
  * - `new` — an attribute not yet confirmed; confirming creates it and the
  *   column becomes an `attribute` target. `options` seed a select.
  * - `spaces` — the row's record is filed into spaces. `labels` maps each
@@ -76,6 +79,7 @@ export type ColumnTarget =
       attributeId: string
       dateOrder?: ImportDateOrder
       createMissing?: true
+      values?: Record<string, string | null>
     }
   | { target: 'identity'; key: CoreIdentityKey }
   | { target: 'ignore' }

@@ -505,9 +505,9 @@ export const FUND_STAGES: Weighted<string> = [
 ]
 
 /**
- * The app's stage for each of the old tool's. The import reads a status cell
- * only when it is spelled as one of the app's options, so this is the
- * find-and-replace the operator does in the sheet before the deals go in.
+ * The app's stage for each of the old tool's: what the operator picks in the
+ * mapping step's value panel for each old stage that does not read as one of
+ * the app's options by itself.
  */
 export const FUND_STAGE_IN_APP: ReadonlyMap<
   string,
@@ -697,8 +697,8 @@ export type Fund = {
   readonly dealsCsv: string
   /**
    * The export after the operator's workarounds, for the deals pass: a deal
-   * name beside the company, the app's stage names, the first champion's
-   * address in place of the names, and the spaces already folded.
+   * name beside the company, the first champion's address in place of the
+   * names, and the spaces already folded. The stages are the old tool's.
    */
   readonly dealsSheetCsv: string
   /** The founders as a sheet of people, one row per deal that names one. */
@@ -899,7 +899,7 @@ export function buildFund(
     ...deals.map((d) => [
       d.company,
       d.company,
-      FUND_STAGE_IN_APP.get(d.stage)?.label ?? '',
+      d.stage,
       owner(d),
       d.spaces.join(', '),
     ]),

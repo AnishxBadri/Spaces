@@ -9,14 +9,17 @@ import {
   columnStatus,
   fitMapping,
   isNewAttributeType,
+  isOptionType,
   isReferenceType,
   mappableAttributes,
   optionLabelsFrom,
+  pickOptionValue,
   specFor,
   summarizeSpec,
   unparsedColumns,
   validateMapping,
 } from '@spaces/core/import/mapping'
+import { optionValueKey, unreadOptionValues } from '@spaces/core/import/coerce'
 import { summarizeReferences } from '@spaces/core/import/references'
 import {
   countSpaceLabels,
@@ -58,7 +61,10 @@ import type {
   MappingRegistry,
   Replaced,
 } from '@spaces/core/import/mapping'
-import type { ColumnSummary } from '@spaces/core/import/coerce'
+import type {
+  ColumnSummary,
+  UnreadOptionValue,
+} from '@spaces/core/import/coerce'
 import type { ImportFailure } from './stage'
 import type { ReferenceLabel } from './references'
 import type { LanguageModel } from 'ai'
@@ -298,6 +304,25 @@ function offered(
 export type MapColumnResult = { mapping: Mapping; replaced: Array<Replaced> }
 
 /**
+ * A column that stays on the same attribute keeps the values picked for it:
+ * the grid re-sends the target for a date order or Create missing, and the
+ * value map is the server's, never read from the page.
+ */
+function keepValueMap(
+  previous: ColumnTarget | undefined,
+  next: ColumnTarget,
+): ColumnTarget {
+  if (
+    previous?.target !== 'attribute' ||
+    previous.values === undefined ||
+    next.target !== 'attribute' ||
+    next.attributeId !== previous.attributeId
+  )
+    return next
+  return { ...next, values: previous.values }
+}
+
+/**
  * One column takes one target, written at once. A target another column
  * held is taken from it, and the answer names that column so the page can
  * say what the choice replaced. A `spaces` target's label map is filled
@@ -322,10 +347,11 @@ export const mapImportColumnProgram = Effect.fn('mapImportColumnProgram')(
       })
     const refusal = offered(input.target, object.registry)
     if (refusal) return yield* new ImportRefused({ reason: refusal })
+    const current = fitMapping(batch.mapping, width)
     const out = assignColumn(
-      fitMapping(batch.mapping, width),
+      current,
       input.column,
-      input.target,
+      keepValueMap(current.at(input.column), input.target),
     )
     const mapping = yield* fillSpaceLabels(
       input.batchId,
@@ -390,6 +416,65 @@ export const pickImportSpaceLabelProgram = Effect.fn(
     })
   const next = mapping.map((t, i) =>
     i === input.column ? pickSpaceLabel(t, key, input.spaceId) : t,
+  )
+  yield* writeMapping(input.batchId, next)
+  return next
+})
+
+export type PickOptionValueInput = {
+  batchId: string
+  column: number
+  /** The value as the panel lists it; its key is taken here. */
+  value: string
+  /** Null leaves the value's cells empty. */
+  optionId: string | null
+}
+
+/**
+ * The value panel's one write: a value of a select, status or multi-select
+ * column that no option spells takes one of the attribute's live options,
+ * or is left empty. Several values may take one option.
+ */
+export const pickImportOptionValueProgram = Effect.fn(
+  'pickImportOptionValueProgram',
+)(function* (
+  input: PickOptionValueInput,
+): Effect.fn.Return<Mapping, ImportFailure> {
+  const { batch, object } = yield* mappableBatch(input.batchId)
+  const width = columnCountOf(batch, yield* firstRowWidth(input.batchId))
+  const mapping = fitMapping(batch.mapping ?? [], width)
+  const target = mapping.at(input.column)
+  const attr =
+    target?.target === 'attribute'
+      ? object.registry.attributes.find((a) => a.id === target.attributeId)
+      : undefined
+  if (!attr || !isOptionType(attr.type))
+    return yield* new ImportRefused({
+      reason: 'That column does not map to a select or status',
+    })
+  const key = optionValueKey(input.value)
+  const values = (yield* allCells(input.batchId)).map(
+    (r) => r.cells.at(input.column) ?? '',
+  )
+  if (
+    !unreadOptionValues(attr.type, attr.options, values).some(
+      (v) => v.key === key,
+    )
+  )
+    return yield* new ImportRefused({
+      reason: `"${input.value}" is not a value in that column that needs an option`,
+    })
+  if (
+    input.optionId !== null &&
+    !(attr.options.options ?? []).some(
+      (o) => o.id === input.optionId && o.archived !== true,
+    )
+  )
+    return yield* new ImportRefused({
+      reason: `That option is archived or no longer on ${attr.name}`,
+    })
+  const next = mapping.map((t, i) =>
+    i === input.column ? pickOptionValue(t, key, input.optionId) : t,
   )
   yield* writeMapping(input.batchId, next)
   return next
@@ -535,6 +620,46 @@ export type ColumnView = {
   labels: { select: Array<string>; multi: Array<string> }
   /** A `spaces` column's label panel; null on any other column. */
   spaceLabels: Array<SpaceLabelView> | null
+  /**
+   * An option column's value panel: the values no option spells and the
+   * options they may take. Null unless the column holds such a value.
+   */
+  optionValues: OptionValuesView | null
+}
+
+/** One value in the value panel: its count and what was picked for it. */
+export type OptionValueView = UnreadOptionValue & {
+  /** The option picked, or null for one left empty; meaningless unpicked. */
+  optionId: string | null
+  picked: boolean
+}
+
+export type OptionValuesView = {
+  values: Array<OptionValueView>
+  /** The attribute's live options, in its order. */
+  options: Array<{ id: string; label: string }>
+}
+
+/** An attribute column's value panel, when its values need one. */
+function optionValuesOf(
+  target: ColumnTarget,
+  spec: ColumnSpec | null,
+  values: ReadonlyArray<string>,
+): OptionValuesView | null {
+  if (target.target !== 'attribute' || !spec || !isOptionType(spec.type))
+    return null
+  const unread = unreadOptionValues(spec.type, spec.options, values)
+  if (unread.length === 0) return null
+  const map = target.values ?? {}
+  return {
+    values: unread.map((v) => {
+      const picked = Object.hasOwn(map, v.key)
+      return { ...v, picked, optionId: picked ? (map[v.key] ?? null) : null }
+    }),
+    options: (spec.options.options ?? [])
+      .filter((o) => o.archived !== true)
+      .map((o) => ({ id: o.id, label: o.label })),
+  }
 }
 
 /** One label in the panel: its count, its space, and the AI's mark. */
@@ -656,6 +781,7 @@ export const loadImportMappingProgram = Effect.fn('loadImportMappingProgram')(
               reason: f.reason,
             })),
             labels,
+            optionValues: null,
           }
         }
         const refColumn = refColumns.get(i)
@@ -679,6 +805,7 @@ export const loadImportMappingProgram = Effect.fn('loadImportMappingProgram')(
             })),
             labels,
             spaceLabels: null,
+            optionValues: null,
           }
         }
         if (!spec || !summary)
@@ -692,6 +819,7 @@ export const loadImportMappingProgram = Effect.fn('loadImportMappingProgram')(
             failures: [],
             labels,
             spaceLabels: null,
+            optionValues: null,
           }
         return {
           parsed: summary.parsed,
@@ -707,6 +835,7 @@ export const loadImportMappingProgram = Effect.fn('loadImportMappingProgram')(
           })),
           labels,
           spaceLabels: null,
+          optionValues: optionValuesOf(target, spec, values),
         }
       },
     )

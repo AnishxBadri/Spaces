@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import type { ReactNode } from 'react'
 import { Button } from '#/components/ui/button'
 import { Input } from '#/components/ui/input'
 import { Select } from '#/components/ui/select'
@@ -49,34 +50,117 @@ export function SpaceLabelsPanel({
   )
   const mapped = labels.filter((l) => l.spaceId !== null).length
   return (
+    <LabelPanel
+      name={`Labels in ${columnName}`}
+      kind="Spaces"
+      columnName={columnName}
+      sentence="each label files its rows in the space it takes"
+      mapped={mapped}
+      total={labels.length}
+      data={{ 'data-space-labels': '' }}
+      listData={{ 'data-space-labels-list': '' }}
+    >
+      {labels.map((l) => (
+        <LabelRow
+          key={l.key}
+          label={l}
+          items={items}
+          disabled={disabled}
+          onPick={onPick}
+          onCreate={onCreate}
+        />
+      ))}
+    </LabelPanel>
+  )
+}
+
+/**
+ * The frame a mapping-step panel is drawn in, under the grid: the bone head
+ * naming the column and how many of its labels are mapped, over a list that
+ * scrolls inside the panel. The Spaces labels and an option column's values
+ * share it.
+ */
+export function LabelPanel({
+  name,
+  kind,
+  columnName,
+  sentence,
+  mapped,
+  total,
+  data,
+  listData,
+  children,
+}: {
+  /** The region's accessible name. */
+  name: string
+  kind: string
+  columnName: string
+  sentence: string
+  mapped: number
+  total: number
+  /** Data attributes for the section and its list, which tests and journeys find them by. */
+  data: Record<`data-${string}`, string>
+  listData: Record<`data-${string}`, string>
+  children: ReactNode
+}) {
+  return (
     <section
-      data-space-labels
-      aria-label={`Labels in ${columnName}`}
+      {...data}
+      aria-label={name}
       className="flex shrink-0 flex-col border border-rule"
     >
       <div className="flex h-10 shrink-0 items-center gap-3 border-b border-rule bg-bone px-4">
-        <span className="label-caps text-foreground">Spaces</span>
+        <span className="label-caps text-foreground">{kind}</span>
         <span className="min-w-0 flex-1 truncate text-ui">
-          {columnName}: each label files its rows in the space it takes
+          {columnName}: {sentence}
         </span>
         <span className="tabular shrink-0 mono text-micro text-graphite">
-          {mapped.toLocaleString('en-US')} of{' '}
-          {labels.length.toLocaleString('en-US')} mapped
+          {mapped.toLocaleString('en-US')} of {total.toLocaleString('en-US')}{' '}
+          mapped
         </span>
       </div>
-      <ul data-space-labels-list className="max-h-96 overflow-y-auto">
-        {labels.map((l) => (
-          <LabelRow
-            key={l.key}
-            label={l}
-            items={items}
-            disabled={disabled}
-            onPick={onPick}
-            onCreate={onCreate}
-          />
-        ))}
+      <ul {...listData} className="max-h-96 overflow-y-auto">
+        {children}
       </ul>
     </section>
+  )
+}
+
+/** A panel row's first two lanes: the label as spelled, and its rows. */
+export function LabelPanelLead({
+  label,
+  rows,
+}: {
+  label: string
+  rows: number
+}) {
+  return (
+    <>
+      <span className="min-w-0 flex-1 truncate text-ui" title={label}>
+        {label}
+      </span>
+      <span className="tabular w-20 shrink-0 text-right mono text-micro text-graphite">
+        {rows.toLocaleString('en-US')} {rows === 1 ? 'row' : 'rows'}
+      </span>
+    </>
+  )
+}
+
+/** A panel row: one 40px line, ruled from the next. */
+export function LabelPanelRow({
+  data,
+  children,
+}: {
+  data: Record<`data-${string}`, string>
+  children: ReactNode
+}) {
+  return (
+    <li
+      {...data}
+      className="flex h-10 items-center gap-3 border-b border-rule px-4 last:border-b-0"
+    >
+      {children}
+    </li>
   )
 }
 
@@ -108,16 +192,8 @@ function LabelRow({
   }
 
   return (
-    <li
-      data-space-label={label.key}
-      className="flex h-10 items-center gap-3 border-b border-rule px-4 last:border-b-0"
-    >
-      <span className="min-w-0 flex-1 truncate text-ui" title={label.label}>
-        {label.label}
-      </span>
-      <span className="tabular w-20 shrink-0 text-right mono text-micro text-graphite">
-        {label.rows.toLocaleString('en-US')} {label.rows === 1 ? 'row' : 'rows'}
-      </span>
+    <LabelPanelRow data={{ 'data-space-label': label.key }}>
+      <LabelPanelLead label={label.label} rows={label.rows} />
       {naming === null ? (
         <Select
           aria-label={`Space for ${label.label}`}
@@ -180,6 +256,6 @@ function LabelRow({
       >
         {label.proposed === null ? null : aiPickMark(label.proposed)}
       </span>
-    </li>
+    </LabelPanelRow>
   )
 }

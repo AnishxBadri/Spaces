@@ -36,6 +36,7 @@ import {
   VoidLine,
 } from '#/components/import/commit-receipt'
 import { SpaceLabelsPanel } from '#/components/import/space-labels-panel'
+import { OptionValuesPanel } from '#/components/import/option-values-panel'
 import { LedgerMappingStep } from '#/components/import/ledger-mapping'
 import { LedgerPreviewStep } from '#/components/import/ledger-preview'
 import { useConfirm } from '#/components/ui/confirm-dialog'
@@ -56,6 +57,7 @@ import {
   getLedgerImport,
   listObjects,
   mapImportColumn,
+  pickImportOptionValue,
   pickImportSpaceLabel,
   planImport,
   reopenImportMapping,
@@ -233,6 +235,19 @@ function ImportBatchPage() {
     await write(() =>
       pickImportSpaceLabel({
         data: { batchId: batch.id, column, label, spaceId },
+      }),
+    )
+  }
+
+  /** The value panel: one value takes an option, or is left empty. */
+  async function pickValue(
+    column: number,
+    value: string,
+    optionId: string | null,
+  ) {
+    await write(() =>
+      pickImportOptionValue({
+        data: { batchId: batch.id, column, value, optionId },
       }),
     )
   }
@@ -593,6 +608,26 @@ function ImportBatchPage() {
                 />
               ),
             )}
+            {mapping.columns.map((c, i) => {
+              const t = mapping.mapping.at(i)
+              if (c.optionValues === null || t?.target !== 'attribute')
+                return null
+              const attr = mapping.attributes.find(
+                (a) => a.id === t.attributeId,
+              )
+              return (
+                <OptionValuesPanel
+                  key={i}
+                  columnName={columnName(i, batch.header)}
+                  attributeName={attr?.name ?? 'Values'}
+                  view={c.optionValues}
+                  disabled={busy || !staged}
+                  onPick={(value, optionId) =>
+                    void pickValue(i, value, optionId)
+                  }
+                />
+              )
+            })}
           </>
         ) : (
           <PreviewGrid

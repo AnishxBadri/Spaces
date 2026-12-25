@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AttributeType, SelectOption } from '../attributes/registry'
-import { coerce, summarizeColumn } from './coerce'
+import { coerce, summarizeColumn, unreadOptionValues } from './coerce'
 import type { CoerceOptions, CoercedValue, Coercion } from './coerce'
 
 /**
@@ -235,8 +235,42 @@ describe('select and status', () => {
       const out = coerce(type, options, 'Seed')
       expect(reasonOf(out)).toBe('"Seed" is not an option of this attribute')
       expect(options.options).toHaveLength(4)
-      // An id is not a label.
-      refuses(type, options, ['term_sheet'])
+    })
+    it(`${type}: matches a label ignoring case, spaces and punctuation`, () => {
+      accepts(type, { options: STAGES }, [
+        ['Pre Lead', 'pre_lead'],
+        ['Termsheet', 'term_sheet'],
+        ['PRE—LEAD', 'pre_lead'],
+      ])
+      // Two live options that read alike loosely match neither.
+      const alike: Array<SelectOption> = [
+        { id: 'a', label: 'Follow-up' },
+        { id: 'b', label: 'Follow up' },
+      ]
+      refuses(type, { options: alike }, ['followup'])
+      accepts(type, { options: alike }, [['follow up', 'b']])
+    })
+    it(`${type}: reads a value through the column's value map`, () => {
+      const options = {
+        options: STAGES,
+        valueMap: { 'intro call': 'screening', rejected: null, gone: 'nope' },
+      }
+      accepts(type, options, [['Intro Call', 'screening']])
+      // Null leaves the cell empty, which is a read, not a refusal.
+      expect(coerce(type, options, ' REJECTED ')).toEqual({
+        ok: true,
+        value: null,
+      })
+      // A value the map does not hold, or maps to an option that is gone,
+      // still does not read.
+      expect(reasonOf(coerce(type, options, 'Funded'))).toBe(
+        '"Funded" is not an option of this attribute',
+      )
+      refuses(type, options, ['gone'])
+      // A label an option spells reads as that option, whatever the map says.
+      accepts(type, { options: STAGES, valueMap: { screening: 'pre_lead' } }, [
+        ['Screening', 'screening'],
+      ])
     })
     it(`${type}: refuses an archived option and an attribute with none`, () => {
       expect(reasonOf(coerce(type, { options: STAGES }, 'dead'))).toContain(
@@ -266,6 +300,21 @@ describe('multi_select', () => {
     refuses('multi_select', { options: MODELS }, ['B2B, legacy'])
     refuses('multi_select', {}, ['B2B'])
   })
+  it('reads each label through the value map, dropping one left empty', () => {
+    const options = {
+      options: MODELS,
+      valueMap: { fintech: 'b2b', ai: null },
+    }
+    accepts('multi_select', options, [
+      ['Fintech, B2C', ['b2b', 'b2c']],
+      ['AI; B2C', ['b2c']],
+    ])
+    expect(coerce('multi_select', options, 'AI')).toEqual({
+      ok: true,
+      value: null,
+    })
+    refuses('multi_select', options, ['AI, Robotics'])
+  })
   it('reads a quoted label whole, as an import plugin lands a list', () => {
     const withComma: Array<SelectOption> = [
       ...MODELS,
@@ -280,6 +329,37 @@ describe('multi_select', () => {
         coerce('multi_select', { options: withComma }, '"Health, Fitness",B2B'),
       ),
     ).toBe('"Health, Fitness" is not an option of this attribute')
+  })
+})
+
+describe('unreadOptionValues', () => {
+  it('lists the values no option spells, loosely, with their rows', () => {
+    expect(
+      unreadOptionValues('status', { options: STAGES }, [
+        'Intro Call',
+        'Pre Lead',
+        'intro call ',
+        '',
+        'Rejected',
+        'dead',
+      ]),
+    ).toEqual([
+      { key: 'intro call', label: 'Intro Call', rows: 2 },
+      { key: 'rejected', label: 'Rejected', rows: 1 },
+      { key: 'dead', label: 'dead', rows: 1 },
+    ])
+  })
+  it('splits a multi-select cell, and lists nothing for another type', () => {
+    expect(
+      unreadOptionValues('multi_select', { options: MODELS }, [
+        'B2B, Fintech',
+        'fintech; AI; fintech',
+      ]),
+    ).toEqual([
+      { key: 'fintech', label: 'Fintech', rows: 2 },
+      { key: 'ai', label: 'AI', rows: 1 },
+    ])
+    expect(unreadOptionValues('text', {}, ['anything'])).toEqual([])
   })
 })
 

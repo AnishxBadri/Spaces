@@ -1,7 +1,12 @@
 import type { Page } from '@playwright/test'
 import type { Client } from 'pg'
 import { expect, test } from '../harness/fixtures.ts'
-import { FUND_MEMBERS, FUND_SPACES, buildFund } from '../harness/fund.ts'
+import {
+  FUND_MEMBERS,
+  FUND_SPACES,
+  FUND_STAGE_IN_APP,
+  buildFund,
+} from '../harness/fund.ts'
 import { joinByInvite } from '../harness/team.ts'
 
 /**
@@ -283,6 +288,30 @@ test('the deals go in on their companies, staged and owned', async ({
   await mapColumn(page, 'C · Stage', /^Stage/)
   await mapColumn(page, 'D · Owner', /^Owner/)
   await mapColumn(page, 'E · Spaces', /^Spaces/)
+
+  // The old tool's stages: one spelled as an app stage but for case, spaces
+  // or punctuation reads by itself; each other one is a pick in the panel.
+  const values = page.getByRole('region', { name: 'Values in C · Stage' })
+  await values.waitFor()
+  let stagePicks = 0
+  for (const [old, app] of FUND_STAGE_IN_APP) {
+    const picker = values.getByRole('combobox', {
+      name: `Option for ${old}`,
+      exact: true,
+    })
+    if ((await picker.count()) === 0) continue
+    await expect(page.getByRole('listbox')).toHaveCount(0)
+    await picker.click()
+    await page
+      .getByRole('listbox')
+      .getByRole('option', { name: app.label, exact: true })
+      .click()
+    await expect(picker).toHaveText(app.label)
+    stagePicks++
+  }
+  console.log(
+    `[fund] ${FUND_STAGE_IN_APP.size} old stages: ${stagePicks} picked by hand`,
+  )
   console.log(`[fund] deals plan: ${await commit(page, sim.db)}`)
   await sim.settle()
 

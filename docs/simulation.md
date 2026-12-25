@@ -77,7 +77,6 @@ Found by running the journeys. Fixed ones say so. The rest are open and not tick
 
 Import, from putting the fund's export through the wizard:
 
-1. A select or status cell reads only when it is spelled as an existing option, and there is no value map. The old tool's nine stage names read 0 of 2,141. The journey imports a sheet whose stages were renamed by hand first.
 2. One column feeds one field, and one pass fills one object. An export row holds a company, a deal and a founder, so the same file goes in three times, and the deal pass needs the company column copied to give the deal a name.
 3. A member column matches on email only. The old tool names its champions, so that column reads 0 of 2,141. 74 deals name two champions and the owner field takes one.
 4. Nothing takes the old tool's created date. Every record is born on import day, and time in stage starts there.
@@ -105,6 +104,7 @@ Fixed on this branch:
 - Meeting notes held two ticks named "Transcript" once two recorders were connected. Each recorder's ticks and its Disconnect are now named for the recorder.
 - Two option changes made on Meeting notes before the first save returned overwrote each other. Each save is now built from the latest settings and the saves run in order.
 - Under the fake switch the Enrichment page said Apollo needed a key. A keyed plugin with an in-repo fake now reads as having its key when the switch is on, and nothing changes when it is off.
+- A select or status cell read only when it was spelled as an existing option, so the old tool's nine stage names read 0 of 2,141. A cell now reads its option whatever its case, spacing or punctuation, and the mapping step lists every value that still reads as none, with a pick for each. The fund journey imports the old tool's stage names and picks the ones that need it.
 
 Looked into and found sound:
 

@@ -357,13 +357,15 @@ export function specFor(
       return { kind: 'typed', type: 'text', options: {} }
     case 'attribute': {
       const attr = registry.attributes.find((a) => a.id === target.attributeId)
-      return attr
-        ? {
-            kind: 'typed',
-            type: attr.type,
-            options: withOrder(attr.options, target.dateOrder),
-          }
-        : null
+      if (!attr) return null
+      const options = withOrder(attr.options, target.dateOrder)
+      return {
+        kind: 'typed',
+        type: attr.type,
+        options: target.values
+          ? { ...options, valueMap: target.values }
+          : options,
+      }
     }
     case 'identity':
       return identitySpec(target.key)
@@ -428,11 +430,30 @@ export function summarizeSpec(
   return summarizeColumn(spec.type, spec.options, rawValues)
 }
 
+/**
+ * One value of an option column given its option by hand, or null to leave
+ * it empty. Another target is left as it was; the caller checks the value is
+ * one the column holds and the option one the attribute offers.
+ */
+export function pickOptionValue(
+  target: ColumnTarget,
+  key: string,
+  optionId: string | null,
+): ColumnTarget {
+  if (target.target !== 'attribute') return target
+  return { ...target, values: { ...target.values, [key]: optionId } }
+}
+
 const OPTION_TYPES: ReadonlySet<AttributeType> = new Set([
   'select',
   'status',
   'multi_select',
 ])
+
+/** A select, status or multi-select: the types a value map is for. */
+export function isOptionType(type: AttributeType): boolean {
+  return OPTION_TYPES.has(type)
+}
 
 export type ColumnStatus = 'ok' | 'warn' | 'fail'
 

@@ -340,7 +340,8 @@ export const mapImportColumn = createServerFn({ method: 'POST' })
     }
   })
 
-const spaceLabel = Schema.Trim.check(
+/** A label or value as a mapping-step panel lists it. */
+const panelLabel = Schema.Trim.check(
   Schema.isMinLength(1),
   Schema.isMaxLength(500),
 )
@@ -352,7 +353,7 @@ export const pickImportSpaceLabel = createServerFn({ method: 'POST' })
       Schema.Struct({
         batchId: uuid,
         column: columnIndex,
-        label: spaceLabel,
+        label: panelLabel,
         spaceId: Schema.NullOr(uuid),
       }),
     ),
@@ -369,6 +370,32 @@ export const pickImportSpaceLabel = createServerFn({ method: 'POST' })
     }
   })
 
+/** The value panel: one value of a select or status column takes an option, or none. */
+export const pickImportOptionValue = createServerFn({ method: 'POST' })
+  .validator(
+    input(
+      Schema.Struct({
+        batchId: uuid,
+        column: columnIndex,
+        value: panelLabel,
+        optionId: Schema.NullOr(
+          Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+        ),
+      }),
+    ),
+  )
+  .handler(async ({ data }) => {
+    await requireUser()
+    const { pickImportOptionValueProgram, mappingMessage } =
+      await import('../import/mapping')
+    const { effectFn } = await import('./effect')
+    try {
+      await effectFn(pickImportOptionValueProgram)(data)
+    } catch (failure) {
+      throw new Error(mappingMessage(failure))
+    }
+  })
+
 /**
  * `Create space…` in the label panel: a space at the top of the tree,
  * made now and picked for the label. Additive, as `createSpace` is.
@@ -379,7 +406,7 @@ export const createImportLabelSpace = createServerFn({ method: 'POST' })
       Schema.Struct({
         batchId: uuid,
         column: columnIndex,
-        label: spaceLabel,
+        label: panelLabel,
         name: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(120)),
       }),
     ),

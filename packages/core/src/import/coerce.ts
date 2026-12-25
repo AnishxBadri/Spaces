@@ -41,9 +41,14 @@ export type DateOrder = 'dmy' | 'mdy'
  * The attribute's own options plus what the mapping declared about the
  * column. `dateOrder` belongs to the column, not the attribute — two sheets
  * mapped onto one date attribute can disagree — so it rides alongside:
- * `{ ...def.options, dateOrder }`.
+ * `{ ...def.options, dateOrder }`. `valueMap` is the column's value map on
+ * a select, status or multi-select: a value (`optionValueKey`) no option's
+ * label spells, to the option id it takes or null to leave it empty.
  */
-export type CoerceOptions = AttributeOptions & { dateOrder?: DateOrder }
+export type CoerceOptions = AttributeOptions & {
+  dateOrder?: DateOrder
+  valueMap?: Readonly<Record<string, string | null>>
+}
 
 export type CoercedValue = string | number | boolean | Array<string>
 
@@ -159,36 +164,85 @@ function coerceDate(raw: string, order: DateOrder | undefined): Coercion {
 // select / status / multi_select
 // ---------------------------------------------------------------------------
 
-const labelKey = (s: string) => s.trim().toLowerCase()
+/** The value map's key for a cell value, or one label of a multi-select cell. */
+export const optionValueKey = (s: string): string => s.trim().toLowerCase()
+
+/** A label with case, spaces and punctuation left out: `Pre Lead` is `Pre-lead`. */
+const looseKey = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
 
 type OptionMatch =
   | { kind: 'live'; id: string }
   | { kind: 'archived'; label: string }
   | { kind: 'unknown' }
 
+/**
+ * The option a label spells: exactly but for case, else loosely, when one
+ * live option alone reads that way. Two live options that read alike
+ * loosely match neither.
+ */
 function matchOption(
   options: ReadonlyArray<SelectOption>,
   label: string,
 ): OptionMatch {
-  const key = labelKey(label)
-  const hits = options.filter((o) => labelKey(o.label) === key)
+  const key = optionValueKey(label)
+  const hits = options.filter((o) => optionValueKey(o.label) === key)
   const live = hits.find((o) => !o.archived)
   if (live) return { kind: 'live', id: live.id }
   const archived = hits.at(0)
-  return archived
-    ? { kind: 'archived', label: archived.label }
+  if (archived) return { kind: 'archived', label: archived.label }
+  const loose = looseKey(label)
+  const near = options.filter((o) => !o.archived && looseKey(o.label) === loose)
+  const only = near.length === 1 ? near.at(0) : undefined
+  return loose !== '' && only !== undefined
+    ? { kind: 'live', id: only.id }
     : { kind: 'unknown' }
+}
+
+/**
+ * A label through the option labels, then through the column's value map:
+ * a pick there holds for a label no live option spells. `empty` is a label
+ * picked to be left empty.
+ */
+function readOption(
+  options: ReadonlyArray<SelectOption>,
+  valueMap: Readonly<Record<string, string | null>> | undefined,
+  label: string,
+): OptionMatch | { kind: 'empty' } {
+  const hit = matchOption(options, label)
+  const key = optionValueKey(label)
+  if (hit.kind === 'live' || !valueMap || !Object.hasOwn(valueMap, key))
+    return hit
+  const id = valueMap[key]
+  if (id === null) return { kind: 'empty' }
+  const picked = options.find((o) => o.id === id)
+  if (!picked) return { kind: 'unknown' }
+  return picked.archived
+    ? { kind: 'archived', label: picked.label }
+    : { kind: 'live', id: picked.id }
 }
 
 function coerceSingleOption(
   options: ReadonlyArray<SelectOption>,
+  valueMap: CoerceOptions['valueMap'],
   raw: string,
 ): Coercion {
-  const hit = matchOption(options, raw)
+  const hit = readOption(options, valueMap, raw)
   if (hit.kind === 'live') return accept(hit.id)
+  if (hit.kind === 'empty') return accept(null)
   if (hit.kind === 'archived')
     return refuse(`"${hit.label}" is an archived option — pick a current one`)
   return refuse(`${quote(raw)} is not an option of this attribute`)
+}
+
+/** A multi-select cell's labels: a quoted list read whole, else split on commas and semicolons. */
+function multiLabels(raw: string): Array<string> {
+  return (
+    splitImportList(raw) ??
+    raw
+      .split(/[,;]/)
+      .map((l) => l.trim())
+      .filter((l) => l !== '')
+  )
 }
 
 /**
@@ -196,31 +250,27 @@ function coerceSingleOption(
  * semicolons. The whole cell is tried as one label first, so an option whose
  * label itself holds a comma still matches; a quoted label (`"Health,
  * Wellness",B2B` — how a dialect plugin's list lands) is read whole. Every
- * label must be an option: one unknown refuses the cell, naming each
- * unknown, rather than importing the known half and dropping the rest in
- * silence.
+ * label must be an option or a pick in the value map: one unknown refuses
+ * the cell, naming each unknown, rather than importing the known half and
+ * dropping the rest in silence. A label picked to be left empty is dropped.
  */
 function coerceMultiOption(
   options: ReadonlyArray<SelectOption>,
+  valueMap: CoerceOptions['valueMap'],
   raw: string,
 ): Coercion {
-  const whole = matchOption(options, raw)
+  const whole = readOption(options, valueMap, raw)
   if (whole.kind === 'live') return accept([whole.id])
-  const labels =
-    splitImportList(raw) ??
-    raw
-      .split(/[,;]/)
-      .map((l) => l.trim())
-      .filter((l) => l !== '')
+  if (whole.kind === 'empty') return accept(null)
   const ids: Array<string> = []
   const unknown: Array<string> = []
   const archived: Array<string> = []
-  for (const label of labels) {
-    const hit = matchOption(options, label)
+  for (const label of multiLabels(raw)) {
+    const hit = readOption(options, valueMap, label)
     if (hit.kind === 'live') {
       if (!ids.includes(hit.id)) ids.push(hit.id)
     } else if (hit.kind === 'archived') archived.push(`"${hit.label}"`)
-    else unknown.push(quote(label))
+    else if (hit.kind === 'unknown') unknown.push(quote(label))
   }
   if (unknown.length === 1)
     return refuse(`${unknown[0]} is not an option of this attribute`)
@@ -230,7 +280,51 @@ function coerceMultiOption(
     return refuse(
       `${archived.join(', ')} ${archived.length === 1 ? 'is an archived option' : 'are archived options'} — pick current ones`,
     )
-  return accept(ids)
+  return accept(ids.length === 0 ? null : ids)
+}
+
+/** One distinct value of an option column that no live option spells. */
+export type UnreadOptionValue = {
+  /** The value map's key (`optionValueKey`). */
+  key: string
+  /** The value as first spelled in the column. */
+  label: string
+  /** Rows holding it; a row naming it twice counts once. */
+  rows: number
+}
+
+/**
+ * The values of a select, status or multi-select column that read as no
+ * live option by themselves, the value map aside — what the value panel
+ * lists, picked or not. Most rows first, then in the column's order. A
+ * multi-select cell is split as `coerce` splits it.
+ */
+export function unreadOptionValues(
+  type: AttributeType,
+  options: AttributeOptions,
+  rawValues: ReadonlyArray<string | null>,
+): Array<UnreadOptionValue> {
+  if (type !== 'select' && type !== 'status' && type !== 'multi_select')
+    return []
+  const all = options.options ?? []
+  const out = new Map<string, UnreadOptionValue>()
+  for (const raw of rawValues) {
+    if (raw === null || raw.trim() === '') continue
+    if (matchOption(all, raw).kind === 'live') continue
+    const labels = type === 'multi_select' ? multiLabels(raw) : [raw.trim()]
+    const seen = new Set<string>()
+    for (const label of labels) {
+      const key = optionValueKey(label)
+      if (key === '' || seen.has(key)) continue
+      if (matchOption(all, label).kind === 'live') continue
+      seen.add(key)
+      const at = out.get(key)
+      if (at) at.rows += 1
+      else out.set(key, { key, label: label.trim(), rows: 1 })
+    }
+  }
+  // `sort` is stable, so equal counts keep the column's order.
+  return [...out.values()].sort((a, b) => b.rows - a.rows)
 }
 
 // ---------------------------------------------------------------------------
@@ -273,9 +367,9 @@ function coerceShape(
     }
     case 'select':
     case 'status':
-      return coerceSingleOption(options.options ?? [], s)
+      return coerceSingleOption(options.options ?? [], options.valueMap, s)
     case 'multi_select':
-      return coerceMultiOption(options.options ?? [], s)
+      return coerceMultiOption(options.options ?? [], options.valueMap, s)
     case 'domain': {
       // An identity-backed domain refuses free mail, exactly as its
       // validator does; any other domain field takes whatever host it is.
