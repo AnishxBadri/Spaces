@@ -44,24 +44,36 @@ The web row matters most. The URL guard still refuses what it refuses live, then
 
 **The harness.** `apps/e2e/harness/sim-setup.ts` starts everything, `sim.ts` installs the plugins and runs jobs, `fixtures.ts` gives a journey its `sim` object. The package imports nothing from the workspace. It copies built files, writes SQL and drives the browser.
 
-**The fund.** `apps/e2e/harness/fund.ts` generates Northlight Ventures, an invented deep-tech fund. Its shape follows a real tracker export of the same size, and none of its content does. It has 2,141 deals over three years, two thirds of them rejected. Eight people own them, and two of those carry two thirds. Sector labels were typed by hand, so there are 155 spellings that belong in twelve spaces. Stages and sources use the old tool's names, dates are day-first, and a second sheet of bare startup names overlaps the first. The same seed gives the same fund, so the file can say what a page should count.
+**The fund.** `apps/e2e/harness/fund.ts` generates Northlight Ventures, an invented deep-tech fund. Its shape follows a real tracker export of the same size, and none of its content does. It has 2,141 deals over three years, two thirds of them rejected. Eight people own them, and two of those carry two thirds. Sector labels were typed by hand, so there are 155 spellings that belong in twelve spaces. Stages and sources use the old tool's names, dates are day-first, and a second sheet of bare startup names overlaps the first. Its three years end on the day of the run, so the newest deals are days old whenever it is built. The same seed gives the same counts, so the file can say what a page should count.
+
+**The story.** `apps/e2e/harness/story.ts` writes what happened on every deal, once, and everything else is printed from it.
+
+- A space comes first: its thesis, five criteria, a glossary and the trade publication that covers it.
+- A company's facts are drawn against its space. A deal the fund passed on fails one criterion, and its close reason is that criterion's sentence.
+- Each deal gets its path: who wrote in, who took the call, what was said, what was asked for next, each stage and its day. The path ends at the stage the export gives the deal.
+- Depth follows attention. Most rejected deals are an arrival and a pass. A deal in diligence has two meetings, a customer called, a Drive folder and a memo.
+- The mail, the calendar, the recordings, the Drive folders, the notes, the tasks, the memos and the feed items are printed from that one account, so they cannot disagree.
+
+`checkStory` lists every way the story contradicts itself: a meeting with somebody who is not on the deal, a task due before what raised it, anything dated after a deal closed, a pass whose facts do not fail its criterion. The story journey's first test asserts the list is empty. At full size the story holds about 2,700 emails, 550 meetings, 126 files in 42 folders, 226 tasks and 38 memos.
+
+The day of the run is the day the fund moves in. Before it, only an export, a mailbox, a calendar, a recorder and a Drive can hold history. A note, a task and a memo are written in the app, so the story dates them on that day and has them look back.
 
 ## Journeys
 
-| Journey    | What it proves                                                                                                                            |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| ai         | a model and embeddings set up in Settings summarise an email, embed a deck, find it by meaning and answer in Ask                          |
-| drive      | a folder linked to a company brings its files and their text; a file added, renamed and deleted is followed                               |
-| email      | a founder's email makes the company and the person, and its deck is extracted and private                                                 |
-| enrichment | Enrich asks Apollo, fills the record, spends one credit, and a second press spends none                                                   |
-| fathom     | a Fathom recording joins the calendar's meeting by time and attendees                                                                     |
-| feeds      | a site's address becomes a feed, and a later headline arrives at the next poll                                                            |
-| fund       | seven people join by invite, twelve spaces are made, the export goes in as companies, people and deals, then a second sheet of bare names |
-| mcp        | an assistant on a token reads, offers a memory that waits in Review, writes a task; a read-only token writes nothing                      |
-| meetings   | a calendar event becomes a meeting, and the Granola note joins it                                                                         |
-| privacy    | a teammate sees an email on the record but not its body, in the thread or in search, until its owner shares their mail                    |
-| reply      | a reply written on the record is sent and comes back onto its thread                                                                      |
-| volume     | three hundred first emails and forty first calls arrive in one sync and each lands once, one company per domain, one person per address   |
+| Journey    | What it proves                                                                                                                                                                                                                                           |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ai         | a model and embeddings set up in Settings summarise an email, embed a deck, find it by meaning and answer in Ask                                                                                                                                         |
+| drive      | a folder linked to a company brings its files and their text; a file added, renamed and deleted is followed                                                                                                                                              |
+| email      | a founder's email makes the company and the person, and its deck is extracted and private                                                                                                                                                                |
+| enrichment | Enrich asks Apollo, fills the record, spends one credit, and a second press spends none                                                                                                                                                                  |
+| fathom     | a Fathom recording joins the calendar's meeting by time and attendees                                                                                                                                                                                    |
+| feeds      | a site's address becomes a feed, and a later headline arrives at the next poll                                                                                                                                                                           |
+| fund       | seven people join by invite, twelve spaces are made, the export goes in as companies, people and deals, then a second sheet of bare names                                                                                                                |
+| mcp        | an assistant on a token reads, offers a memory that waits in Review, writes a task; a read-only token writes nothing                                                                                                                                     |
+| meetings   | a calendar event becomes a meeting, and the Granola note joins it                                                                                                                                                                                        |
+| privacy    | a teammate sees an email on the record but not its body, in the thread or in search, until its owner shares their mail                                                                                                                                   |
+| reply      | a reply written on the record is sent and comes back onto its thread                                                                                                                                                                                     |
+| story      | two years of the owner's mail, calendar and recordings, printed from the fund's story, land once each on the companies the import made; a deal in diligence reads in the story's order with its write-ups and files; a deal passed on ends with the pass |
 
 The journeys share one workspace and run in name order. That is deliberate. A model set up by the first journey is there for the import, a second recorder is on the page when the first one's journey runs, and the journeys have to hold anyway.
 
@@ -87,6 +99,8 @@ Mail, meetings and files:
 
 9. A Gmail, Calendar or Drive plugin binds one connection for the whole workspace. Only the keyed recorders run once per member. A second member cannot sync their own mailbox today.
 10. Fathom has no folders, so every meeting its key can read is shared with the workspace. The ingress cannot check Fathom's webhook signature, so Fathom is poll only.
+11. A meeting between members only is never filed, whatever its title names. The investment committee on a deal does not reach the deal's record. The decision ledger says a meeting is filed when an attendee or its title resolves to a record, and the code files on attendees alone.
+12. A meeting stands on a company's record only when somebody from the company is in it. A reference call with a customer, held about the company, lands on the customer.
 
 Members:
 
@@ -123,6 +137,9 @@ Limits of the fakes, so nobody mistakes them for coverage:
 
 - The clock is not wired in, so nothing checks a schedule firing on its own, a token expiring, or a task going overdue.
 - No journey moves a deal through stages, uses the portfolio ledger, or exercises templates, the mandate or Today.
-- The fund's mail and calls are generated around each deal's created date and arrive in one sync. Nothing yet plays them forward day by day, because that needs the clock.
+- The story's notes, tasks, memos, criteria and glossary are generated and no journey writes them into the app yet.
+- Only the owner's accounts are played in. The other seven members' mail and calendars wait on a mailbox per member.
+- The older journeys (ai, drive, email, enrichment, feeds, meetings) still bring a company of their own, not one of the fund's.
+- The story arrives in one sync. Nothing yet plays it forward day by day, because that needs the clock.
 - CI does not run `pnpm sim`. It needs Chromium and the pgvector Postgres the unit job already has.
 - A run against real accounts, to check the fakes against the services, stays a separate local run. It needs a test Google account and its own OAuth client.

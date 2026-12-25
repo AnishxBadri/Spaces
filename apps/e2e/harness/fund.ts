@@ -1,6 +1,5 @@
 import type { Owner } from './admin.ts'
 import { SIM_OWNER } from './sim.ts'
-import type { WorldLine } from './sim.ts'
 
 /**
  * The invented fund: Northlight Ventures, a deep-tech fund whose three years
@@ -16,7 +15,7 @@ import type { WorldLine } from './sim.ts'
  */
 
 /** A small seeded generator (mulberry32); `Math.random` would change the fund each run. */
-function seeded(seed: number): () => number {
+export function seeded(seed: number): () => number {
   let a = seed >>> 0
   return () => {
     a = (a + 0x6d2b79f5) >>> 0
@@ -27,9 +26,9 @@ function seeded(seed: number): () => number {
   }
 }
 
-type Weighted<T> = ReadonlyArray<readonly [T, number]>
+export type Weighted<T> = ReadonlyArray<readonly [T, number]>
 
-function pickWeighted<T>(random: () => number, options: Weighted<T>): T {
+export function pickWeighted<T>(random: () => number, options: Weighted<T>): T {
   const total = options.reduce((sum, [, weight]) => sum + weight, 0)
   let at = random() * total
   for (const [value, weight] of options) {
@@ -41,7 +40,7 @@ function pickWeighted<T>(random: () => number, options: Weighted<T>): T {
   return last[0]
 }
 
-function pick<T>(random: () => number, options: ReadonlyArray<T>): T {
+export function pick<T>(random: () => number, options: ReadonlyArray<T>): T {
   const value = options.at(Math.floor(random() * options.length))
   if (value === undefined) throw new Error('[fund] nothing to pick from')
   return value
@@ -537,7 +536,22 @@ const MONTHLY = [
   2, 3, 2, 4, 3, 5, 4, 6, 5, 8, 9, 12, 14, 52, 61, 74, 198, 83, 69, 92, 77, 66,
   104, 88, 71, 95, 203, 81, 76, 63, 58, 91, 84, 70, 53,
 ]
-const FIRST_MONTH = { year: 2023, month: 11 }
+
+/**
+ * How old a deal at each of the old tool's stages has to be: nobody reaches
+ * diligence in a week.
+ */
+const YOUNGEST: { readonly [stage: string]: number } = {
+  Rejected: 5,
+  'Pre Lead': 0,
+  'Intro Call': 7,
+  Evaluation: 21,
+  'Deep Dive': 45,
+  'On Hold': 30,
+  'Lost to Competition': 45,
+  Termsheet: 70,
+  Funded: 110,
+}
 
 const NAME_HEADS = [
   'Helio',
@@ -655,6 +669,82 @@ const TAKEN_ELSEWHERE: ReadonlySet<string> = new Set([
 ])
 
 const VERBS = ['Builds', 'Makes', 'Designs', 'Develops', 'Sells']
+
+/** Who buys what each space's companies make. */
+const SPACE_BUYERS: { readonly [space: string]: ReadonlyArray<string> } = {
+  Space: [
+    'for satellite operators',
+    'for launch providers',
+    'for defence agencies',
+    'for earth-observation analysts',
+  ],
+  Robotics: [
+    'for warehouse operators',
+    'for hospitals',
+    'for large farms',
+    'for contract manufacturers',
+  ],
+  Semiconductors: [
+    'for chip designers',
+    'for tier-one suppliers',
+    'for data-centre operators',
+    'for electronics makers',
+  ],
+  Quantum: [
+    'for research labs',
+    'for telecom operators',
+    'for defence agencies',
+    'for banks',
+  ],
+  Energy: [
+    'for utilities',
+    'for grid operators',
+    'for solar developers',
+    'for heavy industry',
+  ],
+  Climate: [
+    'for cement makers',
+    'for steel plants',
+    'for municipal utilities',
+    'for chemical plants',
+  ],
+  'Advanced materials': [
+    'for aerospace suppliers',
+    'for electronics makers',
+    'for automotive suppliers',
+    'for packaging makers',
+  ],
+  Biotech: [
+    'for contract research labs',
+    'for hospitals',
+    'for biomanufacturers',
+    'for diagnostics chains',
+  ],
+  'AI infrastructure': [
+    'for data-centre operators',
+    'for chip designers',
+    'for enterprise software teams',
+    'for device makers',
+  ],
+  Defence: [
+    'for defence primes',
+    'for the armed services',
+    'for coast guards',
+    'for border agencies',
+  ],
+  Mobility: [
+    'for vehicle makers',
+    'for fleet operators',
+    'for tier-one suppliers',
+    'for bus operators',
+  ],
+  Manufacturing: [
+    'for contract manufacturers',
+    'for tier-one suppliers',
+    'for machine shops',
+    'for process plants',
+  ],
+}
 const BUYERS = [
   'for utilities',
   'for tier-one suppliers',
@@ -732,9 +822,7 @@ export type Fund = {
   }
 }
 
-const pad = (n: number) => String(n).padStart(2, '0')
-
-function csv(rows: ReadonlyArray<ReadonlyArray<string>>): string {
+export function csv(rows: ReadonlyArray<ReadonlyArray<string>>): string {
   const cell = (value: string) =>
     /[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
   return `${rows.map((row) => row.map(cell).join(',')).join('\n')}\n`
@@ -770,12 +858,40 @@ function shuffledPairs(
 /**
  * The fund at `deals` deals (the full export's size by default), with the
  * stage, champion, source, label and date proportions held whatever the size.
+ * Its three years end on `now`, so the dates move with the day it is built
+ * and every count stays what the seed makes it.
  */
 export function buildFund(
-  options: { readonly deals?: number; readonly seed?: number } = {},
+  options: {
+    readonly deals?: number
+    readonly seed?: number
+    /** The day the export was taken, epoch ms: today when absent. */
+    readonly now?: number
+  } = {},
 ): Fund {
   const size = options.deals ?? 2141
   const random = seeded(options.seed ?? 20231201)
+  const DAY = 24 * 60 * 60 * 1000
+  const today = Date.parse(
+    `${new Date(options.now ?? Date.now()).toISOString().slice(0, 10)}T00:00:00.000Z`,
+  )
+  // The last of the fund's months is this one, so the newest deals are days
+  // old whenever the fund is built.
+  const thisMonth = new Date(today)
+  const firstMonth = new Date(
+    Date.UTC(
+      thisMonth.getUTCFullYear(),
+      thisMonth.getUTCMonth() - (MONTHLY.length - 1),
+      1,
+    ),
+  )
+  const dayFirst = (ms: number) => {
+    const [year, month, day] = new Date(ms)
+      .toISOString()
+      .slice(0, 10)
+      .split('-')
+    return `${day}/${month}/${year}`
+  }
   // Less the names other journeys give their own companies, so every row
   // of the export is a company the workspace has not met.
   const names = shuffledPairs(random, NAME_HEADS, NAME_TAILS, '').filter(
@@ -822,14 +938,28 @@ export function buildFund(
     const championNames = second === first ? [first] : [first, second]
 
     const month = pickWeighted(random, months)
-    const year = FIRST_MONTH.year + Math.floor((FIRST_MONTH.month + month) / 12)
-    const monthOfYear = ((FIRST_MONTH.month + month) % 12) + 1
-    const day = 1 + Math.floor(random() * 28)
-    const createdIso = `${year}-${pad(monthOfYear)}-${pad(day)}`
+    const day = Math.floor(random() * 28)
+    // A deal the team worked has a website and a founder on file: the old
+    // tool was filled in by the first call. And it is old enough to have
+    // got where it is.
+    const stage = pickWeighted(random, FUND_STAGES)
+    const worked = stage !== 'Rejected' && stage !== 'Pre Lead'
+    const drawn =
+      Date.UTC(
+        firstMonth.getUTCFullYear(),
+        firstMonth.getUTCMonth() + month,
+        1,
+      ) +
+      day * DAY
+    const youngest = today - ((YOUNGEST[stage] ?? 0) + (day % 14)) * DAY
+    const created = Math.min(drawn, youngest)
+    const createdIso = new Date(created).toISOString().slice(0, 10)
 
-    const hasDomain = random() >= 0.15
+    const domainDrawn = random() >= 0.15
+    const hasDomain = domainDrawn || worked
     const domain = hasDomain ? `${company.toLowerCase()}.example` : ''
-    const hasFounder = hasDomain && random() < 0.7
+    const founderDrawn = random() < 0.7
+    const hasFounder = hasDomain && (founderDrawn || worked)
     // A founder's name is their own, but one in a hundred shares it with
     // somebody else's founder, as happens.
     const shared = founders.length > 0 && random() < 0.01
@@ -839,24 +969,27 @@ export function buildFund(
     if (hasFounder && !shared) founders.push(founderName)
     const founderFirst = founderName.split(' ').at(0) ?? 'founder'
 
-    // A tracked first email on about a third of the deals, a few days in.
-    const emailDay = Math.min(28, day + Math.floor(random() * 6))
-    const firstEmailAt =
-      random() < 0.35 ? `${pad(emailDay)}/${pad(monthOfYear)}/${year}` : ''
+    // A tracked first email on about a third of the deals, a few days in
+    // and never later than the day the export was taken.
+    const emailed = Math.min(
+      created + Math.floor(random() * 6) * DAY,
+      Math.max(created, today - DAY),
+    )
+    const firstEmailAt = random() < 0.35 ? dayFirst(emailed) : ''
 
     deals.push({
       company,
       domain,
       description:
         random() < 0.988
-          ? `${pick(random, VERBS)} ${pick(random, space.things)} ${pick(random, BUYERS)}.`
+          ? `${pick(random, VERBS)} ${pick(random, space.things)} ${pick(random, Object.hasOwn(SPACE_BUYERS, space.name) ? SPACE_BUYERS[space.name] : BUYERS)}.`
           : '',
-      stage: pickWeighted(random, FUND_STAGES),
+      stage,
       champions: championNames,
       source: pickWeighted(random, FUND_SOURCES),
       labels,
       spaces,
-      createdAt: `${pad(day)}/${pad(monthOfYear)}/${year}`,
+      createdAt: dayFirst(created),
       createdIso,
       firstEmailAt,
       founder: hasFounder
@@ -972,89 +1105,4 @@ export function buildFund(
       noDomain: deals.filter((d) => d.domain === '').length,
     },
   }
-}
-
-/** The mail and the calendar the fund's deal flow left behind, as world lines. */
-export type FundTraffic = {
-  readonly lines: ReadonlyArray<WorldLine>
-  /** The founders who wrote, one message each. */
-  readonly senders: ReadonlyArray<{
-    readonly email: string
-    readonly name: string
-    readonly domain: string
-  }>
-  /** The calendar events, by id. */
-  readonly events: ReadonlyArray<string>
-}
-
-/**
- * A founder's first email for each of the fund's `mail` newest deals that
- * name one, on the day the deal was created, and a first call three days
- * later for `meetings` of them. Every line is in the past, so a sync takes
- * them all at once: this is the volume a fund's mailbox holds on the day it
- * is connected.
- */
-export function fundTraffic(
-  fund: Fund,
-  options: { readonly mail: number; readonly meetings: number },
-): FundTraffic {
-  const DAY = 24 * 60 * 60 * 1000
-  const newest = fund.deals
-    .filter((d) => d.founder !== null && d.createdIso >= '2025-06-01')
-    .sort((a, b) => b.createdIso.localeCompare(a.createdIso))
-    .slice(0, options.mail)
-  const lines: Array<WorldLine> = []
-  const senders: Array<{ email: string; name: string; domain: string }> = []
-  const events: Array<string> = []
-  newest.forEach((deal, index) => {
-    if (deal.founder === null) return
-    const received = Date.parse(`${deal.createdIso}T10:00:00.000Z`)
-    senders.push({ ...deal.founder, domain: deal.domain })
-    lines.push({
-      provider: 'gmail',
-      op: 'deliver',
-      message: {
-        id: `m-fund-${index}`,
-        threadId: `t-fund-${index}`,
-        labelIds: ['INBOX'],
-        receivedAt: received,
-        messageId: `fund-${index}@mail.${deal.domain}`,
-        from: `${deal.founder.name} <${deal.founder.email}>`,
-        to: [SIM_OWNER.email],
-        subject: `${deal.company} — introduction`,
-        body: `Hi, I am ${deal.founder.name} from ${deal.company}. ${deal.description} Could we find half an hour?`,
-      },
-    })
-    if (index >= options.meetings) return
-    const start = received + 3 * DAY
-    const id = `evt-fund-${index}`
-    events.push(id)
-    lines.push({
-      provider: 'calendar',
-      op: 'put',
-      event: {
-        id,
-        iCalUID: `${id}@google.com`,
-        status: 'confirmed',
-        summary: `${deal.company} — first call`,
-        start: { dateTime: new Date(start).toISOString() },
-        end: { dateTime: new Date(start + DAY / 48).toISOString() },
-        organizer: { email: SIM_OWNER.email, self: true },
-        attendees: [
-          {
-            email: SIM_OWNER.email,
-            responseStatus: 'accepted',
-            self: true,
-            organizer: true,
-          },
-          {
-            email: deal.founder.email,
-            displayName: deal.founder.name,
-            responseStatus: 'accepted',
-          },
-        ],
-      },
-    })
-  })
-  return { lines, senders, events }
 }

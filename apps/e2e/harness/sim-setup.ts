@@ -76,6 +76,7 @@ export default async function simSetup() {
     process.env[ENV.simWorld] = world
     process.env[ENV.simStorage] = storage
     process.env[ENV.simModelUrl] = model.url
+    process.env[ENV.simDay] = new Date().toISOString().slice(0, 10)
   } catch (err) {
     // stop() removes the log with the database; print the end of it first,
     // since that is where a worker that would not boot says why.
