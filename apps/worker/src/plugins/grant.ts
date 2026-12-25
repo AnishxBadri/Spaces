@@ -1,4 +1,7 @@
 import { Data, Effect, Layer, Redacted } from 'effect'
+import { eq } from 'drizzle-orm'
+import { db } from '@spaces/db'
+import { accountConnection } from '@spaces/db/schema'
 import { Secrets } from '@spaces/sdk'
 import type { PortName, SettingsSchema, Trigger } from '@spaces/sdk'
 import type { Enqueue } from '@spaces/core/queue/enqueue'
@@ -88,6 +91,17 @@ const standInSecrets = (
     }),
   )
 
+/** A connection's provider address; null when it is gone or unreadable. */
+const addressOf = (connectionId: string): Promise<string | null> =>
+  db
+    .select({ email: accountConnection.externalEmail })
+    .from(accountConnection)
+    .where(eq(accountConnection.id, connectionId))
+    .then(
+      (rows) => rows.at(0)?.email ?? null,
+      () => null,
+    )
+
 const mergeList = <TError, TIn>(
   layers: ReadonlyArray<Layer.Layer<never, TError, TIn>>,
 ): Layer.Layer<never, TError, TIn> =>
@@ -113,19 +127,19 @@ export const grantLayer = (
   > = []
 
   if (uses.some((port) => AMBIENT.includes(port))) {
-    const standIn = standInFor(options.fakes, row.capabilityId)
-    const fetch = standIn?.fetch ?? options.fetch
-    const ambient = AmbientPortsLive(row, {
-      settings: options.settings,
-      ...(options.rpm === undefined ? {} : { rpm: options.rpm }),
-      ...(fetch === undefined ? {} : { fetch }),
-      ...(options.sink === undefined ? {} : { sink: options.sink }),
-    })
-    // A faked plugin's Secrets, merged last so it is the one the job sees:
-    // the fake's access token, and the fake's key for an unkeyed row (a
-    // bound credential is still used).
-    standalone.push(
-      standIn === null
+    const ambientFor = (account: string | null) => {
+      const standIn = standInFor(options.fakes, row.capabilityId, account)
+      const fetch = standIn?.fetch ?? options.fetch
+      const ambient = AmbientPortsLive(row, {
+        settings: options.settings,
+        ...(options.rpm === undefined ? {} : { rpm: options.rpm }),
+        ...(fetch === undefined ? {} : { fetch }),
+        ...(options.sink === undefined ? {} : { sink: options.sink }),
+      })
+      // A faked plugin's Secrets, merged last so it is the one the job sees:
+      // the fake's access token, and the fake's key for an unkeyed row (a
+      // bound credential is still used).
+      return standIn === null
         ? ambient
         : Layer.merge(
             ambient,
@@ -135,6 +149,19 @@ export const grantLayer = (
                 row.credentialId === null ? standIn.secret : null,
               ),
               ambient,
+            ),
+          )
+    }
+    // A fake holding one mailbox per account answers the connection's own.
+    const connectionId = row.connectionId
+    standalone.push(
+      options.fakes === null ||
+        options.fakes === undefined ||
+        connectionId === null
+        ? ambientFor(null)
+        : Layer.unwrap(
+            Effect.promise(() => addressOf(connectionId)).pipe(
+              Effect.map(ambientFor),
             ),
           ),
     )

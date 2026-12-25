@@ -143,6 +143,8 @@ export type FakeGmailApiOptions = {
   /** The instant the default seed is laid out around; `Date.now()` when absent. */
   readonly now?: number
   readonly accessToken?: string
+  /** The mailbox's own address, as its profile answers; `FAKE_GMAIL_OWNER` when absent. */
+  readonly owner?: string
   readonly labels?: ReadonlyArray<FakeGmailLabel>
   /** Where a request for any other URL goes; a 404 when absent. */
   readonly others?: FetchLike
@@ -671,7 +673,7 @@ export const makeFakeGmailApi = (
       return {
         status: 200,
         body: {
-          emailAddress: FAKE_GMAIL_OWNER,
+          emailAddress: options.owner ?? FAKE_GMAIL_OWNER,
           messagesTotal: stored.size,
           historyId: String(history),
         },

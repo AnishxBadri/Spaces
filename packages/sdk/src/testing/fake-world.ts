@@ -18,6 +18,10 @@ import type { FakeGranolaApi } from './fake-granola-api.ts'
  *   and never rewrites. Each process that reads the file applies the same
  *   lines to its own fakes and so holds the same state.
  * - Blank lines and lines starting `//` are skipped.
+ * - A mailbox or calendar line may name its `account`: the address of the
+ *   member whose mailbox or calendar it happens in. A `world`/`owner` line
+ *   names the account a line naming none belongs to. With no owner line,
+ *   every account holds every line: one mailbox and one calendar, shared.
  */
 
 const nonEmpty = Schema.NonEmptyString
@@ -177,14 +181,26 @@ const on = <const TProvider extends string, const TOp extends string>(
   op: TOp,
 ) => ({ ...at, provider: Schema.Literal(provider), op: Schema.Literal(op) })
 
+/** A mailbox or calendar line, which may name whose it is. */
+const onAccount = <const TProvider extends string, const TOp extends string>(
+  provider: TProvider,
+  op: TOp,
+) => ({
+  ...on(provider, op),
+  /** The member's address whose mailbox or calendar this is; the owner's when absent. */
+  account: Schema.optionalKey(nonEmpty),
+})
+
 const worldOp = Schema.Union([
-  Schema.Struct({ ...on('gmail', 'deliver'), message: gmailMessage }),
-  Schema.Struct(on('gmail', 'expireHistory')),
-  Schema.Struct(on('gmail', 'revoke')),
-  Schema.Struct({ ...on('calendar', 'put'), event: calendarEvent }),
-  Schema.Struct({ ...on('calendar', 'cancel'), eventId: nonEmpty }),
-  Schema.Struct(on('calendar', 'expireSyncTokens')),
-  Schema.Struct(on('calendar', 'revoke')),
+  // The account a line that names none belongs to: the workspace owner's.
+  Schema.Struct({ ...on('world', 'owner'), account: nonEmpty }),
+  Schema.Struct({ ...onAccount('gmail', 'deliver'), message: gmailMessage }),
+  Schema.Struct(onAccount('gmail', 'expireHistory')),
+  Schema.Struct(onAccount('gmail', 'revoke')),
+  Schema.Struct({ ...onAccount('calendar', 'put'), event: calendarEvent }),
+  Schema.Struct({ ...onAccount('calendar', 'cancel'), eventId: nonEmpty }),
+  Schema.Struct(onAccount('calendar', 'expireSyncTokens')),
+  Schema.Struct(onAccount('calendar', 'revoke')),
   Schema.Struct({ ...on('granola', 'put'), note: granolaNote }),
   Schema.Struct({ ...on('granola', 'finish'), noteId: nonEmpty }),
   Schema.Struct({ ...on('granola', 'remove'), noteId: nonEmpty }),
@@ -335,7 +351,9 @@ const apply = (targets: WorldTargets, entry: Line, now: number): void => {
     }
     case 'http':
     case 'web':
-      // Read at request time (`httpAnswer`, `webPage`), never applied to a fake.
+    case 'world':
+      // Read at request time (`httpAnswer`, `webPage`, `owner`), never
+      // applied to a fake.
       return
     case 'fathom': {
       const api = targets.fathom
@@ -382,8 +400,21 @@ export type WorldFeed = {
    * Applies to `provider`'s fake every line of its that is due and not yet
    * applied, in file order, and answers how many. A fake made later catches
    * up on everything due the first time it is asked for.
+   * - `account` is whose mailbox or calendar the targets are (the owner's
+   *   when null): only that account's lines are applied, and what has been
+   *   applied is remembered per account. Any other provider ignores it.
    */
-  readonly catchUp: (provider: WorldProvider, targets: WorldTargets) => number
+  readonly catchUp: (
+    provider: WorldProvider,
+    targets: WorldTargets,
+    account?: string | null,
+  ) => number
+  /**
+   * The account a line naming none belongs to, from the newest `world`
+   * `owner` line; null when there is none, and every account holds every
+   * line.
+   */
+  readonly owner: () => string | null
   /** Every line that is due now, in file order — applied or not. */
   readonly due: () => ReadonlyArray<WorldOp>
   /**
@@ -404,6 +435,22 @@ export type WorldFeed = {
     },
   ) => { readonly status: number; readonly body: string } | null
 }
+
+/** The account a line names; null for one naming none, or a provider with no accounts. */
+const accountOf = (op: WorldOp): string | null =>
+  (op.provider === 'gmail' || op.provider === 'calendar') &&
+  op.account !== undefined
+    ? op.account
+    : null
+
+/**
+ * Which fake an account's lines go to: its address, the owner's for null.
+ * With no owner every account is the one key `''`, so they share one fake.
+ */
+export const worldAccountKey = (
+  owner: string | null,
+  account: string | null,
+): string => (owner === null ? '' : (account ?? owner).trim().toLowerCase())
 
 /** A URL with its query sorted, so two spellings of one request compare equal. */
 const canonicalUrl = (url: string): string => {
@@ -428,7 +475,13 @@ export const makeWorldFeed = (
   const clock = options.now ?? (() => Date.now())
   let version: string | null = null
   let lines: ReadonlyArray<Line> = []
-  const applied = new Map<WorldProvider, Set<number>>()
+  const applied = new Map<string, Set<number>>()
+  const owner = (): string | null => {
+    let found: string | null = null
+    for (const entry of current())
+      if (entry.op.provider === 'world') found = entry.op.account
+    return found
+  }
 
   const current = (): ReadonlyArray<Line> => {
     const next = source.version()
@@ -440,20 +493,28 @@ export const makeWorldFeed = (
   }
 
   return {
-    catchUp: (provider, targets) => {
+    catchUp: (provider, targets, account = null) => {
       const now = clock()
-      const done = applied.get(provider) ?? new Set<number>()
-      applied.set(provider, done)
+      // Only a mailbox and a calendar are an account's; every other
+      // provider's fake is one, whoever's connection asks.
+      const who =
+        provider === 'gmail' || provider === 'calendar' ? owner() : null
+      const key = worldAccountKey(who, account)
+      const tally = `${provider} ${key}`
+      const done = applied.get(tally) ?? new Set<number>()
+      applied.set(tally, done)
       let count = 0
       for (const entry of current()) {
         if (entry.op.provider !== provider || done.has(entry.line)) continue
         if (entry.due !== null && entry.due > now) continue
+        if (worldAccountKey(who, accountOf(entry.op)) !== key) continue
         apply(targets, entry, now)
         done.add(entry.line)
         count += 1
       }
       return count
     },
+    owner,
     due: () => {
       const now = clock()
       return current()

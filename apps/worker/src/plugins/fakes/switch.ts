@@ -31,8 +31,14 @@ export type StandIn = {
 }
 
 export type FakeProviders = {
-  /** Null when this plugin's provider has no fake: it runs live. */
-  readonly standIn: (pluginId: string) => StandIn | null
+  /**
+   * Null when this plugin's provider has no fake: it runs live. `account`
+   * is the connection's address, for a fake that holds one per account.
+   */
+  readonly standIn: (
+    pluginId: string,
+    account?: string | null,
+  ) => StandIn | null
 }
 
 export const fakeProvidersOn = (
@@ -51,8 +57,9 @@ export const loadFakeProviders = async (
   return cassetteProviders(undefined, { world: await worldFeedFrom(file) })
 }
 
-/** The fake standing in for `pluginId`, or null — the live provider. */
+/** The fake standing in for `pluginId`, as `account` sees it, or null — the live provider. */
 export const standInFor = (
   fakes: FakeProviders | null | undefined,
   pluginId: string,
-): StandIn | null => fakes?.standIn(pluginId) ?? null
+  account: string | null = null,
+): StandIn | null => fakes?.standIn(pluginId, account) ?? null

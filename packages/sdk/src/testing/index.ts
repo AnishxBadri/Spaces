@@ -1100,6 +1100,7 @@ export {
   WORLD_DRIVE_ROOT,
   makeWorldFeed,
   parseWorld,
+  worldAccountKey,
   worldDriveItems,
 } from './fake-world.ts'
 export type {

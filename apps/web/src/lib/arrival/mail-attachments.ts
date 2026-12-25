@@ -99,13 +99,20 @@ const askGmail = Effect.fn('askGmail')(function* (
 })
 
 /**
- * The raw message from the fake mailbox, which is where a faked sync read
- * it: the connection holds no token Google would take.
+ * The raw message from the fake mailbox of the connection's own address,
+ * which is where a faked sync read it: the connection holds no token Google
+ * would take.
  */
-const askFake = (url: string) =>
+const askFake = (connectionId: string, url: string) =>
   Effect.tryPromise({
     try: async () => {
-      const mailbox = await fakeMailbox()
+      const address = (
+        await db
+          .select({ email: accountConnection.externalEmail })
+          .from(accountConnection)
+          .where(eq(accountConnection.id, connectionId))
+      ).at(0)?.email
+      const mailbox = await fakeMailbox(address ?? null)
       return mailbox.fetch(url, {
         method: 'GET',
         headers: {
@@ -123,7 +130,7 @@ const fetchFromGmail = Effect.fn('fetchFromGmail')(function* (
 ): Effect.fn.Return<FetchedAttachment, AttachmentUnavailable> {
   const url = `${GMAIL_API}/users/me/messages/${encodeURIComponent(pointer.messageId)}?format=raw`
   const response = fakeProvidersOn()
-    ? yield* askFake(url)
+    ? yield* askFake(connectionId, url)
     : yield* askGmail(connectionId, url)
   if (response.status === 404)
     return yield* unavailable('The email is no longer in Gmail', false)

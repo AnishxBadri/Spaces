@@ -17,6 +17,8 @@ import { startSimModel } from './sim-model.ts'
  *   because the worker reads both at boot.
  * - The connections are two years old: sync writes nothing older than its
  *   connection, so that is how far back a world may reach.
+ * - The world file names the owner first, so each member's mailbox and
+ *   calendar is their own and a line naming no account is the owner's.
  * - The stand-in model server starts first and answers on loopback. Nothing
  *   points the app at it until a spec saves a credential with its address
  *   in Settings, so a workspace without AI stays one until then.
@@ -33,7 +35,12 @@ export default async function simSetup() {
 
   const worldDir = mkdtempSync(join(tmpdir(), 'spaces-sim-world-'))
   const world = join(worldDir, 'world.jsonl')
-  writeFileSync(world, '')
+  // A mailbox or calendar line naming no account is the owner's; a line
+  // naming a member's address is in that member's mailbox alone.
+  writeFileSync(
+    world,
+    `${JSON.stringify({ provider: 'world', op: 'owner', account: SIM_OWNER.email })}\n`,
+  )
   // The owner's saved session, read by every spec. It lives with the run's
   // world, not at a fixed path: a session cookie is scoped to `localhost`
   // whatever the port, so a second run writing the same file would hand

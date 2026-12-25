@@ -156,6 +156,8 @@ export type WorldLine = {
   readonly provider:
     'gmail' | 'calendar' | 'granola' | 'fathom' | 'drive' | 'http' | 'web'
   readonly op: string
+  /** A mailbox or calendar line's member address; the owner's when absent. */
+  readonly account?: string
   /** ISO 8601; due at once when absent. */
   readonly at?: string
   readonly [field: string]: unknown

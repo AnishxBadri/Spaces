@@ -8,6 +8,7 @@ import {
   makeFakeFathomApi,
   makeFakeGmailApi,
   makeFakeGranolaApi,
+  worldAccountKey,
 } from '@spaces/sdk/testing'
 import type {
   FakeBoxApi,
@@ -34,6 +35,9 @@ import type { FakeProviders, StandIn } from './switch'
  * `RECORDERS` or `MEETING_RECORDERS` whose
  * package is there. Outside a
  * workspace (the image) there are none, so every plugin runs live.
+ * - A mailbox and a calendar are one per account — the connection's address
+ *   — once a world file names its owner, so each member's sync reads their
+ *   own; without one, every account shares the one.
  */
 
 /** The key `Secrets` hands a faked plugin with no credential bound. Not a key. */
@@ -74,12 +78,16 @@ const CALENDARS: {
  * hands to the real `fetch`: they never leave this deployment.
  */
 const MAILBOXES: {
-  readonly [pluginId: string]: (world: boolean) => FakeGmailApi
+  readonly [pluginId: string]: (
+    world: boolean,
+    account: string | null,
+  ) => FakeGmailApi
 } = {
-  gmail: (world) =>
+  gmail: (world, account) =>
     makeFakeGmailApi({
       others: (url, init) => fetch(url, init),
       ...(world ? { seed: [] } : {}),
+      ...(account === null ? {} : { owner: account }),
     }),
 }
 
@@ -123,10 +131,16 @@ export const cassetteProviders = (
   readonly api: (pluginId: string) => FakeDriveApi | null
   /** The fake Box behind a stand-in; null when there is none. */
   readonly box: (pluginId: string) => FakeBoxApi | null
-  /** The fake calendar behind a stand-in; null when there is none. */
-  readonly calendar: (pluginId: string) => FakeCalendarApi | null
-  /** The fake mailbox behind a stand-in; null when there is none. */
-  readonly gmail: (pluginId: string) => FakeGmailApi | null
+  /** The fake calendar behind a stand-in, the owner's when `account` is absent; null when there is none. */
+  readonly calendar: (
+    pluginId: string,
+    account?: string | null,
+  ) => FakeCalendarApi | null
+  /** The fake mailbox behind a stand-in, the owner's when `account` is absent; null when there is none. */
+  readonly gmail: (
+    pluginId: string,
+    account?: string | null,
+  ) => FakeGmailApi | null
   /** The fake recorder behind a stand-in; null when there is none. */
   readonly granola: (pluginId: string) => FakeGranolaApi | null
   /** The fake Fathom behind a stand-in; null when there is none. */
@@ -182,8 +196,15 @@ export const cassetteProviders = (
     boxes.set(pluginId, fake)
     return fake
   }
-  const calendar = (pluginId: string): FakeCalendarApi | null => {
-    const cached = calendars.get(pluginId)
+  /** The key an account's mailbox or calendar is held under. */
+  const held = (pluginId: string, account: string | null | undefined) =>
+    `${pluginId} ${worldAccountKey(world?.owner() ?? null, account ?? null)}`
+  const calendar = (
+    pluginId: string,
+    account?: string | null,
+  ): FakeCalendarApi | null => {
+    const at = held(pluginId, account)
+    const cached = calendars.get(at)
     if (cached !== undefined) return cached
     const make = Object.hasOwn(CALENDARS, pluginId)
       ? CALENDARS[pluginId]
@@ -193,11 +214,15 @@ export const cassetteProviders = (
       make !== undefined && dir !== null && existsSync(dir)
         ? make(filled)
         : null
-    calendars.set(pluginId, fake)
+    calendars.set(at, fake)
     return fake
   }
-  const gmail = (pluginId: string): FakeGmailApi | null => {
-    const cached = mailboxes.get(pluginId)
+  const gmail = (
+    pluginId: string,
+    account?: string | null,
+  ): FakeGmailApi | null => {
+    const at = held(pluginId, account)
+    const cached = mailboxes.get(at)
     if (cached !== undefined) return cached
     const make = Object.hasOwn(MAILBOXES, pluginId)
       ? MAILBOXES[pluginId]
@@ -205,9 +230,9 @@ export const cassetteProviders = (
     const dir = inWorkspace(pluginId)
     const fake =
       make !== undefined && dir !== null && existsSync(dir)
-        ? make(filled)
+        ? make(filled, account ?? null)
         : null
-    mailboxes.set(pluginId, fake)
+    mailboxes.set(at, fake)
     return fake
   }
   const granola = (pluginId: string): FakeGranolaApi | null => {
@@ -239,10 +264,10 @@ export const cassetteProviders = (
     return fake
   }
   /** The fakes a world line for this plugin's provider is applied to. */
-  const targets = (pluginId: string) => {
+  const targets = (pluginId: string, account: string | null) => {
     const drive = api(pluginId)
-    const events = calendar(pluginId)
-    const mailbox = gmail(pluginId)
+    const events = calendar(pluginId, account)
+    const mailbox = gmail(pluginId, account)
     const recorder = granola(pluginId)
     const meetings = fathom(pluginId)
     return {
@@ -261,12 +286,12 @@ export const cassetteProviders = (
     gmail,
     granola,
     fathom,
-    standIn: (pluginId): StandIn | null => {
+    standIn: (pluginId, account = null): StandIn | null => {
       const stateful =
         api(pluginId) ??
         box(pluginId) ??
-        calendar(pluginId) ??
-        gmail(pluginId) ??
+        calendar(pluginId, account) ??
+        gmail(pluginId, account) ??
         granola(pluginId) ??
         fathom(pluginId)
       if (stateful !== null) {
@@ -279,7 +304,7 @@ export const cassetteProviders = (
           world === null || feedName === undefined
             ? stateful.fetch
             : (url, init) => {
-                world.catchUp(feedName, targets(pluginId))
+                world.catchUp(feedName, targets(pluginId, account), account)
                 return stateful.fetch(url, init)
               }
         return {

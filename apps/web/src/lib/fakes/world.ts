@@ -11,7 +11,7 @@ import type {
 
 /**
  * The provider fakes the host itself answers from under
- * `SPACES_FAKE_PROVIDERS=1`: the mailbox an attachment is fetched back from,
+ * `SPACES_FAKE_PROVIDERS=1`: the mailboxes an attachment is fetched back from,
  * the recorder a pasted key is checked against, the Drive a pick list shows.
  *
  * - `SPACES_FAKE_WORLD=<file>` names a world file. With one, the fakes start
@@ -83,17 +83,29 @@ const worldFeed = (): Promise<WorldFeed | null> => {
   return feed
 }
 
-let mailbox: Promise<FakeGmailApi> | null = null
+const mailboxes = new Map<string, Promise<FakeGmailApi>>()
 
-/** The fake mailbox, holding every world line that is due. */
-export const fakeMailbox = async (): Promise<FakeGmailApi> => {
+/**
+ * The fake mailbox of `account` (a connection's address; the owner's when
+ * null), holding every world line of its that is due. One per account once
+ * the world names its owner, as the worker's fakes hold them.
+ */
+export const fakeMailbox = async (
+  account: string | null = null,
+): Promise<FakeGmailApi> => {
   const world = await worldFeed()
-  if (mailbox === null)
-    mailbox = import('@spaces/sdk/testing').then(({ makeFakeGmailApi }) =>
+  const { makeFakeGmailApi, worldAccountKey } =
+    await import('@spaces/sdk/testing')
+  const key = worldAccountKey(world?.owner() ?? null, account)
+  let mailbox = mailboxes.get(key)
+  if (mailbox === undefined) {
+    mailbox = Promise.resolve(
       makeFakeGmailApi(world === null ? {} : { seed: [] }),
     )
+    mailboxes.set(key, mailbox)
+  }
   const api = await mailbox
-  world?.catchUp('gmail', { gmail: api })
+  world?.catchUp('gmail', { gmail: api }, account)
   return api
 }
 

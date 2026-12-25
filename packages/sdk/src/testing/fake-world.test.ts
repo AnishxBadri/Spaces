@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { makeWorldFeed } from './index.ts'
+import {
+  makeFakeFathomApi,
+  makeFakeGmailApi,
+  makeWorldFeed,
+  worldAccountKey,
+} from './index.ts'
+import type { FakeGmailApi } from './index.ts'
 
 /**
  * The world file's request-time answers: what a keyed provider says and what
@@ -100,5 +106,90 @@ describe('a keyed provider answered from the world', () => {
     expect(feed.httpAnswer('apollo', request)?.body).toBe(
       '{"name":"Tidewater"}',
     )
+  })
+})
+
+describe('whose mailbox a line is in', () => {
+  const deliver = (id: string, account?: string) => ({
+    provider: 'gmail',
+    op: 'deliver',
+    ...(account === undefined ? {} : { account }),
+    message: {
+      id,
+      labelIds: ['INBOX'],
+      from: 'Founder <founder@startup.example>',
+      to: ['someone@fund.example'],
+      subject: id,
+      body: 'Hello.',
+    },
+  })
+  const ids = (api: FakeGmailApi) => api.messages().map((m) => m.id)
+
+  it('puts a line in the account it names, and one naming none in the owner’s', () => {
+    const feed = feedOf(
+      [
+        { provider: 'world', op: 'owner', account: 'Owner@Fund.example' },
+        deliver('to-owner'),
+        deliver('to-member', 'member@fund.example'),
+        deliver('named-owner', 'owner@fund.example'),
+      ],
+      () => NOON,
+    )
+    expect(feed.owner()).toBe('Owner@Fund.example')
+    const owner = makeFakeGmailApi({ seed: [] })
+    const member = makeFakeGmailApi({ seed: [] })
+    expect(feed.catchUp('gmail', { gmail: owner }, null)).toBe(2)
+    expect(
+      feed.catchUp('gmail', { gmail: member }, 'MEMBER@fund.example'),
+    ).toBe(1)
+    expect(ids(owner)).toEqual(['to-owner', 'named-owner'])
+    expect(ids(member)).toEqual(['to-member'])
+    // Each account remembers what it was given: nothing twice.
+    expect(
+      feed.catchUp('gmail', { gmail: member }, 'member@fund.example'),
+    ).toBe(0)
+  })
+
+  it('shares one mailbox among every account when the world names no owner', () => {
+    const feed = feedOf(
+      [deliver('plain'), deliver('named', 'member@fund.example')],
+      () => NOON,
+    )
+    expect(feed.owner()).toBeNull()
+    expect(worldAccountKey(null, 'member@fund.example')).toBe(
+      worldAccountKey(null, null),
+    )
+    const shared = makeFakeGmailApi({ seed: [] })
+    expect(
+      feed.catchUp('gmail', { gmail: shared }, 'member@fund.example'),
+    ).toBe(2)
+  })
+})
+
+describe('a provider with no accounts', () => {
+  it('gives its lines to whichever connection asks', () => {
+    const feed = feedOf(
+      [
+        { provider: 'world', op: 'owner', account: 'owner@fund.example' },
+        {
+          provider: 'fathom',
+          op: 'rateLimit',
+          on: true,
+        },
+      ],
+      () => NOON,
+    )
+    let limited = false
+    const fathom = makeFakeFathomApi({ seed: [] })
+    const spy = {
+      ...fathom,
+      rateLimit: (on: boolean) => {
+        limited = on
+      },
+    }
+    expect(feed.catchUp('fathom', { fathom: spy }, 'member@fund.example')).toBe(
+      1,
+    )
+    expect(limited).toBe(true)
   })
 })
