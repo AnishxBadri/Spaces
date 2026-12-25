@@ -1891,6 +1891,7 @@ export function memberWorld(
   const meetings: Array<MeetingBeat> = []
   const recorded: Array<MeetingBeat> = []
   const recorder = FUND_ROLES.get(member.name)?.recorder ?? null
+  const mailbox = member.email.split('@').at(0) ?? 'member'
   const beats = story.deals
     .flatMap((d) => d.beats)
     .filter((b) => b.at >= since)
@@ -1900,12 +1901,15 @@ export function memberWorld(
       const on = [beat.from, ...beat.to, ...beat.cc]
       if (!on.some((p) => p.email === member.email)) continue
       mails.push(beat)
+      // One message, a copy in each holder's mailbox under that mailbox's
+      // own id, as Gmail keeps it.
       lines.push({
         provider: 'gmail',
         op: 'deliver',
+        account: member.email,
         message: {
-          id: beat.id,
-          threadId: beat.threadId,
+          id: `${beat.id}-${mailbox}`,
+          threadId: `${beat.threadId}-${mailbox}`,
           labelIds: [beat.from.email === member.email ? 'SENT' : 'INBOX'],
           receivedAt: beat.at,
           messageId: beat.messageId,
@@ -1934,6 +1938,7 @@ export function memberWorld(
     lines.push({
       provider: 'calendar',
       op: 'put',
+      account: member.email,
       event: {
         id: beat.id,
         iCalUID: `${beat.id}@google.com`,

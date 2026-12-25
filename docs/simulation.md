@@ -74,6 +74,7 @@ The day of the run is the day the fund moves in. Before it, only an export, a ma
 | privacy    | a teammate sees an email on the record but not its body, in the thread or in search, until its owner shares their mail                                                                                                                                                           |
 | reply      | a reply written on the record is sent and comes back onto its thread                                                                                                                                                                                                             |
 | story      | two years of the owner's mail, calendar and recordings, printed from the fund's story, land once each on the companies the import made; a deal in diligence reads in the story's order with its write-ups and files; a deal passed on ends with the pass                         |
+| team       | each of the other seven members connects their own Gmail and Calendar and holds their share of the story; one sync brings them in, an email two of them hold is one email each can read, and nobody reads an email they are not on                                               |
 | writeup    | on the day the fund moves in, the owner types a space's criteria, an assistant offers how the space wants its memos worded and files a deal's note, memo and tasks from the story, and the deal then reads back whole on its record, on Tasks and in one request for its context |
 
 The journeys share one workspace and run in name order. That is deliberate. A model set up by the first journey is there for the import, a second recorder is on the page when the first one's journey runs, and the journeys have to hold anyway.
@@ -138,7 +139,7 @@ Limits of the fakes, so nobody mistakes them for coverage:
 - The clock is not wired in, so nothing checks a schedule firing on its own, a token expiring, or a task going overdue.
 - No journey moves a deal through stages, uses the portfolio ledger, or exercises templates, the mandate or Today.
 - One deal and its space are written up from the story. The other deals' notes, tasks and memos, the other eleven spaces' criteria and every glossary are generated and not yet written into the app.
-- Only the owner's accounts are played in. The other seven members' mail and calendars wait on a mailbox per member.
+- Only the owner's recorder is connected. The story has a second partner recording in Fathom, and those recordings are generated and not played in.
 - The older journeys (ai, drive, email, enrichment, feeds, meetings) still bring a company of their own, not one of the fund's.
 - The story arrives in one sync. Nothing yet plays it forward day by day, because that needs the clock.
 - CI does not run `pnpm sim`. It needs Chromium and the pgvector Postgres the unit job already has.
