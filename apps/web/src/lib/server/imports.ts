@@ -402,6 +402,33 @@ export const pickImportSpaceLabel = createServerFn({ method: 'POST' })
     }
   })
 
+/** The label panel: several labels of a Spaces column take one space, or none. */
+export const pickImportSpaceLabels = createServerFn({ method: 'POST' })
+  .validator(
+    input(
+      Schema.Struct({
+        batchId: uuid,
+        column: columnIndex,
+        labels: Schema.Array(panelLabel).check(
+          Schema.isMinLength(1),
+          Schema.isMaxLength(1000),
+        ),
+        spaceId: Schema.NullOr(uuid),
+      }),
+    ),
+  )
+  .handler(async ({ data }) => {
+    await requireUser()
+    const { pickImportSpaceLabelsProgram, mappingMessage } =
+      await import('../import/mapping')
+    const { effectFn } = await import('./effect')
+    try {
+      await effectFn(pickImportSpaceLabelsProgram)(data)
+    } catch (failure) {
+      throw new Error(mappingMessage(failure))
+    }
+  })
+
 /** The value panel: one value of a select or status column takes an option, or none. */
 export const pickImportOptionValue = createServerFn({ method: 'POST' })
   .validator(

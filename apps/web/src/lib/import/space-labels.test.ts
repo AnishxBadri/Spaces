@@ -19,6 +19,7 @@ import {
   loadImportMappingProgram,
   mapImportColumnProgram,
   pickImportSpaceLabelProgram,
+  pickImportSpaceLabelsProgram,
 } from './mapping'
 import { createImportLabelSpaceProgram } from './label-space'
 import { labelPicksProgram } from './label-picks'
@@ -269,6 +270,48 @@ describe('labels mapped by hand', () => {
       ),
     )
     expect(notSpaces._tag).toBe('ImportRefused')
+  })
+
+  it('ticked labels take one space in one pick, or refuse it whole', async () => {
+    const fintech = await spaceId('Fintech')
+    const batchId = await stagedBatch([
+      ['Alpha', 'alpha.com', 'fin-tech'],
+      ['Beta', 'beta.com', 'Financial services'],
+      ['Gamma', 'gamma.com', 'Payments'],
+    ])
+    await Effect.runPromise(
+      pickImportSpaceLabelsProgram({
+        batchId,
+        column: 2,
+        labels: ['fin-tech', 'Financial services'],
+        spaceId: fintech,
+      }),
+    )
+    const picked = (await view(batchId)).columns[2].spaceLabels?.map((l) => [
+      l.label,
+      l.spaceId,
+    ])
+    expect(picked).toEqual(
+      expect.arrayContaining([
+        ['fin-tech', fintech],
+        ['Financial services', fintech],
+        ['Payments', null],
+      ]),
+    )
+    // One label the column does not hold, and none of them is picked.
+    const refused = await Effect.runPromise(
+      Effect.flip(
+        pickImportSpaceLabelsProgram({
+          batchId,
+          column: 2,
+          labels: ['Payments', 'Robotics'],
+          spaceId: fintech,
+        }),
+      ),
+    )
+    expect(refused._tag).toBe('ImportRefused')
+    const after = (await view(batchId)).columns[2].spaceLabels
+    expect(after?.find((l) => l.label === 'Payments')?.spaceId).toBeNull()
   })
 
   it('reopening a staged batch shows the map as it was left', async () => {

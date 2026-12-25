@@ -708,7 +708,7 @@ export const loadImportPreviewProgram = Effect.fn('loadImportPreviewProgram')(
       spaces: yield* loadPreviewSpaces(input.batchId),
       related: yield* relatedCountsOf(
         input.batchId,
-        fitMapping(batch.mapping ?? [], batch.header?.length ?? 0),
+        batch.mapping ?? [],
         object.registry,
       ),
     }

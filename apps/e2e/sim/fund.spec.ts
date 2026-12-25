@@ -264,14 +264,46 @@ test('the old export goes in once, as deals on their companies and founders', as
       const space = FUND_SPACES.find((s) => s.labels.includes(label))
       if (space !== undefined) wanted.set(label.toLowerCase(), space.name)
     }
-  const labelPicks = await pickEach(
-    page,
-    'Labels in G · Industry',
-    wanted,
-    (label) => new RegExp(`^Space for ${escaped(label)}$`, 'i'),
-  )
+  // The labels a space takes are ticked together and filed with one pick.
+  const panel = page.getByRole('region', { name: 'Labels in G · Industry' })
+  await panel.waitFor()
+  const bySpace = new Map<string, Array<string>>()
+  for (const [label, space] of wanted) {
+    const picker = panel.getByRole('combobox', {
+      name: new RegExp(`^Space for ${escaped(label)}$`, 'i'),
+    })
+    if ((await picker.innerText()).trim() === space) continue
+    bySpace.set(space, [...(bySpace.get(space) ?? []), label])
+  }
+  let ticked = 0
+  for (const [space, labels] of bySpace) {
+    for (const label of labels) {
+      await panel
+        .getByRole('checkbox', {
+          name: new RegExp(`^Tick ${escaped(label)}$`, 'i'),
+        })
+        .check()
+      ticked++
+    }
+    const bar = panel.getByRole('combobox', {
+      name: 'Space for the ticked labels',
+    })
+    await expect(page.getByRole('listbox')).toHaveCount(0)
+    await bar.click()
+    await page
+      .getByRole('listbox')
+      .getByRole('option', { name: space, exact: true })
+      .click()
+    await expect(bar).toHaveCount(0)
+    for (const label of labels)
+      await expect(
+        panel.getByRole('combobox', {
+          name: new RegExp(`^Space for ${escaped(label)}$`, 'i'),
+        }),
+      ).toHaveText(space)
+  }
   console.log(
-    `[fund] ${wanted.size} labels: ${labelPicks} picked by hand, ${wanted.size - labelPicks} fitted by name`,
+    `[fund] ${wanted.size} labels: ${ticked} ticked and filed in ${bySpace.size} picks, ${wanted.size - ticked} fitted by name`,
   )
   // The old tool's stages and sources: one spelled as an app option but for
   // case, spaces or punctuation reads by itself; each other one is a pick.

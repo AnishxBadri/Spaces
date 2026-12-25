@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Button } from '#/components/ui/button'
+import { Checkbox } from '#/components/ui/checkbox'
 import { Input } from '#/components/ui/input'
 import { Select } from '#/components/ui/select'
 import type { SelectItem } from '#/components/ui/select'
@@ -11,7 +12,8 @@ import type { SpaceLabelView, SpaceOption } from '#/lib/import/mapping'
  * every distinct label with its row count, most rows first, and for each the
  * space picker by path, `Create space…`, or no space. A pick the AI made and
  * nobody has changed reads `AI · 92%` beside it; any change drops the mark.
- * The list scrolls inside the panel, so three hundred labels never push the
+ * Ticked labels take one space together from the bar under the head. The
+ * list scrolls inside the panel, so three hundred labels never push the
  * page.
  */
 
@@ -30,6 +32,7 @@ export function SpaceLabelsPanel({
   spaces,
   disabled,
   onPick,
+  onPickMany,
   onCreate,
 }: {
   columnName: string
@@ -37,6 +40,8 @@ export function SpaceLabelsPanel({
   spaces: ReadonlyArray<SpaceOption>
   disabled: boolean
   onPick: (label: string, spaceId: string | null) => void
+  /** Resolves once every ticked label has taken the space. */
+  onPickMany: (labels: Array<string>, spaceId: string | null) => Promise<void>
   /** Resolves once the space exists and is picked. */
   onCreate: (label: string, name: string) => Promise<void>
 }) {
@@ -48,7 +53,9 @@ export function SpaceLabelsPanel({
     ],
     [spaces],
   )
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set())
   const mapped = labels.filter((l) => l.spaceId !== null).length
+  const chosen = labels.filter((l) => ticked.has(l.key))
   return (
     <LabelPanel
       name={`Labels in ${columnName}`}
@@ -59,6 +66,22 @@ export function SpaceLabelsPanel({
       total={labels.length}
       data={{ 'data-space-labels': '' }}
       listData={{ 'data-space-labels-list': '' }}
+      bar={
+        chosen.length === 0 ? null : (
+          <TickedBar
+            count={chosen.length}
+            items={items.filter((i) => i.value !== CREATE)}
+            disabled={disabled}
+            onClear={() => setTicked(new Set())}
+            onPick={(spaceId) =>
+              void onPickMany(
+                chosen.map((l) => l.label),
+                spaceId,
+              ).then(() => setTicked(new Set()))
+            }
+          />
+        )
+      }
     >
       {labels.map((l) => (
         <LabelRow
@@ -66,11 +89,58 @@ export function SpaceLabelsPanel({
           label={l}
           items={items}
           disabled={disabled}
+          ticked={ticked.has(l.key)}
+          onTick={(on) => {
+            const next = new Set(ticked)
+            if (on) next.add(l.key)
+            else next.delete(l.key)
+            setTicked(next)
+          }}
           onPick={onPick}
           onCreate={onCreate}
         />
       ))}
     </LabelPanel>
+  )
+}
+
+/** Under the head while labels are ticked: how many, and the one space they take. */
+function TickedBar({
+  count,
+  items,
+  disabled,
+  onClear,
+  onPick,
+}: {
+  count: number
+  items: ReadonlyArray<SelectItem<string>>
+  disabled: boolean
+  onClear: () => void
+  onPick: (spaceId: string | null) => void
+}) {
+  return (
+    <div className="flex h-10 shrink-0 items-center gap-3 border-b border-rule bg-selected px-4">
+      <span className="tabular min-w-0 flex-1 truncate text-ui">
+        {count.toLocaleString('en-US')} {count === 1 ? 'label' : 'labels'}{' '}
+        ticked
+      </span>
+      <Select
+        aria-label="Space for the ticked labels"
+        width="content"
+        inset
+        className="w-72 shrink-0"
+        value=""
+        placeholder="File them in…"
+        items={items}
+        searchPlaceholder="Search spaces…"
+        disabled={disabled}
+        onChange={(v) => onPick(v === NONE ? null : v)}
+      />
+      <Button size="sm" variant="ghost" disabled={disabled} onClick={onClear}>
+        Clear
+      </Button>
+      <span className="w-16 shrink-0" />
+    </div>
   )
 }
 
@@ -89,6 +159,7 @@ export function LabelPanel({
   total,
   data,
   listData,
+  bar = null,
   children,
 }: {
   /** The region's accessible name. */
@@ -101,6 +172,8 @@ export function LabelPanel({
   /** Data attributes for the section and its list, which tests and journeys find them by. */
   data: Record<`data-${string}`, string>
   listData: Record<`data-${string}`, string>
+  /** A line under the head, while the panel has one to show. */
+  bar?: ReactNode
   children: ReactNode
 }) {
   return (
@@ -119,6 +192,7 @@ export function LabelPanel({
           mapped
         </span>
       </div>
+      {bar}
       <ul {...listData} className="max-h-96 overflow-y-auto">
         {children}
       </ul>
@@ -168,12 +242,16 @@ function LabelRow({
   label,
   items,
   disabled,
+  ticked,
+  onTick,
   onPick,
   onCreate,
 }: {
   label: SpaceLabelView
   items: ReadonlyArray<SelectItem<string>>
   disabled: boolean
+  ticked: boolean
+  onTick: (on: boolean) => void
   onPick: (label: string, spaceId: string | null) => void
   onCreate: (label: string, name: string) => Promise<void>
 }) {
@@ -193,6 +271,12 @@ function LabelRow({
 
   return (
     <LabelPanelRow data={{ 'data-space-label': label.key }}>
+      <Checkbox
+        checked={ticked}
+        disabled={disabled}
+        aria-label={`Tick ${label.label}`}
+        onCheckedChange={(next) => onTick(next === true)}
+      />
       <LabelPanelLead label={label.label} rows={label.rows} />
       {naming === null ? (
         <Select

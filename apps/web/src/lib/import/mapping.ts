@@ -525,6 +525,53 @@ export const pickImportSpaceLabelProgram = Effect.fn(
   return next
 })
 
+export type PickSpaceLabelsInput = {
+  batchId: string
+  column: number
+  /** The labels as the panel lists them; their keys are taken here. */
+  labels: ReadonlyArray<string>
+  /** Null leaves every one with no space. */
+  spaceId: string | null
+}
+
+/**
+ * The label panel's pick for several labels at once: every one takes the
+ * one space, or none, and loses the AI's mark, in one write. A label not in
+ * the column refuses the whole pick, so nothing lands half done.
+ */
+export const pickImportSpaceLabelsProgram = Effect.fn(
+  'pickImportSpaceLabelsProgram',
+)(function* (
+  input: PickSpaceLabelsInput,
+): Effect.fn.Return<Mapping, ImportFailure> {
+  if (input.labels.length === 0)
+    return yield* new ImportRefused({ reason: 'Tick the labels to file' })
+  const keys: Array<string> = []
+  let mapping: Mapping | null = null
+  for (const label of input.labels) {
+    const out = yield* spaceLabelOf({ ...input, label })
+    mapping ??= out.mapping
+    keys.push(out.key)
+  }
+  if (mapping === null)
+    return yield* new ImportRefused({ reason: 'Tick the labels to file' })
+  if (
+    input.spaceId !== null &&
+    !(yield* liveImportSpaces()).some((s) => s.id === input.spaceId)
+  )
+    return yield* new ImportRefused({
+      reason: 'That space is archived or no longer exists',
+    })
+  const spaceId = input.spaceId
+  const next = mapping.map((t, i) =>
+    i === input.column
+      ? keys.reduce((held, key) => pickSpaceLabel(held, key, spaceId), t)
+      : t,
+  )
+  yield* writeMapping(input.batchId, next)
+  return next
+})
+
 export type PickOptionValueInput = {
   batchId: string
   column: number

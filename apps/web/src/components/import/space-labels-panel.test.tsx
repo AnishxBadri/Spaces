@@ -34,6 +34,7 @@ const render = (labels: Array<SpaceLabelView>) =>
       spaces={SPACES}
       disabled={false}
       onPick={() => undefined}
+      onPickMany={async () => undefined}
       onCreate={async () => undefined}
     />,
   )

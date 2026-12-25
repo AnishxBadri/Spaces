@@ -92,7 +92,6 @@ Found by running the journeys. Fixed ones say so. The rest are open and not tick
 
 Import, from putting the fund's export through the wizard:
 
-1. Labels fold into spaces one pick at a time. 147 labels took 135 picks, about a second each.
 2. The import is fast enough. 2,141 companies commit in about 30 to 45 seconds, 1,237 people in under 20, 2,141 deals in under 20.
 
 Mail, meetings and files:
@@ -120,6 +119,7 @@ Fixed on this branch:
 - Nothing took the old tool's created date, so every record was born on import day and time in stage started there. A column can now be mapped to Created. The choices made: it dates each record the import creates, that record's birth in its history and a deal's time in stage; the company and the person a row makes take the row's day; a record that is attached keeps its own; a day in the future is refused.
 - A meeting between members only was never filed, whatever its title named, so the investment committee on a deal did not reach the deal's company. And a meeting stood on a company's record only when somebody from the company was in it, so a reference call with a customer landed on the customer alone. A meeting's title now names a company when it holds the company's name as whole words, and the meeting is filed on that company beside whatever its attendees resolve to. The choices made: only a live company counts, a name under four characters never matches, the longer of two nested names wins, two unrelated names match neither, a committee is filed only when its title names a company, and the title's edge follows a rename as an attendee's does.
 - A sheet of bare names made a second company for each name the workspace already held. The mapping step said "Match on name." and the plan read every row as new, so the fund's side sheet of startup names twinned dozens of companies and the duplicate scan offered more than a thousand pairs. A row with no identity key now attaches to the one live record of its name. The choices made: the match ignores case and spacing and nothing else, a name several records share creates a new record and says so, the preview marks a row matched by name, and a person can overrule one row either way before the commit.
+- Labels folded into spaces one pick at a time: 147 labels took 135 picks. Labels ticked together in the Spaces panel now take one space in one pick, and the single pick stays. The fund journey folds its 135 labels in 12 picks.
 
 Looked into and found sound:
 

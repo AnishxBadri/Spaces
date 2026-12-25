@@ -60,6 +60,7 @@ import {
   overruleImportNameMatch,
   pickImportOptionValue,
   pickImportSpaceLabel,
+  pickImportSpaceLabels,
   planImport,
   reopenImportMapping,
   selectImportSheet,
@@ -236,6 +237,19 @@ function ImportBatchPage() {
     await write(() =>
       pickImportSpaceLabel({
         data: { batchId: batch.id, column, label, spaceId },
+      }),
+    )
+  }
+
+  /** The label panel: every ticked label takes one space, or none. */
+  async function pickLabels(
+    column: number,
+    labels: Array<string>,
+    spaceId: string | null,
+  ) {
+    await write(() =>
+      pickImportSpaceLabels({
+        data: { batchId: batch.id, column, labels, spaceId },
       }),
     )
   }
@@ -613,6 +627,9 @@ function ImportBatchPage() {
                   spaces={mapping.spaces}
                   disabled={busy || !staged}
                   onPick={(label, spaceId) => void pickLabel(i, label, spaceId)}
+                  onPickMany={(labels, spaceId) =>
+                    pickLabels(i, labels, spaceId)
+                  }
                   onCreate={(label, name) => createLabelSpace(i, label, name)}
                 />
               ),
