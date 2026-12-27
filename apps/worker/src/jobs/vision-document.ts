@@ -212,7 +212,7 @@ const program = Effect.fn('visionDocument')(function* (
       // provider's sentence as its error.
       const reason = visionMessage(failure)
       return store
-        .markFailed(documentId, 'unsupported', reason)
+        .markFailed(documentId, doc.blobSha, 'unsupported', reason)
         .pipe(Effect.andThen(Effect.fail(new JobPermanent({ reason }))))
     }),
   )
@@ -220,7 +220,8 @@ const program = Effect.fn('visionDocument')(function* (
   // Extraction's statement, then its hand-off: the one sanctioned direct AI
   // write to a document.
   const text = visionText(sections)
-  yield* store.markExtracted(documentId, text)
+  // A row moved to other bytes mid-read belongs to their extraction.
+  if (!(yield* store.markExtracted(documentId, doc.blobSha, text))) return
   yield* store.onExtracted(documentId)
   yield* store.settleBytes(documentId)
   console.log(

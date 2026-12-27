@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { Context, Effect, Layer, Schema } from 'effect'
-import { eq, sql } from 'drizzle-orm'
+import { and, eq, isNull, or, sql } from 'drizzle-orm'
 import { uuid } from '../job-data'
 import { db } from '@spaces/db'
 import { document } from '@spaces/db/schema'
@@ -35,6 +35,9 @@ import type { JobDef } from '../run-job'
  *   unreadable blob; a disconnected one is 'failed', with its reason.
  * - sha mismatch → JobPermanent, 'failed'
  * - extractor says unsupported/failed → JobPermanent, that status
+ * - a terminal write names the digest of the bytes it read and lands only
+ *   while the row still names them (or names none); a row moved to other
+ *   bytes, or gone, ends the job quietly, as the revision's job owns it
  */
 
 const extractDocumentData = Schema.Struct({
@@ -69,8 +72,16 @@ export class ExtractionFailed extends Schema.TaggedError<ExtractionFailed>()(
   {
     status: Schema.Literals(['unsupported', 'failed']),
     reason: Schema.String,
+    /** The bytes the verdict is about; null when it is about the row itself. */
+    sha: Schema.NullOr(Schema.String),
   },
 ) {}
+
+/** Bytes in hand, with the sha256 that names them. */
+export interface ReadBytes {
+  readonly bytes: Uint8Array
+  readonly sha: string
+}
 
 /**
  * `mailBytes` over a mailbox: the attachment's pointer, then its file. The
@@ -97,6 +108,7 @@ export const mailBytesOf = Effect.fn('extractDocument.mailBytes')(function* (
     return yield* new ExtractionFailed({
       status: 'failed',
       reason: mailAttachmentRefusalMessage(target),
+      sha: null,
     })
   const mailboxes = yield* MailAttachments
   const file = yield* mailboxes
@@ -108,7 +120,11 @@ export const mailBytesOf = Effect.fn('extractDocument.mailBytes')(function* (
               blobSha: target.pointer.sha,
               message: e.reason,
             })
-          : new ExtractionFailed({ status: 'failed', reason: e.reason }),
+          : new ExtractionFailed({
+              status: 'failed',
+              reason: e.reason,
+              sha: null,
+            }),
       ),
     )
   return new Uint8Array(file.content)
@@ -137,15 +153,25 @@ export class ExtractionStore extends Context.Service<
       Uint8Array | null,
       StoreUnavailable | BlobUnreadable | ExtractionFailed
     >
+    /**
+     * Lands only while the row names `sha` or no bytes at all; true when a
+     * row took it.
+     */
     readonly markExtracted: (
       documentId: string,
+      sha: string,
       text: string,
-    ) => Effect.Effect<void, StoreUnavailable>
+    ) => Effect.Effect<boolean, StoreUnavailable>
+    /**
+     * As `markExtracted`; a null `sha` is a verdict about the row, not about
+     * bytes read, and lands whatever the row names.
+     */
     readonly markFailed: (
       documentId: string,
+      sha: string | null,
       status: 'unsupported' | 'failed',
       reason: string,
-    ) => Effect.Effect<void, StoreUnavailable>
+    ) => Effect.Effect<boolean, StoreUnavailable>
     /**
      * `document.extracted`: hands the stored text to the routed follow-on
      * lanes (`document.embed` always, `document.classify` for a document
@@ -191,7 +217,7 @@ export class ExtractionStore extends Context.Service<
         }),
       mailBytes: (documentId) =>
         mailBytesOf(documentId).pipe(Effect.provide(MailAttachments.layer)),
-      markExtracted: (documentId, text) =>
+      markExtracted: (documentId, sha, text) =>
         Effect.tryPromise({
           try: () =>
             db.transaction(async (tx) => {
@@ -207,12 +233,12 @@ export class ExtractionStore extends Context.Service<
                   extractionError: null,
                   extractedAt: new Date(),
                 })
-                .where(eq(document.entityId, documentId))
+                .where(stillNames(documentId, sha))
                 .returning({ id: document.entityId })
               // A file deleted while it was being read has no row to link
-              // from: the edge would fail its foreign key and retry a job
-              // with nothing left to do.
-              if (wrote.length === 0) return
+              // from (the edge would fail its foreign key); one moved to
+              // other bytes must not take this text. Either way, no edge.
+              if (wrote.length === 0) return false
               // Glossary terms the text mentions become
               // `link(document → term, mentions, extracted)`, in the same
               // transaction so the text and its concept edges never
@@ -222,6 +248,7 @@ export class ExtractionStore extends Context.Service<
                 text,
                 actorId: null,
               })
+              return true
             }),
           catch: (err) =>
             new StoreUnavailable({
@@ -229,17 +256,23 @@ export class ExtractionStore extends Context.Service<
               message: causeText(err),
             }),
         }),
-      markFailed: (documentId, status, reason) =>
+      markFailed: (documentId, sha, status, reason) =>
         Effect.tryPromise({
           try: async () => {
-            await db
+            const wrote = await db
               .update(document)
               .set({
                 extractionStatus: status,
                 extractionError: reason.slice(0, 500),
                 extractedAt: new Date(),
               })
-              .where(eq(document.entityId, documentId))
+              .where(
+                sha === null
+                  ? eq(document.entityId, documentId)
+                  : stillNames(documentId, sha),
+              )
+              .returning({ id: document.entityId })
+            return wrote.length > 0
           },
           catch: (err) =>
             new StoreUnavailable({
@@ -275,6 +308,18 @@ export class ExtractionStore extends Context.Service<
   )
 }
 
+// Null matches: a mailbox attachment holds no blob, and "Keep a copy" may store
+// the very bytes being read, under the same digest, mid-job.
+function stillNames(documentId: string, sha: string) {
+  return and(
+    eq(document.entityId, documentId),
+    or(isNull(document.blobSha), eq(document.blobSha, sha)),
+  )
+}
+
+const sha256 = (bytes: Uint8Array) =>
+  createHash('sha256').update(bytes).digest('hex')
+
 // Whole, not `causeText`: an unreadable blob's message lands in
 // `extraction_error`, which the Files tab shows, and `causeText` is for reasons
 // only whoever debugs the job reads.
@@ -292,15 +337,16 @@ const bytesFor = Effect.fn('extractDocument.bytesFor')(function* (
   documentId: string,
   row: DocumentForExtraction,
 ): Effect.fn.Return<
-  Uint8Array | null,
+  ReadBytes | null,
   StoreUnavailable | BlobUnreadable | ExtractionFailed
 > {
   if (!row.blobSha) {
     const fetched = yield* store.mailBytes(documentId)
-    if (fetched !== null) return fetched
+    if (fetched !== null) return { bytes: fetched, sha: sha256(fetched) }
     return yield* new ExtractionFailed({
       status: 'unsupported',
       reason: 'No stored file to extract text from',
+      sha: null,
     })
   }
   const blobSha = row.blobSha
@@ -318,15 +364,23 @@ const bytesFor = Effect.fn('extractDocument.bytesFor')(function* (
   // Integrity backstop: partially-compatible S3 targets (Garage) may not
   // verify on PUT. We hold the whole blob anyway, so re-verify "same sha ⇒
   // same bytes", the invariant dedupe and the immutable cache header lean on.
-  const digest = createHash('sha256').update(bytes).digest('hex')
+  const digest = sha256(bytes)
   if (digest !== blobSha) {
     return yield* new ExtractionFailed({
       status: 'failed',
       reason: `Blob integrity check failed: stored bytes hash ${digest.slice(0, 12)}, expected ${blobSha.slice(0, 12)}. The storage backend accepted a corrupt upload.`,
+      sha: blobSha,
     })
   }
-  return bytes
+  return { bytes, sha: blobSha }
 })
+
+const superseded = (documentId: string, sha: string | null) =>
+  Effect.sync(() =>
+    console.warn(
+      `[worker] ${documentId}: moved off bytes ${(sha ?? '').slice(0, 12)} or gone mid-read; its result is dropped`,
+    ),
+  )
 
 const program = Effect.fn('extractDocument')(function* (
   data: ExtractDocumentData,
@@ -339,14 +393,14 @@ const program = Effect.fn('extractDocument')(function* (
     console.warn(`[worker] document ${documentId} vanished before extraction`)
     return
   }
-  const bytes = yield* bytesFor(store, documentId, row)
-  if (bytes === null) return
+  const read = yield* bytesFor(store, documentId, row)
+  if (read === null) return
 
   // Deliberately Effect.promise, not tryPromise: an extractor that throws is
   // a bug, and the wrapper's defect path is where bugs belong.
   const outcome = yield* Effect.promise(() =>
     extractDocumentText({
-      bytes,
+      bytes: read.bytes,
       filename: row.filename,
       mime: row.mime,
     }),
@@ -356,10 +410,12 @@ const program = Effect.fn('extractDocument')(function* (
     return yield* new ExtractionFailed({
       status: outcome.status,
       reason: outcome.reason,
+      sha: read.sha,
     })
   }
 
-  yield* store.markExtracted(documentId, outcome.text)
+  if (!(yield* store.markExtracted(documentId, read.sha, outcome.text)))
+    return yield* superseded(documentId, read.sha)
   // The success path's one hand-off: every follow-on lane is enqueued by
   // `onDocumentExtracted`, never from this job.
   yield* store.onExtracted(documentId)
@@ -378,7 +434,8 @@ const program = Effect.fn('extractDocument')(function* (
 const onExtractionFailed = Effect.fn('extractDocument.onExtractionFailed')(
   function* (documentId: string, err: ExtractionFailed) {
     const store = yield* ExtractionStore
-    yield* store.markFailed(documentId, err.status, err.reason)
+    if (!(yield* store.markFailed(documentId, err.sha, err.status, err.reason)))
+      return yield* superseded(documentId, err.sha)
     console.warn(`[worker] ${err.status} ${documentId}: ${err.reason}`)
     return yield* new JobPermanent({ reason: err.reason })
   },
@@ -395,7 +452,8 @@ const onBlobUnreadable = Effect.fn('extractDocument.onBlobUnreadable')(
     const store = yield* ExtractionStore
     const reason = `Blob ${err.blobSha.slice(0, 12)} unreadable: ${err.message}`
     if (ctx.isFinalAttempt) {
-      yield* store.markFailed(documentId, 'failed', reason)
+      if (!(yield* store.markFailed(documentId, err.blobSha, 'failed', reason)))
+        return yield* superseded(documentId, err.blobSha)
       console.warn(`[worker] failed ${documentId}: ${reason}`)
     } else {
       console.warn(

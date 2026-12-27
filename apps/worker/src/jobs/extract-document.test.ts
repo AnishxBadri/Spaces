@@ -100,16 +100,22 @@ function fakeStore(options: {
               }),
             )
           : Effect.fail(
-              new ExtractionFailed({ status: 'failed', reason: mail.refused }),
+              new ExtractionFailed({
+                status: 'failed',
+                reason: mail.refused,
+                sha: null,
+              }),
             )
       },
-      markExtracted: (documentId, text) =>
+      markExtracted: (documentId, _sha, text) =>
         Effect.sync(() => {
           writes.push({ op: 'extracted', documentId, text })
+          return true
         }),
-      markFailed: (documentId, status, reason) =>
+      markFailed: (documentId, _sha, status, reason) =>
         Effect.sync(() => {
           writes.push({ op: 'failed', documentId, status, reason })
+          return true
         }),
       onExtracted: (documentId) =>
         Effect.sync(() => {
