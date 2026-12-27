@@ -356,8 +356,25 @@ export function decodeValue<T>(
   }
 }
 
+const DATE = /^(\d{4})-(\d{2})-(\d{2})$/
+
+/**
+ * Whether a YYYY-MM-DD string names a day on the calendar, year 0001–9999:
+ * it must read back unchanged through UTC calendar arithmetic, which rolls
+ * an impossible month or day over. A wrong shape passes; the pattern refuses it.
+ */
+const realDay = Schema.makeFilter((v: string) => {
+  const m = DATE.exec(v)
+  if (!m) return true
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])]
+  const t = new Date(0)
+  t.setUTCFullYear(y, mo - 1, d)
+  return (y >= 1 && t.toISOString().slice(0, 10) === v) || 'Not a real date'
+})
+
 const dateString = Schema.String.check(
-  Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/, { message: 'Expected YYYY-MM-DD' }),
+  Schema.isPattern(DATE, { message: 'Expected YYYY-MM-DD' }),
+  realDay,
 )
 
 /**

@@ -46,6 +46,14 @@ export function resolveDefault(
 }
 
 /**
+ * The `now` a date duration is checked against at save: later than any
+ * birth will see, and fixed so the verdict never drifts with the clock.
+ * Durations carry no sign, so one that resolves to a valid day from here
+ * resolves to one from every earlier `now`.
+ */
+const DURATION_PROBE = new Date('2199-12-31T23:59:59.999Z')
+
+/**
  * Config-time check (attribute save): a bad default is rejected when it's
  * set, never at record creation. Returns the problem, or null when fine.
  */
@@ -59,7 +67,13 @@ export function validateDefault(
       ? null
       : "Expected 'current-user' or a user id"
   }
-  if (def.type === 'date' && isIsoDuration(value)) return null
+  if (def.type === 'date' && isIsoDuration(value)) {
+    const probe = addIsoDuration(DURATION_PROBE, value)
+    const born = Number.isNaN(probe.getTime()) ? null : isoDate(probe)
+    return born !== null && decodeValue(valueValidator(def), born).success
+      ? null
+      : 'Duration too long: the date it gives is past 9999-12-31'
+  }
   const parsed = decodeValue(valueValidator(def), value)
   if (parsed.success) return null
   return def.type === 'date'

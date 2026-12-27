@@ -295,8 +295,8 @@ exports[`valueValidator, characterised > date 1`] = `
       "value": "2026-7-30",
     },
     {
-      "data": "2026-13-45",
-      "ok": true,
+      "message": "Not a real date",
+      "ok": false,
       "value": "2026-13-45",
     },
     {
