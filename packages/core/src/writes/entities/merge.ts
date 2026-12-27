@@ -112,6 +112,38 @@ function unionElements(
   return out.length === 0 ? null : out
 }
 
+/** The ids a stored record-reference value names, in order. */
+function referenceIds(v: Json | undefined): Array<string> {
+  if (typeof v === 'string') return [v]
+  return Array.isArray(v)
+    ? v.filter((x): x is string => typeof x === 'string')
+    : []
+}
+
+/**
+ * The winner's record-reference value after the merge. A multi reference is
+ * the winner's ids, then each of the loser's it does not hold; a single one
+ * keeps the winner's id and takes the loser's only to fill a blank. Neither
+ * side of the pair survives in it: the loser is gone, and a reference
+ * between the two would become the winner naming itself.
+ */
+function mergeReference(
+  multi: boolean,
+  winnerVal: Json | undefined,
+  loserVal: Json | undefined,
+  pair: { winnerId: string; loserId: string },
+): { next: Json; own: Array<string>; gained: Array<string> } {
+  const own = referenceIds(winnerVal).filter((id) => id !== pair.loserId)
+  const gained = referenceIds(loserVal).filter(
+    (id) => id !== pair.winnerId && id !== pair.loserId && !own.includes(id),
+  )
+  if (multi) {
+    const out = [...new Set([...own, ...gained])]
+    return { next: out.length === 0 ? null : out, own, gained }
+  }
+  return { next: own.at(0) ?? gained.at(0) ?? null, own, gained }
+}
+
 /**
  * Custom merge sections implemented below, by the handler name the registry
  * declares. Checked at import so a registry entry naming a handler nobody
@@ -437,15 +469,26 @@ export async function mergeEntities(opts: {
     // A multi-valued identity attribute (a person's emails, a company's
     // domains) is the exception: the loser's aliases moved above, so its
     // elements join the winner's and the value keeps matching the index.
+    // A stored record reference is decided here alone, and the winner's
+    // `references` links are then made to match it, so the moved links can
+    // never say more than the value does.
     const unioned = new Map<string, CoreIdentityKey>()
+    const references = new Map<string, boolean>()
     if (winner.objectId !== null) {
       const defs = await tx
-        .select({ slug: attribute.slug, options: attribute.options })
+        .select({
+          slug: attribute.slug,
+          type: attribute.type,
+          options: attribute.options,
+        })
         .from(attribute)
         .where(eq(attribute.objectId, winner.objectId))
-      for (const d of defs)
+      for (const d of defs) {
         if (d.options.identityKey && d.options.multi)
           unioned.set(d.slug, d.options.identityKey)
+        if (d.type === 'record_reference' && d.options.derived !== true)
+          references.set(d.slug, d.options.multi === true)
+      }
     }
     {
       const w = (
@@ -463,8 +506,57 @@ export async function mergeEntities(opts: {
       const wv: EntityValues = w?.values ?? {}
       const lv: EntityValues = l?.values ?? {}
       const fill: EntityValues = {}
+      for (const [key, multi] of references) {
+        const winnerVal = wv[key]
+        const loserVal = lv[key]
+        const { next, own, gained } = mergeReference(
+          multi,
+          winnerVal,
+          loserVal,
+          { winnerId, loserId },
+        )
+        const kept = referenceIds(next)
+        const had = referenceIds(winnerVal)
+        if (
+          kept.length === had.length &&
+          kept.every((id, i) => id === had[i])
+        ) {
+          if (gained.length > 0)
+            snapshot.push({
+              table: 'entity.values',
+              action: 'field_conflict',
+              pk: { entityId: winnerId },
+              old: { field: key, winnerKept: winnerVal, loserHad: loserVal },
+            })
+          continue
+        }
+        fill[key] = next
+        snapshot.push(
+          own.length === 0
+            ? {
+                table: 'entity.values',
+                action: 'field_filled',
+                pk: { entityId: winnerId },
+                old: {
+                  field: key,
+                  winnerHad: winnerVal ?? null,
+                  filledWith: next,
+                },
+              }
+            : {
+                table: 'entity.values',
+                action: 'field_unioned',
+                pk: { entityId: winnerId },
+                old: {
+                  field: key,
+                  winnerHad: winnerVal ?? null,
+                  loserHad: loserVal ?? null,
+                },
+              },
+        )
+      }
       for (const [key, loserVal] of Object.entries(lv)) {
-        if (loserVal == null) continue
+        if (loserVal == null || references.has(key)) continue
         const winnerVal = wv[key]
         const identityKey = unioned.get(key)
         if (identityKey !== undefined) {
@@ -523,10 +615,40 @@ export async function mergeEntities(opts: {
           })
         }
       }
+      // The links section moved the loser's references wholesale; any the
+      // value above did not keep (a single reference the winner already
+      // holds, a reference to either side of the pair) go now. Every kept id
+      // already has its link: the winner's own, or the loser's moved one.
+      for (const key of references.keys()) {
+        const keep = new Set(referenceIds(key in fill ? fill[key] : wv[key]))
+        const extra = await tx
+          .select()
+          .from(link)
+          .where(
+            and(
+              eq(link.fromEntityId, winnerId),
+              eq(link.relation, 'references'),
+              eq(link.attrSlug, key),
+            ),
+          )
+        for (const edge of extra) {
+          if (keep.has(edge.toEntityId)) continue
+          snapshot.push({
+            table: 'link',
+            action: 'dropped',
+            pk: { id: edge.id },
+            old: edge,
+          })
+          await tx.delete(link).where(eq(link.id, edge.id))
+        }
+      }
     }
 
     // --- referrers' record-reference values: loser id → winner id ---------
     for (const ref of inboundRefs) {
+      // The winner naming the loser was settled with its own values above.
+      if (ref.fromEntityId === winnerId && references.has(ref.attrSlug))
+        continue
       const referrer = (
         await tx
           .select({ values: entity.values })

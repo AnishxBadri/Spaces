@@ -694,6 +694,394 @@ describe('mergeEntities', () => {
     expect(team(loser)).toEqual([])
   })
 
+  it("unions both people's companies on the survivor, value and links alike", async () => {
+    const { resolveEntity } = await import('./resolve')
+    const { mergeEntities } = await import('./merge')
+    const { setValues } = await import('../attributes/values')
+    const { db } = await import('@spaces/db')
+    const { attributeEvent, entity, link, mergeEvent } =
+      await import('@spaces/db/schema')
+    const { user } = await import('@spaces/db/schema/auth')
+    const { and, eq } = await import('drizzle-orm')
+
+    const tag = randomUUID().slice(0, 8)
+    const [actor] = await db.select({ id: user.id }).from(user).limit(1)
+    const company = async (name: string) =>
+      (
+        await resolveEntity({
+          kind: 'company',
+          name: `${name} ${tag}`,
+          keys: { domain: `${name.toLowerCase()}-${tag}.example` },
+          source: { class: 'manual' },
+        })
+      ).entityId
+    const person = async (name: string, companies: Array<string>) => {
+      const id = (
+        await resolveEntity({
+          kind: 'person',
+          name: `${name} ${tag}`,
+          source: { class: 'manual' },
+        })
+      ).entityId
+      await setValues({
+        entityId: id,
+        patch: { companies },
+        actor: { type: 'user', id: actor.id },
+      })
+      return id
+    }
+
+    const xCo = await company('Tarang')
+    const yCo = await company('Nadi')
+    const winner = await person('Mira Winner', [xCo])
+    const loser = await person('Mira Loser', [yCo])
+
+    const { mergeEventId } = await mergeEntities({
+      winnerId: winner,
+      loserId: loser,
+      mergedBy: actor.id,
+    })
+
+    const [row] = await db
+      .select({ values: entity.values })
+      .from(entity)
+      .where(eq(entity.id, winner))
+    expect(row.values.companies).toEqual([xCo, yCo])
+    const links = await db
+      .select({ to: link.toEntityId })
+      .from(link)
+      .where(
+        and(
+          eq(link.fromEntityId, winner),
+          eq(link.relation, 'references'),
+          eq(link.attrSlug, 'companies'),
+        ),
+      )
+    expect(links.map((l) => l.to).sort()).toEqual([xCo, yCo].sort())
+
+    // The inverse half reads the links, so Nadi's Team now names the survivor.
+    const { Effect } = await import('effect')
+    const { relationsProgram } = await import('../read/relations')
+    const halves = await Effect.runPromise(relationsProgram([yCo]))
+    const team = (halves.get(yCo) ?? [])
+      .find((h) => h.slug === 'team')
+      ?.items.map((i) => i.id)
+    expect(team).toEqual([winner])
+
+    const [logged] = await db
+      .select()
+      .from(attributeEvent)
+      .where(
+        and(
+          eq(attributeEvent.entityId, winner),
+          eq(attributeEvent.attrSlug, 'companies'),
+          eq(attributeEvent.source, 'merge'),
+        ),
+      )
+    expect(logged).toMatchObject({
+      actorType: 'system',
+      from: [xCo],
+      to: [xCo, yCo],
+    })
+    const [event] = await db
+      .select({ snapshot: mergeEvent.snapshot })
+      .from(mergeEvent)
+      .where(eq(mergeEvent.id, mergeEventId))
+    expect(
+      event.snapshot.filter(
+        (s) => s.action === 'field_unioned' && s.old.field === 'companies',
+      ),
+    ).toEqual([
+      {
+        table: 'entity.values',
+        action: 'field_unioned',
+        pk: { entityId: winner },
+        old: { field: 'companies', winnerHad: [xCo], loserHad: [yCo] },
+      },
+    ])
+  })
+
+  it("a multi reference's value and links agree for every pair of inputs", async () => {
+    const { resolveEntity } = await import('./resolve')
+    const { mergeEntities } = await import('./merge')
+    const { setValues } = await import('../attributes/values')
+    const { db } = await import('@spaces/db')
+    const { entity, link } = await import('@spaces/db/schema')
+    const { user } = await import('@spaces/db/schema/auth')
+    const { and, eq, or } = await import('drizzle-orm')
+
+    const tag = randomUUID().slice(0, 8)
+    const [actor] = await db.select({ id: user.id }).from(user).limit(1)
+    const company = async (name: string) =>
+      (
+        await resolveEntity({
+          kind: 'company',
+          name: `${name} ${tag}`,
+          keys: { domain: `${name.toLowerCase()}-${tag}.example` },
+          source: { class: 'manual' },
+        })
+      ).entityId
+    const xCo = await company('Sagar')
+    const yCo = await company('Parvat')
+    // Every subset of {X, Y}. The winner holds the pair as Y, X so the order
+    // it keeps is not the order the loser lists them in.
+    const winnerSubsets = [[], [xCo], [yCo], [yCo, xCo]]
+    const loserSubsets = [[], [xCo], [yCo], [xCo, yCo]]
+    const person = async (name: string, companies: Array<string>) => {
+      const id = (
+        await resolveEntity({
+          kind: 'person',
+          name: `${name} ${tag}`,
+          source: { class: 'manual' },
+        })
+      ).entityId
+      if (companies.length > 0)
+        await setValues({
+          entityId: id,
+          patch: { companies },
+          actor: { type: 'user', id: actor.id },
+        })
+      return id
+    }
+    const idsOf = (v: unknown): Array<string> =>
+      Array.isArray(v)
+        ? v.filter((x): x is string => typeof x === 'string')
+        : []
+
+    let n = 0
+    for (const w of winnerSubsets) {
+      for (const l of loserSubsets) {
+        n++
+        const winner = await person(`Prop W${n}`, w)
+        const loser = await person(`Prop L${n}`, l)
+        await mergeEntities({
+          winnerId: winner,
+          loserId: loser,
+          mergedBy: actor.id,
+        })
+        const [row] = await db
+          .select({ values: entity.values })
+          .from(entity)
+          .where(eq(entity.id, winner))
+        const value = idsOf(row.values.companies)
+        const targets = (
+          await db
+            .select({ to: link.toEntityId })
+            .from(link)
+            .where(
+              and(
+                eq(link.fromEntityId, winner),
+                eq(link.relation, 'references'),
+                eq(link.attrSlug, 'companies'),
+              ),
+            )
+        ).map((t) => t.to)
+        const expected = [...w, ...l.filter((id) => !w.includes(id))]
+        const label = `winner ${JSON.stringify(w)} loser ${JSON.stringify(l)}`
+        // Winner first, in its order, then what only the loser held.
+        expect(value, label).toEqual(expected)
+        expect([...targets].sort(), label).toEqual([...value].sort())
+        const touchingLoser = await db
+          .select({ id: link.id })
+          .from(link)
+          .where(or(eq(link.fromEntityId, loser), eq(link.toEntityId, loser)))
+        expect(touchingLoser, label).toEqual([])
+      }
+    }
+    expect(n).toBe(16)
+  })
+
+  it('drops a reference between the pair rather than have the winner name itself', async () => {
+    const { Effect } = await import('effect')
+    const { createObjectProgram, createRecordProgram } =
+      await import('../attributes/object-registry')
+    const { createAttributeProgram } = await import('../attributes/create')
+    const { setValues } = await import('../attributes/values')
+    const { mergeEntities } = await import('./merge')
+    const { db } = await import('@spaces/db')
+    const { entity, link } = await import('@spaces/db/schema')
+    const { user } = await import('@spaces/db/schema/auth')
+    const { and, eq } = await import('drizzle-orm')
+
+    const tag = randomUUID().slice(0, 8)
+    const [actor] = await db.select({ id: user.id }).from(user).limit(1)
+    const me = { type: 'user' as const, id: actor.id }
+    const funds = await Effect.runPromise(
+      createObjectProgram({
+        singular: `Fund ${tag}`,
+        plural: `Funds ${tag}`,
+        createdBy: actor.id,
+      }),
+    )
+    const siblings = await Effect.runPromise(
+      createAttributeProgram({
+        objectId: funds.id,
+        name: 'Siblings',
+        type: 'record_reference',
+        config: { targetObjectId: funds.id, multi: true },
+        createdBy: actor.id,
+      }),
+    )
+    const fund = async (name: string) =>
+      (
+        await Effect.runPromise(
+          createRecordProgram({
+            objectId: funds.id,
+            name: `${name} ${tag}`,
+            actor: me,
+            source: 'manual',
+          }),
+        )
+      ).id
+    const winner = await fund('Pair Winner')
+    const loser = await fund('Pair Loser')
+    const third = await fund('Pair Third')
+    const fourth = await fund('Pair Fourth')
+    await setValues({
+      entityId: winner,
+      patch: { [siblings.slug]: [loser, third] },
+      actor: me,
+    })
+    await setValues({
+      entityId: loser,
+      patch: { [siblings.slug]: [winner, fourth] },
+      actor: me,
+    })
+
+    await mergeEntities({
+      winnerId: winner,
+      loserId: loser,
+      mergedBy: actor.id,
+    })
+
+    const [row] = await db
+      .select({ values: entity.values })
+      .from(entity)
+      .where(eq(entity.id, winner))
+    expect(row.values[siblings.slug]).toEqual([third, fourth])
+    const links = await db
+      .select({ to: link.toEntityId })
+      .from(link)
+      .where(
+        and(
+          eq(link.fromEntityId, winner),
+          eq(link.relation, 'references'),
+          eq(link.attrSlug, siblings.slug),
+        ),
+      )
+    expect(links.map((l) => l.to).sort()).toEqual([third, fourth].sort())
+  })
+
+  it("keeps the winner's single reference and drops the loser's moved link", async () => {
+    const { Effect } = await import('effect')
+    const { createObjectProgram, createRecordProgram } =
+      await import('../attributes/object-registry')
+    const { createAttributeProgram } = await import('../attributes/create')
+    const { objectIdForKindAsync } = await import('../attributes/objects')
+    const { mergeEntities } = await import('./merge')
+    const { db } = await import('@spaces/db')
+    const { entity, link, mergeEvent } = await import('@spaces/db/schema')
+    const { user } = await import('@spaces/db/schema/auth')
+    const { and, eq } = await import('drizzle-orm')
+
+    const tag = randomUUID().slice(0, 8)
+    const [actor] = await db.select({ id: user.id }).from(user).limit(1)
+    const me = { type: 'user' as const, id: actor.id }
+    const funds = await Effect.runPromise(
+      createObjectProgram({
+        singular: `Fund ${tag}`,
+        plural: `Funds ${tag}`,
+        createdBy: actor.id,
+      }),
+    )
+    const anchor = await Effect.runPromise(
+      createAttributeProgram({
+        objectId: funds.id,
+        name: 'Anchor',
+        type: 'record_reference',
+        config: { targetKind: 'company' },
+        createdBy: actor.id,
+      }),
+    )
+    const companyObjectId = await objectIdForKindAsync('company')
+    const co = async (name: string) =>
+      (
+        await db
+          .insert(entity)
+          .values({
+            kind: 'company',
+            objectId: companyObjectId,
+            canonicalName: `${name} ${tag}`,
+          })
+          .returning({ id: entity.id })
+      )[0].id
+    const keptCo = await co('Kept Anchor')
+    const lostCo = await co('Lost Anchor')
+    const winner = await Effect.runPromise(
+      createRecordProgram({
+        objectId: funds.id,
+        name: `Fund Single ${tag}`,
+        values: { [anchor.slug]: keptCo },
+        actor: me,
+        source: 'manual',
+      }),
+    )
+    const loser = await Effect.runPromise(
+      createRecordProgram({
+        objectId: funds.id,
+        name: `Fund Single ${tag} (dup)`,
+        values: { [anchor.slug]: lostCo },
+        actor: me,
+        source: 'manual',
+      }),
+    )
+
+    const { mergeEventId } = await mergeEntities({
+      winnerId: winner.id,
+      loserId: loser.id,
+      mergedBy: actor.id,
+    })
+
+    const [row] = await db
+      .select({ values: entity.values })
+      .from(entity)
+      .where(eq(entity.id, winner.id))
+    expect(row.values[anchor.slug]).toBe(keptCo)
+    const links = await db
+      .select({ to: link.toEntityId })
+      .from(link)
+      .where(
+        and(
+          eq(link.fromEntityId, winner.id),
+          eq(link.relation, 'references'),
+          eq(link.attrSlug, anchor.slug),
+        ),
+      )
+    expect(links.map((l) => l.to)).toEqual([keptCo])
+
+    // The conflict is recorded, and so is the link the merge moved then
+    // dropped, so an unmerge can put it back.
+    const [event] = await db
+      .select({ snapshot: mergeEvent.snapshot })
+      .from(mergeEvent)
+      .where(eq(mergeEvent.id, mergeEventId))
+    expect(
+      event.snapshot.filter(
+        (s) => s.action === 'field_conflict' && s.old.field === anchor.slug,
+      ),
+    ).toHaveLength(1)
+    const dropped = event.snapshot.filter(
+      (s) => s.table === 'link' && s.action === 'dropped',
+    )
+    expect(dropped).toHaveLength(1)
+    expect(dropped[0].old).toMatchObject({
+      fromEntityId: winner.id,
+      toEntityId: lostCo,
+      relation: 'references',
+      attrSlug: anchor.slug,
+    })
+  })
+
   it("unions two companies' domains on the survivor, aliases and value alike", async () => {
     const { resolveEntity } = await import('./resolve')
     const { mergeEntities } = await import('./merge')
