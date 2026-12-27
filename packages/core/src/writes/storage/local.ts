@@ -55,16 +55,38 @@ function appUrl(): string {
   return (process.env.APP_URL ?? 'http://localhost:3000').replace(/\/$/, '')
 }
 
+/**
+ * Lands a blob at its key all-or-nothing: `write` fills a temp file, and only
+ * a write that resolves is renamed into place. Callers ask `exists(key)` and
+ * skip the write on a yes, so a key must never show a partial file, and a
+ * failed rewrite must never touch the good blob already there.
+ */
+async function landAtKey(
+  key: string,
+  write: (temp: string) => Promise<void>,
+): Promise<void> {
+  const final = blobPath(key)
+  const temp = join(dataDir(), 'blobs', '.incoming', randomUUID())
+  await mkdir(dirname(temp), { recursive: true })
+  try {
+    await write(temp)
+    await mkdir(dirname(final), { recursive: true })
+    await rename(temp, final)
+  } finally {
+    await rm(temp, { force: true })
+  }
+}
+
 export class LocalStorage implements Storage {
   async put(
     key: string,
     data: Readable | Buffer,
     _meta: { mime?: string; size?: number },
   ) {
-    const path = blobPath(key)
-    await mkdir(dirname(path), { recursive: true })
     const source = Buffer.isBuffer(data) ? Readable.from(data) : data
-    await pipeline(source, createWriteStream(path, { mode: 0o600 }))
+    await landAtKey(key, (temp) =>
+      pipeline(source, createWriteStream(temp, { mode: 0o600 })),
+    )
   }
 
   /**
@@ -85,10 +107,6 @@ export class LocalStorage implements Storage {
    * check it cannot give.
    */
   async putContentAddressed(key: string, data: Readable): Promise<void> {
-    const final = blobPath(key)
-    const temp = join(dataDir(), 'blobs', '.incoming', randomUUID())
-    await mkdir(dirname(temp), { recursive: true })
-
     const hash = createHash('sha256')
     let seen = 0
     const meter = new Transform({
@@ -103,17 +121,13 @@ export class LocalStorage implements Storage {
       },
     })
 
-    try {
+    await landAtKey(key, async (temp) => {
       await pipeline(data, meter, createWriteStream(temp, { mode: 0o600 }))
       const digest = hash.digest('hex')
       if (digest !== key) {
         throw new Error(`Content hash ${digest} does not match key ${key}`)
       }
-      await mkdir(dirname(final), { recursive: true })
-      await rename(temp, final)
-    } finally {
-      await rm(temp, { force: true })
-    }
+    })
   }
 
   async getDownloadUrl(
