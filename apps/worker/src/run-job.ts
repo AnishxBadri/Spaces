@@ -772,7 +772,9 @@ async function settle<TData, TServices>(
         withTimeout(
           def,
           Effect.provideService(
-            def.run(parsed.success),
+            // Suspended so a `run` that throws while building its Effect is a
+            // defect in the Exit, not a host failure caught below.
+            Effect.suspend(() => def.run(parsed.success)),
             JobContext,
             JobContext.of({ queue, jobId: job.id, attempt, isFinalAttempt }),
           ),

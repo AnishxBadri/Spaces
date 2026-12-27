@@ -314,6 +314,39 @@ describe('runJob — defects', () => {
     expect(settled.output.reason).toBe('handler exploded')
     expect(errors.join('\n')).toContain('test.queue d: defect on attempt 1')
   })
+
+  it('treats a run that throws before returning its Effect as a defect, not a host failure', async () => {
+    const { host, calls } = fakeHost()
+    const closed: Array<JobRunEnd> = []
+    const ledger: JobRunLedger = {
+      begin: async () => 'run-1',
+      end: async (_id, row) => {
+        closed.push(row)
+        return false
+      },
+    }
+    const handler = runJob(
+      def(() => {
+        throw new Error('threw building the Effect')
+      }),
+      { host, layer: nothing, ledger },
+    )
+
+    await expect(handler([fakeJob('e', { n: 1 })])).resolves.toBeUndefined()
+
+    expect(calls.map((c) => c.call)).toEqual(['failTerminal'])
+    const settled = calls[0]
+    if (settled.call !== 'failTerminal') throw new Error('unreachable')
+    expect(settled.output.kind).toBe('defect')
+    expect(settled.output.reason).toBe('threw building the Effect')
+    expect(errors.join('\n')).toContain('test.queue e: defect on attempt 1')
+    expect(errors.join('\n')).not.toContain('could not resolve the job')
+    expect(closed).toHaveLength(1)
+    expect(closed.at(0)).toMatchObject({
+      status: 'failed',
+      error: 'defect: threw building the Effect',
+    })
+  })
 })
 
 describe('runJob — JobContext', () => {
