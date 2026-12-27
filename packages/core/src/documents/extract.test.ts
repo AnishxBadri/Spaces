@@ -299,6 +299,118 @@ describe('plain text', () => {
       'Thesis: launch cost\n\nbelow $1000/kg',
     )
   })
+
+  it('drops a NUL in a declared text file, keeping the words either side', async () => {
+    const out = await extractDocumentText({
+      bytes: strToU8('Orbitra burn\u0000 is 40k, N\u0000et 12'),
+      filename: 'orbitra notes.txt',
+    })
+    expect(out).toEqual({
+      status: 'done',
+      format: 'text',
+      text: 'Orbitra burn is 40k, Net 12',
+    })
+  })
+
+  it('calls a declared file of only NULs and whitespace unsupported', async () => {
+    const out = await extractDocumentText({
+      bytes: Uint8Array.from([0x00, 0x20, 0x00, 0x0a, 0x00, 0x09, 0x00]),
+      filename: 'blank export.csv',
+    })
+    expect(out).toEqual({
+      status: 'unsupported',
+      format: 'text',
+      reason: 'File contains no extractable text',
+    })
+  })
+})
+
+/**
+ * Seeded so a failure replays: mulberry32, enough spread for test inputs.
+ */
+function seeded(seed: number): () => number {
+  let s = seed >>> 0
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0
+    let t = s
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+/** Byte pieces weighted toward what breaks a text column or a decoder. */
+const PIECES: Array<Array<number>> = [
+  [0x00],
+  [0x00, 0x00, 0x00],
+  [0x01],
+  [0x07],
+  [0x0b],
+  [0x1f],
+  [0x7f],
+  [0x09],
+  [0x0a],
+  [0x0d],
+  [0x0d, 0x0a],
+  [0x20],
+  [0x20, 0x20, 0x20],
+  [0xc2, 0xa0], // no-break space
+  [0xc3, 0x28], // invalid continuation
+  [0xff],
+  [0x85], // stray continuation byte
+  [0xe2, 0x82], // truncated sequence
+  [0xed, 0xa0, 0x80], // a lone high surrogate, UTF-8 encoded
+  [0xed, 0xb0, 0x80], // a lone low surrogate, UTF-8 encoded
+  [0xf0, 0x9f, 0x9a, 0x80], // a valid four-byte character
+  [0xe3, 0x80, 0x80], // ideographic space
+]
+
+function randomBytes(next: () => number): Uint8Array {
+  const out: Array<number> = []
+  const pieces = Math.floor(next() * 40)
+  for (let i = 0; i < pieces; i++) {
+    if (next() < 0.4) {
+      out.push(0x61 + Math.floor(next() * 26))
+    } else {
+      out.push(...PIECES[Math.floor(next() * PIECES.length)])
+    }
+  }
+  return Uint8Array.from(out)
+}
+
+describe('declared text, over arbitrary bytes', () => {
+  const cases = Array.from({ length: 300 }, (_, i) => i)
+  const next = seeded(0x5eed)
+  const inputs = cases.map(() => randomBytes(next))
+
+  it('never hands back a done text holding a NUL, and answers the same twice', async () => {
+    let done = 0
+    for (const bytes of inputs) {
+      const first = await extractDocumentText({ bytes, mime: 'text/plain' })
+      const second = await extractDocumentText({ bytes, mime: 'text/plain' })
+      expect(second).toEqual(first)
+      expect(first.status).not.toBe('failed')
+      if (first.status === 'done') {
+        done++
+        expect(first.text).not.toContain('\u0000')
+        expect(first.text.length).toBeGreaterThan(0)
+      }
+    }
+    // The generator must reach the case under test, not only blanks.
+    expect(done).toBeGreaterThan(cases.length / 2)
+  })
+
+  it('reads its own output back unchanged', async () => {
+    for (const bytes of inputs) {
+      const first = await extractDocumentText({ bytes, mime: 'text/plain' })
+      if (first.status !== 'done') continue
+      const again = await extractDocumentText({
+        bytes: strToU8(first.text),
+        filename: 'round trip.txt',
+      })
+      expect(again).toEqual(first)
+    }
+  })
 })
 
 describe('format from the bytes, when the name and declared type say nothing', () => {

@@ -222,9 +222,15 @@ function runExtractor(format: Format, bytes: Uint8Array): Promise<string> {
  * Collapse the whitespace OOXML and pdf.js both produce in quantity — but
  * never across tabs. Tabs are the spreadsheet extractor's column separator;
  * folding them into spaces turns a cap table back into prose.
+ *
+ * Every extractor's text passes here, and Postgres refuses a NUL anywhere in
+ * a text column, so no outcome leaves with one.
  */
 function normalize(text: string): string {
   const cleaned = text
+    // Dropped, not spaced: a space would split a word a NUL sits inside
+    // (UTF-16 read as bytes), and a search must still find that word whole.
+    .replaceAll('\u0000', '')
     .replace(/\r\n?/g, '\n')
     .replace(/\u00a0/g, ' ')
     .replace(/ {2,}/g, ' ')
