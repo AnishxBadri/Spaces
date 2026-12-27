@@ -48,7 +48,7 @@ import { resolveRefsProgram } from '@spaces/core/writes/context/names'
 import type { ResolvedRef } from '@spaces/core/writes/context/names'
 import { jsonRecord, jsonString } from '@spaces/core/json'
 import type { Json } from '@spaces/core/json'
-import { entityContext } from './context'
+import { entityContextsProgram } from './context'
 import { duplicateOf } from '../records/notices'
 import { waitingTitle } from './waiting-title'
 import type { RecordDuplicate } from '../records/notices'
@@ -441,19 +441,34 @@ const listDuplicateLane = Effect.fn('listDuplicateLane')(function* (
       )
       .orderBy(desc(duplicateCandidate.createdAt)),
   )
-  return yield* query(() =>
-    Promise.all(
-      rows.map(async (r): Promise<DuplicateCandidateRow> => ({
+  // Both sides of every pair in one batched read, so the lane's cost does
+  // not grow with the pairs open. A side that no longer exists fails the
+  // lane, as a failed read.
+  const sides = yield* entityContextsProgram(
+    rows.flatMap((r) => [r.entityA, r.entityB]),
+  ).pipe(
+    Effect.catchTag('InboxRecordNotFound', (e) =>
+      Effect.fail(inboxReadFailed(e)),
+    ),
+  )
+  const sideOf = (id: string) => {
+    const side = sides.get(id)
+    if (!side) throw new Error('a read side went missing')
+    return side
+  }
+  return yield* Effect.try({
+    try: () =>
+      rows.map((r): DuplicateCandidateRow => ({
         kind: 'duplicate_candidate',
         id: r.id,
         score: r.score,
         reason: r.reason,
         latestAt: r.createdAt.toISOString(),
-        a: await entityContext(r.entityA),
-        b: await entityContext(r.entityB),
+        a: sideOf(r.entityA),
+        b: sideOf(r.entityB),
       })),
-    ),
-  )
+    catch: inboxReadFailed,
+  })
 })
 
 /**
