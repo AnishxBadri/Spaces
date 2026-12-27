@@ -121,8 +121,8 @@ export class CompanyPeopleFailed extends Schema.TaggedError<CompanyPeopleFailed>
 }
 
 /**
- * The company page's People rail: live people whose `companies` names this
- * company, by name.
+ * The company page's People rail: live people (neither merged away nor
+ * archived) whose `companies` names this company, by name.
  */
 export const companyPeopleProgram = Effect.fn('companyPeopleProgram')(
   function* (companyId: string) {
@@ -142,6 +142,7 @@ export const companyPeopleProgram = Effect.fn('companyPeopleProgram')(
               eq(link.toEntityId, companyId),
               personCompanyEdge,
               isNull(entity.mergedIntoId),
+              isNull(entity.archivedAt),
             ),
           )
           .orderBy(asc(entity.canonicalName), asc(entity.id)),
