@@ -134,6 +134,23 @@ export const sortKeyColumn = (plan: SortPlan): SQL<string | null> =>
 export const encodeCursor = (c: PageCursor): string =>
   Buffer.from(JSON.stringify(c), 'utf8').toString('base64url')
 
+/**
+ * What `afterCursor` casts `id` to `uuid` with; anything else would throw.
+ * Checked in `readCursor`, not `decodeCursor`: other lists page on ids of
+ * their own shape through the same decoder.
+ */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * `numeric::text`: never an exponent, NaN or Infinity from a json number.
+ * The digit caps are `numeric`'s own, past which the cast overflows.
+ */
+const NUMERIC = /^-?\d{1,131072}(\.\d{1,16383})?$/
+
+/** `timestamptz::text`, captured so the date and time can be range-checked. */
+const TIMESTAMPTZ =
+  /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})(\.\d{1,6})?[+-](\d{2})(?::(\d{2})(?::(\d{2}))?)?$/
+
 /** Opaque in, opaque out: an unreadable cursor is page one, never an error. */
 export function decodeCursor(raw: string): PageCursor | null {
   let parsed: unknown
@@ -148,6 +165,66 @@ export function decodeCursor(raw: string): PageCursor | null {
   if (typeof id !== 'string' || id === '') return null
   if (k !== null && typeof k !== 'string') return null
   return { id, k }
+}
+
+/**
+ * The shape check alone would pass `2026-02-30`; Postgres would throw on
+ * it, so the fields must name a real moment and an offset it accepts.
+ */
+function isTimestamptz(k: string): boolean {
+  const m = TIMESTAMPTZ.exec(k)
+  if (!m) return false
+  // The fraction is any digits, so it needs no range; an absent offset
+  // minute or second is a match slot holding undefined, hence the defaults.
+  const [y, mo, d, h, mi, s, oh, om, os] = [
+    m[1],
+    m[2],
+    m[3],
+    m[4],
+    m[5],
+    m[6],
+    m[8],
+    m[9] || '0',
+    m[10] || '0',
+  ].map(Number)
+  const leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+  return (
+    y >= 1 &&
+    mo >= 1 &&
+    mo <= 12 &&
+    d >= 1 &&
+    d <= days[mo - 1] &&
+    h <= 23 &&
+    mi <= 59 &&
+    s <= 59 &&
+    oh <= 15 &&
+    om <= 59 &&
+    os <= 59
+  )
+}
+
+const keyFits = (k: string, cast: SortPlan['cast']): boolean =>
+  cast === 'numeric'
+    ? NUMERIC.test(k)
+    : cast === 'timestamptz'
+      ? isTimestamptz(k)
+      : // A NUL is the one string Postgres refuses as a text parameter.
+        !k.includes('\u0000')
+
+/**
+ * The cursor this plan can page from, or null for page one. A cursor cut
+ * under another sort — the attribute archived or retyped since — carries a
+ * key `afterCursor` could not cast, so it starts over rather than failing.
+ */
+export function readCursor(
+  raw: string | null | undefined,
+  plan: SortPlan,
+): PageCursor | null {
+  if (!raw) return null
+  const cur = decodeCursor(raw)
+  if (cur === null || !UUID.test(cur.id)) return null
+  return cur.k === null || keyFits(cur.k, plan.cast) ? cur : null
 }
 
 /** A hostile `limit` still costs one page's work, not the table. */

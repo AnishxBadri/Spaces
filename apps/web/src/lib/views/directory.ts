@@ -30,10 +30,10 @@ import {
   afterCursor,
   clampLimit,
   cutPage,
-  decodeCursor,
   likeArg,
   orderByPage,
   planSort,
+  readCursor,
   sortKeyColumn,
 } from './paging'
 import type { SQL } from 'drizzle-orm'
@@ -232,7 +232,7 @@ const pageOfKind = Effect.fn('pageOfKind')(function* (
   const limit = clampLimit(options.limit)
   const q = (options.q ?? '').trim()
   const matching = matchingOf(kind, resolve, search, conditions, q)
-  const cursor = options.cursor ? decodeCursor(options.cursor) : null
+  const cursor = readCursor(options.cursor, plan)
 
   const page = yield* query(() =>
     db
