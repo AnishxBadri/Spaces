@@ -19,6 +19,8 @@ import {
 import { db } from '@spaces/db'
 import { integration, jobRun } from '@spaces/db/schema'
 import { Enqueue } from '@spaces/core/queue/enqueue'
+import { pluginQueueName } from '@spaces/core/queue/names'
+import { watchTickQueue } from '@spaces/core/queue/watch'
 import { resolveEntity } from '@spaces/core/writes/entities/resolve'
 import {
   BREAKER_REASON,
@@ -640,5 +642,86 @@ describe('runJob — a breaker trip inside one batch', () => {
     const after = await rowOf(limited.id)
     expect(after.status).not.toBe('disabled')
     expect(after).toMatchObject({ errorCount: 0, lastError: null })
+  })
+
+  it('a watch tick’s success between failed runs does not reset the streak', async () => {
+    const lookout = await row('lookout')
+    const queue = pluginQueueName('lookout', 'scan', false)
+    let trips = 0
+    const scan = runJob(
+      {
+        name: queue,
+        schema: Schema.Struct({}),
+        run: () => Effect.fail(new JobPermanent({ reason: 'nope' })),
+        refs: () => ({ integrationId: lookout.id }),
+      },
+      {
+        host: settledHost([]),
+        layer: Layer.empty,
+        breaker: {
+          integrationId: lookout.id,
+          group: breakerGroup('lookout'),
+          onTrip: () => {
+            trips += 1
+          },
+        },
+      },
+    )
+    // The host's own tick, as the plugin host registers it: no breaker, no refs.
+    const tick = runJob(
+      {
+        name: watchTickQueue(queue),
+        schema: Schema.Struct({}),
+        run: () => Effect.void,
+      },
+      { host: settledHost([]), layer: Layer.empty },
+    )
+    for (let i = 0; i < 6; i++) {
+      await scan([fakeJob(queue, {})])
+      await tick([fakeJob(watchTickQueue(queue), {})])
+    }
+    expect(trips).toBe(1)
+    expect(await rowOf(lookout.id)).toMatchObject({
+      status: 'disabled',
+      lastError: BREAKER_REASON,
+    })
+  })
+
+  it('five runs whose data fails the schema trip it, each row stamped with the integration', async () => {
+    const strict = await row('strict')
+    const queue = pluginQueueName('strict', 'ingest', false)
+    const outcomes: Array<string> = []
+    let trips = 0
+    const handler = runJob(
+      {
+        name: queue,
+        schema: Schema.Struct({ entityId: Schema.String }),
+        run: () => Effect.void,
+        refs: () => ({ integrationId: strict.id }),
+      },
+      {
+        host: settledHost(outcomes),
+        layer: Layer.empty,
+        breaker: {
+          integrationId: strict.id,
+          group: breakerGroup('strict'),
+          onTrip: () => {
+            trips += 1
+          },
+        },
+      },
+    )
+    for (let i = 0; i < 5; i++) await handler([fakeJob(queue, { entityId: 7 })])
+
+    expect(outcomes).toEqual(Array.from({ length: 5 }, () => 'invalid-data'))
+    expect(trips).toBe(1)
+    const runs = await db.select().from(jobRun).where(eq(jobRun.queue, queue))
+    expect(runs.map((r) => [r.status, r.integrationId])).toEqual(
+      Array.from({ length: 5 }, () => ['failed', strict.id]),
+    )
+    expect(await rowOf(strict.id)).toMatchObject({
+      status: 'disabled',
+      lastError: BREAKER_REASON,
+    })
   })
 })

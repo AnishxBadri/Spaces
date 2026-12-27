@@ -312,6 +312,8 @@ export const BREAKER_REASON = `${BREAKER_FAILURES} failures in an hour`
  * the integration to `disabled` (leaving `enabled` alone) on the fifth.
  * - The count is failures on `group`'s queues in the trailing hour since the
  *   group's last success: five in a row, and a success resets the streak.
+ *   Only rows stamped with the charged integration count, so a watch tick
+ *   (the host's scheduling, stamped with none) never resets the streak.
  * - `error_count` must have reached five too: a reset zeroes it, so the
  *   failures that tripped the breaker never trip it again.
  * - A throttle (`rate-limited:`) is not a failure and is never counted.
@@ -341,7 +343,10 @@ async function chargeBreaker(
   if (charged === undefined || charged.status === 'disabled') return false
   if (!charged.enabled || charged.errorCount < BREAKER_FAILURES) return false
 
-  const inGroup = sql`starts_with(${jobRun.queue}, ${charge.group})`
+  const inGroup = and(
+    sql`starts_with(${jobRun.queue}, ${charge.group})`,
+    eq(jobRun.integrationId, charge.integrationId),
+  )
   const lastSuccess = tx
     .select({ at: sql`max(${jobRun.finishedAt})` })
     .from(jobRun)
@@ -737,7 +742,9 @@ async function settle<TData, TServices>(
     attempt,
     startedAt,
     entityId: refs.entityId ?? null,
-    integrationId: refs.integrationId ?? null,
+    // A queue run under a breaker always stamps its integration, even when the
+    // data failed the schema: the breaker counts only rows that carry it.
+    integrationId: refs.integrationId ?? options.breaker?.integrationId ?? null,
     watchId: refs.watchId ?? null,
   })
   // A holder, not a `let`: a variable only ever assigned inside a callback
