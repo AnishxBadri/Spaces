@@ -8,6 +8,7 @@ import { useConfirm } from './ui/confirm-dialog'
 import { Input } from './ui/input'
 import type { listTerms } from '#/lib/server-fns'
 import { createTerm, deleteTerm, updateTerm } from '#/lib/server-fns'
+import { aliasesFromBox, aliasesToBox } from '#/lib/glossary/alias-box'
 
 /**
  * A space's glossary, in the details column. Terms are scoped here because
@@ -172,7 +173,9 @@ function TermForm({
   onCancel: () => void
 }) {
   const [name, setName] = useState(existing?.name ?? '')
-  const [aliases, setAliases] = useState(existing?.aliases.join(', ') ?? '')
+  const [aliases, setAliases] = useState(
+    existing ? aliasesToBox(existing.aliases) : '',
+  )
   const [definition, setDefinition] = useState(existing?.definitionMd ?? '')
   const [pending, setPending] = useState(false)
 
@@ -182,12 +185,9 @@ function TermForm({
     setPending(true)
     const payload = {
       name: name.trim(),
-      // Comma-separated because aliases are usually one or two and a tag
+      // One text box because aliases are usually one or two and a tag
       // input is more chrome than the job needs.
-      aliases: aliases
-        .split(',')
-        .map((a) => a.trim())
-        .filter(Boolean),
+      aliases: aliasesFromBox(aliases),
       definitionMd: definition.trim(),
     }
     try {
@@ -216,7 +216,7 @@ function TermForm({
       <Input
         value={aliases}
         onChange={(e) => setAliases(e.target.value)}
-        placeholder="Aliases, comma separated"
+        placeholder="Aliases, comma separated; quotes keep a comma"
         aria-label="Aliases"
         className="mono"
       />
