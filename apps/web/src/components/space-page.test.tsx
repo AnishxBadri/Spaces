@@ -498,6 +498,18 @@ describe('the rail', () => {
     const own = document.querySelector('[data-term="NOI"]')
     expect(text(own)).not.toContain('from')
   })
+
+  it('caps the glossary window’s height and scrolls its body, so + Term stays reachable', async () => {
+    await mount('notes')
+    await chooseFromMenu('Glossary…')
+    const sheet = document.querySelector('[role="dialog"]')
+    expect(sheet?.classList.contains('max-h-[85vh]')).toBe(true)
+    const term = document.querySelector('[data-term="NOI"]')
+    const scroller = term?.closest('.overflow-y-auto')
+    expect(scroller).not.toBeNull()
+    expect(sheet?.contains(scroller ?? null)).toBe(true)
+    expect(scroller?.classList.contains('min-h-0')).toBe(true)
+  })
 })
 
 describe('the criteria history', () => {

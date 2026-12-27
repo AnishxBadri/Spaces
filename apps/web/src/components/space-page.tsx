@@ -272,9 +272,17 @@ export function SpacePageView({
       />
 
       <Dialog open={glossary} onOpenChange={setGlossary}>
-        <DialogContent size="m" aria-describedby={undefined}>
+        <DialogContent
+          size="m"
+          className="max-h-[85vh]"
+          aria-describedby={undefined}
+        >
           <DialogTitle className="sr-only">Glossary</DialogTitle>
-          <SpaceGlossary spaceId={spc.id} terms={terms} />
+          {/* The sheet is capped, so a long glossary scrolls inside it and
+              + Term stays on screen. */}
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <SpaceGlossary spaceId={spc.id} terms={terms} />
+          </div>
         </DialogContent>
       </Dialog>
 
