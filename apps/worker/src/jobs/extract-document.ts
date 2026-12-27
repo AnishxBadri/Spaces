@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { Context, Effect, Layer, Schema } from 'effect'
-import { and, eq, isNull, or, sql } from 'drizzle-orm'
+import { and, eq, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import { uuid } from '../job-data'
 import { db } from '@spaces/db'
 import { document } from '@spaces/db/schema'
@@ -38,6 +38,10 @@ import type { JobDef } from '../run-job'
  *   'unsupported'.
  * - sha mismatch → JobPermanent, 'failed'
  * - extractor says unsupported/failed → JobPermanent, that status
+ * - bytes dropped by `retain: text` → nothing to read: a pending row that
+ *   holds text goes back to 'done' as it stands, one without text ends
+ *   'failed' (JobPermanent); either only while the row is still remote on
+ *   the same bytes, as a revision's own job owns a row moved off them
  * - a terminal write names the digest of the bytes it read and lands only
  *   while the row still names them (or names none); a row moved to other
  *   bytes, or gone, ends the job quietly, as the revision's job owns it
@@ -53,6 +57,8 @@ export interface DocumentForExtraction {
   readonly blobSha: string | null
   /** `remote`: a `retain: text` binding dropped the bytes; nothing to read. */
   readonly bytesState: 'stored' | 'remote'
+  /** Whether the row holds extracted text; the text itself is not read. */
+  readonly textHeld: boolean
   readonly filename: string | null
   readonly mime: string | null
   /** With `connectionId`, marks a synced attachment's mailbox pointer. */
@@ -82,6 +88,11 @@ export class ExtractionFailed extends Schema.TaggedError<ExtractionFailed>()(
     sha: Schema.NullOr(Schema.String),
   },
 ) {}
+
+/** What a pending row whose bytes are not held settles to. */
+export type UnreadVerdict =
+  | { readonly status: 'done' }
+  | { readonly status: 'failed'; readonly reason: string }
 
 /** Bytes in hand, with the sha256 that names them. */
 export interface ReadBytes {
@@ -179,6 +190,16 @@ export class ExtractionStore extends Context.Service<
       reason: string,
     ) => Effect.Effect<boolean, StoreUnavailable>
     /**
+     * Settles a pending `remote` row without reading anything: lands only
+     * while the row is still remote, names `sha`, is pending, and holds text
+     * exactly when the verdict is 'done'; true when a row took it.
+     */
+    readonly settleUnread: (
+      documentId: string,
+      sha: string,
+      verdict: UnreadVerdict,
+    ) => Effect.Effect<boolean, StoreUnavailable>
+    /**
      * `document.extracted`: hands the stored text to the routed follow-on
      * lanes (`document.embed` always, `document.classify` for a document
      * still at `other`). Never fails, so it cannot fail a committed extraction.
@@ -203,6 +224,7 @@ export class ExtractionStore extends Context.Service<
                 .select({
                   blobSha: document.blobSha,
                   bytesState: document.bytesState,
+                  textHeld: sql<boolean>`${document.extractedText} is not null`,
                   filename: document.filename,
                   mime: document.mime,
                   externalId: document.externalId,
@@ -288,6 +310,39 @@ export class ExtractionStore extends Context.Service<
               message: causeText(err),
             }),
         }),
+      settleUnread: (documentId, sha, verdict) =>
+        Effect.tryPromise({
+          try: async () => {
+            const wrote = await db
+              .update(document)
+              .set({
+                extractionStatus: verdict.status,
+                extractionError:
+                  verdict.status === 'done'
+                    ? null
+                    : verdict.reason.slice(0, 500),
+                extractedAt: new Date(),
+              })
+              .where(
+                and(
+                  eq(document.entityId, documentId),
+                  eq(document.bytesState, 'remote'),
+                  eq(document.blobSha, sha),
+                  eq(document.extractionStatus, 'pending'),
+                  verdict.status === 'done'
+                    ? isNotNull(document.extractedText)
+                    : isNull(document.extractedText),
+                ),
+              )
+              .returning({ id: document.entityId })
+            return wrote.length > 0
+          },
+          catch: (err) =>
+            new StoreUnavailable({
+              operation: 'settleUnread',
+              message: causeText(err),
+            }),
+        }),
       // The one call site of `onDocumentExtracted`; a lane that runs after
       // extraction registers there, not here.
       onExtracted: (documentId) => onDocumentExtracted(documentId),
@@ -337,15 +392,14 @@ function messageOf(err: unknown): string {
 
 /**
  * The file to read: the stored blob, or an email attachment's file from its
- * mailbox, held in memory and never stored. Null when the text stands
- * and there is nothing to do.
+ * mailbox, held in memory and never stored.
  */
 const bytesFor = Effect.fn('extractDocument.bytesFor')(function* (
   store: ExtractionStore['Service'],
   documentId: string,
   row: DocumentForExtraction,
 ): Effect.fn.Return<
-  ReadBytes | null,
+  ReadBytes,
   StoreUnavailable | BlobUnreadable | ExtractionFailed
 > {
   if (!row.blobSha) {
@@ -369,15 +423,6 @@ const bytesFor = Effect.fn('extractDocument.bytesFor')(function* (
     })
   }
   const blobSha = row.blobSha
-  // Its text was derived before the bytes went; re-deriving needs them back
-  // (the binding flipped to `full`), so the row's text and status stand.
-  if (row.bytesState === 'remote') {
-    console.warn(
-      `[worker] ${documentId}: bytes not held (retain text); extraction skipped`,
-    )
-    return null
-  }
-
   const bytes = yield* store.bytes(blobSha)
 
   // Integrity backstop: partially-compatible S3 targets (Garage) may not
@@ -401,6 +446,32 @@ const superseded = (documentId: string, sha: string | null) =>
     ),
   )
 
+/**
+ * A `remote` row has nothing to read: its text was derived before the bytes
+ * went, and re-deriving needs them back (the binding flipped to `full`). A
+ * pending one is settled from what it holds, so "read again" never strands it.
+ */
+const settleUnread = Effect.fn('extractDocument.settleUnread')(function* (
+  store: ExtractionStore['Service'],
+  documentId: string,
+  row: DocumentForExtraction,
+  sha: string,
+) {
+  const verdict: UnreadVerdict = row.textHeld
+    ? { status: 'done' }
+    : {
+        status: 'failed',
+        reason:
+          "This file's bytes are not held here, so there is nothing to read its text from",
+      }
+  const wrote = yield* store.settleUnread(documentId, sha, verdict)
+  console.warn(
+    `[worker] ${documentId}: bytes not held (retain text); nothing read${wrote ? `, row ${verdict.status}` : ''}`,
+  )
+  if (wrote && verdict.status === 'failed')
+    return yield* new JobPermanent({ reason: verdict.reason })
+})
+
 const program = Effect.fn('extractDocument')(function* (
   data: ExtractDocumentData,
 ) {
@@ -412,8 +483,9 @@ const program = Effect.fn('extractDocument')(function* (
     console.warn(`[worker] document ${documentId} vanished before extraction`)
     return
   }
+  if (row.blobSha !== null && row.bytesState === 'remote')
+    return yield* settleUnread(store, documentId, row, row.blobSha)
   const read = yield* bytesFor(store, documentId, row)
-  if (read === null) return
 
   // Deliberately Effect.promise, not tryPromise: an extractor that throws is
   // a bug, and the wrapper's defect path is where bugs belong.

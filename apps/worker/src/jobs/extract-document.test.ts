@@ -117,6 +117,7 @@ function fakeStore(options: {
           writes.push({ op: 'failed', documentId, status, reason })
           return true
         }),
+      settleUnread: () => Effect.die('a stored row is never settled unread'),
       onExtracted: (documentId) =>
         Effect.sync(() => {
           writes.push({ op: 'on-extracted', documentId })
@@ -204,6 +205,7 @@ describe('extractDocument — the happy path still completes', () => {
       row: {
         blobSha: sha,
         bytesState: 'stored',
+        textHeld: false,
         externalId: null,
         connectionId: null,
         filename: 'terms.txt',
@@ -239,6 +241,7 @@ describe('extractDocument — an email attachment is read from its mailbox', () 
   const attachment: DocumentForExtraction = {
     blobSha: null,
     bytesState: 'stored',
+    textHeld: false,
     externalId: `m0nimbus/${'c'.repeat(64)}`,
     connectionId: '22222222-2222-4222-8222-222222222222',
     filename: 'terms.txt',
@@ -308,6 +311,7 @@ describe('extractDocument — permanent failures land on the row immediately', (
       row: {
         blobSha: null,
         bytesState: 'stored',
+        textHeld: false,
         externalId: null,
         connectionId: null,
         filename: 'terms.txt',
@@ -350,6 +354,7 @@ describe('extractDocument — permanent failures land on the row immediately', (
           row: {
             blobSha: null,
             bytesState: 'stored',
+            textHeld: false,
             ...ids,
             filename: 'terms.txt',
             mime: 'text/plain',
@@ -375,6 +380,7 @@ describe('extractDocument — permanent failures land on the row immediately', (
       row: {
         blobSha: wrongSha,
         bytesState: 'stored',
+        textHeld: false,
         externalId: null,
         connectionId: null,
         filename: 'terms.txt',
@@ -401,6 +407,7 @@ describe('extractDocument — permanent failures land on the row immediately', (
       row: {
         blobSha: scanSha,
         bytesState: 'stored',
+        textHeld: false,
         externalId: null,
         connectionId: null,
         filename: 'scan.jpg',
@@ -428,6 +435,7 @@ describe('extractDocument — an unreadable blob is retryable', () => {
       row: {
         blobSha: sha,
         bytesState: 'stored',
+        textHeld: false,
         externalId: null,
         connectionId: null,
         filename: 'terms.txt',
