@@ -50,6 +50,9 @@ import type { ResolvedRef } from '@spaces/core/writes/context/names'
 /** How many interactions still ahead a record's timeline reads, the next ones. */
 const AHEAD_LIMIT = 25
 
+/** How many History rows (everything but interactions) a timeline returns. */
+const HISTORY_LIMIT = 60
+
 /**
  * Merged timeline: macro activity + attribute_event bursts, condensed at
  * read time (same actor within 10 minutes). The grouping is
@@ -531,11 +534,27 @@ export const recordTimelineProgram = Effect.fn('recordTimelineProgram')(
           voidedAt: voidedAt.get(c.id) ?? null,
           at: c.createdAt.toISOString(),
         })),
-    ].sort((a, b) => (a.at < b.at ? 1 : -1))
+    ].sort(newestFirst)
 
-    return items.slice(0, 60)
+    // Cut per tab: the page splits interactions from History, so one tab's
+    // rows must never push the other's out. Interactions are already bounded
+    // by their own two queries.
+    let history = 0
+    return items.filter(
+      (i) => i.type === 'interaction' || history++ < HISTORY_LIMIT,
+    )
   },
 )
+
+/** Newest first; one instant's rows by id, so every load orders them alike. */
+function newestFirst(
+  a: { at: string; id: string },
+  b: { at: string; id: string },
+): number {
+  if (a.at !== b.at) return a.at < b.at ? 1 : -1
+  if (a.id === b.id) return 0
+  return a.id < b.id ? -1 : 1
+}
 
 /**
  * The facts a History row's figure lane prints, read off `activity.meta`
