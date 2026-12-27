@@ -199,9 +199,10 @@ const fillSpaceLabels = Effect.fn('fillSpaceLabels')(function* (
   if (asker === null) return fitted
   return yield* Effect.forEach(fitted, (t, i) => {
     if (t.target !== 'spaces' || !filled(i)) return Effect.succeed(t)
-    const open = countSpaceLabels(rows.map((r) => r.cells.at(i) ?? '')).filter(
-      (l) => t.labels[l.key] === null,
-    )
+    const open = countSpaceLabels(
+      rows.map((r) => r.cells.at(i) ?? ''),
+      t.labels,
+    ).filter((l) => t.labels[l.key] === null)
     if (open.length === 0) return Effect.succeed(t)
     return labelPicksProgram({ labels: open, ...asker }).pipe(
       Effect.map((picks) => withLabelPicks(t, picks)),
@@ -770,7 +771,7 @@ export const loadImportMappingProgram = Effect.fn('loadImportMappingProgram')(
           const found = summarizeSpaceColumn(values, target.labels)
           const proposed = target.proposed ?? {}
           return {
-            spaceLabels: countSpaceLabels(values).map((l) => ({
+            spaceLabels: countSpaceLabels(values, target.labels).map((l) => ({
               ...l,
               spaceId: target.labels[l.key] ?? null,
               proposed: proposed[l.key] ?? null,

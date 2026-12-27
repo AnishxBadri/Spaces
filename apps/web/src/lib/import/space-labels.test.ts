@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 import { MockLanguageModelV4 } from 'ai/test'
 import { asc, eq, sql } from 'drizzle-orm'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { db } from '@spaces/db'
 import {
   aiRoute,
@@ -505,6 +505,43 @@ describe('the AI’s picks', () => {
     expect(prompt).toContain(`${cooling} — Data centers / Cooling`)
     expect(prompt).not.toContain('Aerospace')
     expect(prompt).not.toContain('In-space manufacturing')
+  })
+})
+
+describe('a space whose name holds a comma', () => {
+  it('is one label in the panel, found by the head count, and filed at commit', async () => {
+    const fintech = await spaceId('Fintech')
+    await db
+      .update(entity)
+      .set({ canonicalName: 'Food, Beverage' })
+      .where(eq(entity.id, fintech))
+    // The seed is laid once a file: the name goes back for the tests after.
+    onTestFinished(async () => {
+      await db
+        .update(entity)
+        .set({ canonicalName: 'Fintech' })
+        .where(eq(entity.id, fintech))
+    })
+    const batchId = await stagedBatch([
+      ['Alpha', 'alpha.com', 'Food, Beverage'],
+      ['Bravo', 'bravo.com', 'food, beverage'],
+    ])
+    const column = (await view(batchId)).columns[2]
+    expect(column.spaceLabels).toEqual([
+      {
+        key: 'food, beverage',
+        label: 'Food, Beverage',
+        rows: 2,
+        spaceId: fintech,
+        proposed: null,
+      },
+    ])
+    expect([column.parsed, column.total]).toEqual([2, 2])
+    await plannedAndCommitted(batchId)
+    for (const r of await rowsOf(batchId)) {
+      if (r.entityId === null) throw new Error('row did not land')
+      expect(await filedIn(r.entityId)).toEqual(['Food, Beverage'])
+    }
   })
 })
 

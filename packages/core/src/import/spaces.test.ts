@@ -261,3 +261,72 @@ describe('the label panel', () => {
     })
   })
 })
+
+describe('a space whose name holds a separator', () => {
+  const AWKWARD: Array<ImportSpace> = [
+    { id: 'food', name: 'Food, Beverage', parentId: null },
+    { id: 'tech', name: 'Tech', parentId: null },
+    { id: 'aiml', name: 'AI / ML', parentId: 'tech' },
+    { id: 'semi', name: 'Chips; Fabs', parentId: 'tech' },
+    { id: 'fin', name: 'Fintech', parentId: null },
+    { id: 'pay', name: 'Payments', parentId: 'fin' },
+    { id: 'tech-pay', name: 'Payments', parentId: 'tech' },
+  ]
+  const column = (cells: Array<string>): Mapping => [
+    { target: 'spaces', labels: fitSpaceLabels(cells, AWKWARD) },
+  ]
+
+  it('is named by a cell that spells its name, comma and all', () => {
+    const cells = ['Food, Beverage', 'AI / ML', 'Tech / AI / ML', 'chips; fabs']
+    const mapping = column(cells)
+    expect(cells.map((c) => spacesOfRow([c], mapping))).toEqual([
+      { spaces: ['food'], unmapped: [] },
+      { spaces: ['aiml'], unmapped: [] },
+      { spaces: ['aiml'], unmapped: [] },
+      { spaces: ['semi'], unmapped: [] },
+    ])
+  })
+
+  it('still splits a cell that names no space whole', () => {
+    const mapping = column(['Fintech, Tech', 'Food, Mars'])
+    expect(spacesOfRow(['Fintech, Tech'], mapping)).toEqual({
+      spaces: ['fin', 'tech'],
+      unmapped: [],
+    })
+    expect(spacesOfRow(['Food, Mars'], mapping)).toEqual({
+      spaces: [],
+      unmapped: ['food', 'mars'],
+    })
+  })
+
+  it('every live space can be named: by its name when no other shares it, and by its path', () => {
+    const byId = new Map(AWKWARD.map((s) => [s.id, s]))
+    const pathOf = (s: ImportSpace): string =>
+      s.parentId === null
+        ? s.name
+        : `${pathOf(byId.get(s.parentId) ?? s)} / ${s.name}`
+    for (const s of AWKWARD) {
+      const shared = AWKWARD.filter((o) => o.name === s.name).length > 1
+      const spellings = shared ? [pathOf(s)] : [s.name, pathOf(s)]
+      for (const cell of spellings) {
+        const mapping = column([cell])
+        const target = mapping[0]
+        if (target.target !== 'spaces') throw new Error('not a spaces column')
+        expect(spacesOfRow([cell], mapping), cell).toEqual({
+          spaces: [s.id],
+          unmapped: [],
+        })
+        // The panel and the head count read the cell the way the row does.
+        expect(
+          countSpaceLabels([cell], target.labels).map((l) => l.key),
+          cell,
+        ).toEqual(Object.keys(target.labels))
+        expect(summarizeSpaceColumn([cell], target.labels), cell).toEqual({
+          found: 1,
+          total: 1,
+          failures: [],
+        })
+      }
+    }
+  })
+})
