@@ -32,15 +32,19 @@ import { splitStatements } from './sql-split'
 export const PLUGIN_RUNTIME_ROLE = 'plugin_runtime'
 
 /**
- * Tables in `public` the role must never read: sessions, OAuth bundles, keys,
- * one-time codes, MCP tokens and every user's email and role.
- * - A new table holding a secret or a token is added here.
+ * Tables in `public` the role must never read: sessions, password hashes and
+ * sign-in OAuth tokens, OAuth bundles, keys, one-time codes, invite hashes,
+ * MCP tokens and every user's email and role.
+ * - A new table holding a secret or a token is added here; a test fails on
+ *   any public column named like a password, secret or token outside it.
  */
 export const SECRET_TABLES = [
   'credential',
+  'account',
   'account_connection',
   'session',
   'verification',
+  'invite',
   'api_token',
   'user',
 ] as const
