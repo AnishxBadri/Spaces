@@ -11,6 +11,7 @@ import {
   mailAttachmentOf,
   mailAttachmentRefusalMessage,
 } from '#web/lib/arrival/mail-attachments'
+import { attachmentPointerOf } from '#web/lib/arrival/attachment-pointer'
 import { storage } from '@spaces/core/writes/storage'
 import { linkTermMentionsInTx } from '#web/lib/glossary/link-terms'
 import { extractDocumentText } from '@spaces/core/documents/extract'
@@ -30,9 +31,11 @@ import type { JobDef } from '../run-job'
  * - blob unreadable → JobRetryable; only the final attempt writes 'failed',
  *   so the row reads "pending" mid-retry
  * - no stored blob → an email attachment's file from its mailbox, read in
- *   memory and never stored; anything else is JobPermanent,
- *   'unsupported'. A mailbox that cannot answer now is retried like an
- *   unreadable blob; a disconnected one is 'failed', with its reason.
+ *   memory and never stored. A mailbox that cannot answer now is retried
+ *   like an unreadable blob; a disconnected one is 'failed', with its
+ *   reason. A mailbox pointer not yet joined to its email is retried the
+ *   same way, never 'unsupported'; any other blobless row is JobPermanent,
+ *   'unsupported'.
  * - sha mismatch → JobPermanent, 'failed'
  * - extractor says unsupported/failed → JobPermanent, that status
  * - a terminal write names the digest of the bytes it read and lands only
@@ -52,6 +55,9 @@ export interface DocumentForExtraction {
   readonly bytesState: 'stored' | 'remote'
   readonly filename: string | null
   readonly mime: string | null
+  /** With `connectionId`, marks a synced attachment's mailbox pointer. */
+  readonly externalId: string | null
+  readonly connectionId: string | null
 }
 
 /** The store read failed — Postgres or the blob backend, not the document. */
@@ -199,6 +205,8 @@ export class ExtractionStore extends Context.Service<
                   bytesState: document.bytesState,
                   filename: document.filename,
                   mime: document.mime,
+                  externalId: document.externalId,
+                  connectionId: document.connectionId,
                 })
                 .from(document)
                 .where(eq(document.entityId, documentId))
@@ -343,6 +351,17 @@ const bytesFor = Effect.fn('extractDocument.bytesFor')(function* (
   if (!row.blobSha) {
     const fetched = yield* store.mailBytes(documentId)
     if (fetched !== null) return { bytes: fetched, sha: sha256(fetched) }
+    // The mailbox recognises an attachment only through its email's join,
+    // which may commit after this job starts or fail until a re-delivery
+    // rejoins it: a wait, so the final attempt leaves 'failed', which
+    // "extract again" re-reads, never 'unsupported'.
+    const pointer =
+      row.connectionId === null ? null : attachmentPointerOf(row.externalId)
+    if (pointer !== null)
+      return yield* new BlobUnreadable({
+        blobSha: pointer.sha,
+        message: 'The email this attachment belongs to is not joined to it yet',
+      })
     return yield* new ExtractionFailed({
       status: 'unsupported',
       reason: 'No stored file to extract text from',

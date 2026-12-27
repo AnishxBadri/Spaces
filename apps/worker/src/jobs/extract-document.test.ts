@@ -204,6 +204,8 @@ describe('extractDocument — the happy path still completes', () => {
       row: {
         blobSha: sha,
         bytesState: 'stored',
+        externalId: null,
+        connectionId: null,
         filename: 'terms.txt',
         mime: 'text/plain',
       },
@@ -237,6 +239,8 @@ describe('extractDocument — an email attachment is read from its mailbox', () 
   const attachment: DocumentForExtraction = {
     blobSha: null,
     bytesState: 'stored',
+    externalId: `m0nimbus/${'c'.repeat(64)}`,
+    connectionId: '22222222-2222-4222-8222-222222222222',
     filename: 'terms.txt',
     mime: 'text/plain',
   }
@@ -264,6 +268,28 @@ describe('extractDocument — an email attachment is read from its mailbox', () 
     expect(calls.map((c) => c.call)).toEqual(['fail'])
   })
 
+  it('waits on a pointer its mailbox does not answer for yet', async () => {
+    const { calls, writes } = await run(fakeStore({ row: attachment }))
+    expect(writes).toEqual([])
+    expect(calls.map((c) => c.call)).toEqual(['fail'])
+  })
+
+  it('leaves that pointer failed, never unsupported, on the final attempt', async () => {
+    const { calls, writes } = await run(fakeStore({ row: attachment }), {
+      count: 2,
+      limit: 2,
+    })
+    expect(writes).toEqual([
+      {
+        op: 'failed',
+        documentId,
+        status: 'failed',
+        reason: `Blob ${'c'.repeat(12)} unreadable: The email this attachment belongs to is not joined to it yet`,
+      },
+    ])
+    expect(calls.map((c) => c.call)).toEqual(['fail'])
+  })
+
   it('records a disconnected mailbox on the row, once', async () => {
     const reason = 'Gmail was disconnected; only this file’s text is kept here'
     const { calls, writes } = await run(
@@ -282,6 +308,8 @@ describe('extractDocument — permanent failures land on the row immediately', (
       row: {
         blobSha: null,
         bytesState: 'stored',
+        externalId: null,
+        connectionId: null,
         filename: 'terms.txt',
         mime: 'text/plain',
       },
@@ -302,12 +330,53 @@ describe('extractDocument — permanent failures land on the row immediately', (
     expect(settled.output.kind).toBe('permanent')
   })
 
+  // Each lacks one half of a mailbox pointer, so no join can ever make the
+  // mailbox answer for it.
+  it.each([
+    {
+      externalId: 'drive-file-0042',
+      connectionId: '22222222-2222-4222-8222-222222222222',
+    },
+    { externalId: `m0nimbus/${'c'.repeat(64)}`, connectionId: null },
+    {
+      externalId: `m0nimbus/${'c'.repeat(63)}`,
+      connectionId: '22222222-2222-4222-8222-222222222222',
+    },
+  ])(
+    'maps a blobless row that is no mailbox pointer to unsupported ($externalId)',
+    async (ids) => {
+      const { calls, writes } = await run(
+        fakeStore({
+          row: {
+            blobSha: null,
+            bytesState: 'stored',
+            ...ids,
+            filename: 'terms.txt',
+            mime: 'text/plain',
+          },
+        }),
+        { count: 2, limit: 2 },
+      )
+      expect(writes).toEqual([
+        {
+          op: 'failed',
+          documentId,
+          status: 'unsupported',
+          reason: 'No stored file to extract text from',
+        },
+      ])
+      expect(calls.map((c) => c.call)).toEqual(['failTerminal'])
+    },
+  )
+
   it('maps a sha mismatch to failed, recorded now', async () => {
     const wrongSha = 'f'.repeat(64)
     const store = fakeStore({
       row: {
         blobSha: wrongSha,
         bytesState: 'stored',
+        externalId: null,
+        connectionId: null,
         filename: 'terms.txt',
         mime: 'text/plain',
       },
@@ -332,6 +401,8 @@ describe('extractDocument — permanent failures land on the row immediately', (
       row: {
         blobSha: scanSha,
         bytesState: 'stored',
+        externalId: null,
+        connectionId: null,
         filename: 'scan.jpg',
         mime: 'image/jpeg',
       },
@@ -357,6 +428,8 @@ describe('extractDocument — an unreadable blob is retryable', () => {
       row: {
         blobSha: sha,
         bytesState: 'stored',
+        externalId: null,
+        connectionId: null,
         filename: 'terms.txt',
         mime: 'text/plain',
       },
