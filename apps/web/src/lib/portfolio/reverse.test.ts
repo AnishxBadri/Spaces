@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
+import type { db as Db } from '@spaces/db'
+
+type Tx = Parameters<Parameters<typeof Db.transaction>[0]>[0]
 
 /**
  * The void flow against the test database. Asserted: the original is neither updated
@@ -27,6 +30,48 @@ function pgErrorOf(
     cursor = cursor.cause
   }
   return undefined
+}
+
+/**
+ * Lose a race on purpose: `plant` writes a reversal inside a transaction that
+ * stays open until `contender` — started inside it, not awaited — is parked
+ * on that transaction's lock, then commits. The contender passed its own
+ * read before the planted row was visible, so only the unique index can
+ * refuse it. Resolves to the contender's typed failure, or 'resolved'.
+ */
+async function loseRaceTo(
+  plant: (tx: Tx) => Promise<unknown>,
+  contender: () => Effect.Effect<unknown, unknown>,
+): Promise<unknown> {
+  const { db } = await import('@spaces/db')
+  const { sql } = await import('drizzle-orm')
+  let outcome: Promise<unknown> = Promise.resolve('not started')
+  await db.transaction(async (tx) => {
+    await plant(tx)
+    const contest = { settled: false }
+    outcome = Effect.runPromise(
+      Effect.match(contender(), {
+        onFailure: (e): unknown => e,
+        onSuccess: (): unknown => 'resolved',
+      }),
+    ).finally(() => {
+      contest.settled = true
+    })
+    // Poll for the condition, not a guessed delay: another backend waiting
+    // on this transaction's id is the contender blocked on the index entry.
+    // A contender that settled without parking never will; its outcome is
+    // the answer, and the open transaction must not outlive the test.
+    while (!contest.settled) {
+      const waiting = await tx.execute<{ n: number }>(
+        sql`select count(*)::int as n from pg_locks
+            where not granted and locktype = 'transactionid'
+              and transactionid = pg_current_xact_id()::xid`,
+      )
+      if ((waiting.rows.at(0)?.n ?? 0) > 0) break
+      await new Promise((r) => setTimeout(r, 5))
+    }
+  })
+  return outcome
 }
 
 async function actorId(): Promise<string> {
@@ -289,6 +334,45 @@ describe('voidLedgerEventProgram', () => {
       .where(and(eq(mark.holdingId, built.holdingId), isNull(mark.reversesId)))
     expect(live.length).toBe(3)
   })
+
+  it('a void that loses a race to another is refused as already voided', async () => {
+    const { db } = await import('@spaces/db')
+    const { mark } = await import('@spaces/db/schema/portfolio')
+    const { eq } = await import('drizzle-orm')
+    const { voidLedgerEventProgram, AlreadyReversed, ledgerVoidMessage } =
+      await import('./reverse')
+
+    const built = await buildHolding(randomUUID().slice(0, 8))
+    const original = await addMarkRow(
+      built.holdingId,
+      built.actor,
+      '100.0000',
+      '2024-01-01',
+    )
+    const failure = await loseRaceTo(
+      (tx) =>
+        tx.insert(mark).values({
+          holdingId: built.holdingId,
+          date: '2024-01-01',
+          fairValue: '-100.0000',
+          currency: 'USD',
+          basis: 'manual',
+          reversesId: original.id,
+          createdBy: built.actor,
+        }),
+      () =>
+        voidLedgerEventProgram(built.actor, { table: 'mark', id: original.id }),
+    )
+    expect(failure).toBeInstanceOf(AlreadyReversed)
+    if (!(failure instanceof AlreadyReversed)) return
+    expect(ledgerVoidMessage(failure)).toBe('This mark has already been voided')
+
+    const reversals = await db
+      .select({ id: mark.id })
+      .from(mark)
+      .where(eq(mark.reversesId, original.id))
+    expect(reversals).toHaveLength(1)
+  })
 })
 
 describe('voidLedgerBatchProgram', () => {
@@ -370,6 +454,59 @@ describe('voidLedgerBatchProgram', () => {
       .where(eq(mark.holdingId, built.holdingId))
     // Not one new row: partial is not an outcome.
     expect(rowsAfter.length).toBe(rowsBefore.length)
+  })
+
+  it('a batch that loses a race to one member’s void is refused whole', async () => {
+    const { db } = await import('@spaces/db')
+    const { mark } = await import('@spaces/db/schema/portfolio')
+    const { eq } = await import('drizzle-orm')
+    const { voidLedgerBatchProgram, AlreadyReversed } =
+      await import('./reverse')
+
+    const built = await buildHolding(randomUUID().slice(0, 8))
+    const batchId = randomUUID()
+    // The raced member is written second, so the batch has already
+    // appended the other's reversal when the index refuses it.
+    const other = await addMarkRow(
+      built.holdingId,
+      built.actor,
+      '10.0000',
+      '2024-01-01',
+      batchId,
+    )
+    const raced = await addMarkRow(
+      built.holdingId,
+      built.actor,
+      '20.0000',
+      '2024-02-01',
+      batchId,
+    )
+    const failure = await loseRaceTo(
+      (tx) =>
+        tx.insert(mark).values({
+          holdingId: built.holdingId,
+          date: '2024-02-01',
+          fairValue: '-20.0000',
+          currency: 'USD',
+          basis: 'manual',
+          reversesId: raced.id,
+          createdBy: built.actor,
+        }),
+      () => voidLedgerBatchProgram(built.actor, batchId),
+    )
+    expect(failure).toBeInstanceOf(AlreadyReversed)
+
+    // The other member's reversal was written before the refusal: rolled back.
+    const otherReversals = await db
+      .select({ id: mark.id })
+      .from(mark)
+      .where(eq(mark.reversesId, other.id))
+    expect(otherReversals).toHaveLength(0)
+    const racedReversals = await db
+      .select({ id: mark.id })
+      .from(mark)
+      .where(eq(mark.reversesId, raced.id))
+    expect(racedReversals).toHaveLength(1)
   })
 
   it('refuses an empty batch by name', async () => {
