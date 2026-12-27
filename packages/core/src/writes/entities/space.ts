@@ -48,29 +48,31 @@ export class SpaceWriteFailed extends Schema.TaggedError<SpaceWriteFailed>()(
   { cause: Schema.Defect() },
 ) {}
 
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
+
 const query = <T>(run: () => Promise<T>) =>
   Effect.tryPromise({
     try: run,
     catch: (cause) => new SpaceWriteFailed({ cause }),
   })
 
-const readSpace = (id: string) =>
-  query(() =>
-    db
-      .select({
-        id: space.entityId,
-        name: entity.canonicalName,
-        path: space.path,
-        slug: space.slug,
-        parentId: space.parentId,
-        isSeeded: space.isSeeded,
-        archivedAt: space.archivedAt,
-      })
-      .from(space)
-      .innerJoin(entity, eq(entity.id, space.entityId))
-      .where(eq(space.entityId, id))
-      .then((rows) => rows.at(0)),
-  )
+const selectSpace = (on: Tx | typeof db, id: string) =>
+  on
+    .select({
+      id: space.entityId,
+      name: entity.canonicalName,
+      path: space.path,
+      slug: space.slug,
+      parentId: space.parentId,
+      isSeeded: space.isSeeded,
+      archivedAt: space.archivedAt,
+    })
+    .from(space)
+    .innerJoin(entity, eq(entity.id, space.entityId))
+    .where(eq(space.entityId, id))
+    .then((rows) => rows.at(0))
+
+const readSpace = (id: string) => query(() => selectSpace(db, id))
 
 /** One space's archive instant, compared in SQL so no precision is lost. */
 const archivedAtOf = (id: string) =>
@@ -199,6 +201,9 @@ export const archiveCountsProgram = Effect.fn('archiveCountsProgram')(
   },
 )
 
+/** The advisory-lock key every move holds for its transaction. */
+const TREE_LOCK = 'space-tree'
+
 export type MoveSpaceInput = {
   id: string
   /** The new parent; null moves the space to the root. */
@@ -214,17 +219,15 @@ export type MoveResult = {
 }
 
 /** True when the space or one of its ancestors is flagged sensitive. */
-const chainSensitive = (path: string) =>
-  query(() =>
-    db
-      .select({ n: sql<number>`count(*)::int` })
-      .from(space)
-      .innerJoin(entity, eq(entity.id, space.entityId))
-      .where(
-        and(sql`${space.path} @> ${path}::ltree`, eq(entity.sensitive, true)),
-      )
-      .then((rows) => (rows.at(0)?.n ?? 0) > 0),
-  )
+const chainSensitive = (tx: Tx, path: string) =>
+  tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(space)
+    .innerJoin(entity, eq(entity.id, space.entityId))
+    .where(
+      and(sql`${space.path} @> ${path}::ltree`, eq(entity.sensitive, true)),
+    )
+    .then((rows) => (rows.at(0)?.n ?? 0) > 0)
 
 /**
  * Move a space under a new parent, or to the root: one UPDATE rewrites the
@@ -243,16 +246,37 @@ export const moveSpaceProgram = Effect.fn('moveSpaceProgram')(function* (
   MoveResult,
   SpaceNotFound | MoveUnderSelf | SpaceSlugCollision | SpaceWriteFailed
 > {
-  const head = yield* readSpace(input.id)
-  if (!head) return yield* notFound(input.id)
-  const target = input.parentId ? yield* readSpace(input.parentId) : null
-  if (input.parentId && !target) return yield* notFound(input.parentId)
+  // Two moves checked against the same snapshot could each pass the
+  // under-itself check and together close a cycle; the tree-wide lock makes
+  // every move read the tree the previous one committed.
+  return yield* Effect.tryPromise({
+    try: () => db.transaction((tx) => moveLocked(tx, actorId, input)),
+    catch: (cause) =>
+      cause instanceof SpaceNotFound ||
+      cause instanceof MoveUnderSelf ||
+      cause instanceof SpaceSlugCollision
+        ? cause
+        : new SpaceWriteFailed({ cause }),
+  })
+})
+
+/** The move itself, under the space-tree lock; a refusal is thrown tagged. */
+async function moveLocked(
+  tx: Tx,
+  actorId: string,
+  input: MoveSpaceInput,
+): Promise<MoveResult> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${TREE_LOCK}))`)
+  const head = await selectSpace(tx, input.id)
+  if (!head) throw notFound(input.id)
+  const target = input.parentId ? await selectSpace(tx, input.parentId) : null
+  if (input.parentId && !target) throw notFound(input.parentId)
 
   if (
     target &&
     (target.path === head.path || target.path.startsWith(`${head.path}.`))
   ) {
-    return yield* new MoveUnderSelf({
+    throw new MoveUnderSelf({
       id: head.id,
       targetId: target.id,
       message: `${head.name} cannot move under ${target.id === head.id ? 'itself' : `its own subspace ${target.name}`}`,
@@ -262,8 +286,8 @@ export const moveSpaceProgram = Effect.fn('moveSpaceProgram')(function* (
     return { moved: false, from: head.path, to: head.path, restamp: [] }
   }
 
-  const sibling = yield* query(() =>
-    db
+  const sibling = (
+    await tx
       .select({ id: space.entityId, name: entity.canonicalName })
       .from(space)
       .innerJoin(entity, eq(entity.id, space.entityId))
@@ -273,10 +297,9 @@ export const moveSpaceProgram = Effect.fn('moveSpaceProgram')(function* (
           eq(space.slug, head.slug),
         ),
       )
-      .then((rows) => rows.at(0)),
-  )
+  ).at(0)
   if (sibling) {
-    return yield* new SpaceSlugCollision({
+    throw new SpaceSlugCollision({
       slug: head.slug,
       siblingId: sibling.id,
       siblingName: sibling.name,
@@ -285,33 +308,29 @@ export const moveSpaceProgram = Effect.fn('moveSpaceProgram')(function* (
   }
 
   const parentPath = head.path.split('.').slice(0, -1).join('.')
-  const wasSensitive = parentPath ? yield* chainSensitive(parentPath) : false
+  const wasSensitive = parentPath ? await chainSensitive(tx, parentPath) : false
   const to = target ? `${target.path}.${head.slug}` : head.slug
   // The subtree below the moved space keeps its tail; only the prefix changes.
   const keep = sql`subpath(${space.path}, nlevel(${head.path}::ltree) - 1)`
-  const restamp = yield* query(() =>
-    db.transaction(async (tx) => {
-      await tx
-        .update(space)
-        .set({
-          path: target ? sql`${target.path}::ltree || ${keep}` : keep,
-          parentId: sql`case when ${space.entityId} = ${head.id}::uuid then ${target?.id ?? null}::uuid else ${space.parentId} end`,
-        })
-        .where(sql`${space.path} <@ ${head.path}::ltree`)
-      await tx.insert(activity).values({
-        actorId,
-        verb: 'space.moved',
-        subjectEntityId: head.id,
-        objectEntityId: target?.id ?? null,
-        meta: { from: head.path, to },
-      })
-      const scope: StampScope = { kind: 'moved', spaceId: head.id }
-      await raiseSensitivity(tx, scope)
-      return wasSensitive ? stampedSensitive(tx, scope) : []
-    }),
-  )
+  await tx
+    .update(space)
+    .set({
+      path: target ? sql`${target.path}::ltree || ${keep}` : keep,
+      parentId: sql`case when ${space.entityId} = ${head.id}::uuid then ${target?.id ?? null}::uuid else ${space.parentId} end`,
+    })
+    .where(sql`${space.path} <@ ${head.path}::ltree`)
+  await tx.insert(activity).values({
+    actorId,
+    verb: 'space.moved',
+    subjectEntityId: head.id,
+    objectEntityId: target?.id ?? null,
+    meta: { from: head.path, to },
+  })
+  const scope: StampScope = { kind: 'moved', spaceId: head.id }
+  await raiseSensitivity(tx, scope)
+  const restamp = wasSensitive ? await stampedSensitive(tx, scope) : []
   return { moved: true, from: head.path, to, restamp }
-})
+}
 
 /**
  * Set or clear what belongs in a space, through the standing-line writer: a

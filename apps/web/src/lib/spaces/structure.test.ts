@@ -423,6 +423,99 @@ describe('move', () => {
   })
 })
 
+describe('concurrent moves', () => {
+  /** A move's outcome without rejecting, so a refusal can sit beside a success. */
+  const settle = (id: string, parentId: string | null) =>
+    Effect.runPromise(Effect.result(moveSpaceProgram(me, { id, parentId })))
+
+  /**
+   * Every row's path is its parent's path plus its slug, and walking up from
+   * any row reaches a root within `ids.length` hops — no cycle.
+   */
+  async function expectTreeHolds(ids: Array<string>) {
+    const rows = new Map(
+      await Promise.all(
+        ids.map(async (id) => [id, await spaceRow(id)] as const),
+      ),
+    )
+    for (const [id, row] of rows) {
+      const parent = row.parentId === null ? null : rows.get(row.parentId)
+      if (parent === undefined) throw new Error(`${id} left the set`)
+      expect(row.path).toBe(
+        parent === null ? row.slug : `${parent.path}.${row.slug}`,
+      )
+      let at: string | null = id
+      let hops = 0
+      while (at !== null && hops <= ids.length) {
+        at = rows.get(at)?.parentId ?? null
+        hops++
+      }
+      expect(at).toBeNull()
+    }
+  }
+
+  it('lets exactly one of two crossing moves through and refuses the other', async () => {
+    const names = [
+      ['Hypersonics', 'Scramjets'],
+      ['Batteries', 'Solid-state'],
+      ['Biofoundries', 'Cell lines'],
+      ['Geothermal', 'Deep drilling'],
+      ['Desalination', 'Membranes'],
+      ['Optics', 'Lidar'],
+      ['Agritech', 'Vertical farms'],
+      ['Mining', 'Asteroids'],
+    ] as const
+    for (const [left, right] of names) {
+      const a = await aSpace(left)
+      const b = await aSpace(right)
+
+      const outcomes = await Promise.all([settle(a, b), settle(b, a)])
+
+      const moved = outcomes.filter(
+        (o) => o._tag === 'Success' && o.success.moved,
+      )
+      const refused = outcomes.filter(
+        (o) => o._tag === 'Failure' && o.failure instanceof MoveUnderSelf,
+      )
+      expect([moved.length, refused.length]).toEqual([1, 1])
+      await expectTreeHolds([a, b])
+    }
+  })
+
+  it('keeps every path matching its parents under any two moves at once', async () => {
+    type Who = 'a' | 'b' | 'c'
+    const who: Array<Who> = ['a', 'b', 'c']
+    const moves = who.flatMap((mover) =>
+      [null, ...who.filter((w) => w !== mover)].map(
+        (target) => ({ mover, target }) as const,
+      ),
+    )
+    const pairs = moves.flatMap((first, i) =>
+      moves.filter((_, j) => j !== i).map((second) => [first, second] as const),
+    )
+    expect(pairs).toHaveLength(72)
+
+    for (const pair of pairs) {
+      const a = await aSpace('Fintech')
+      const ids: Record<Who, string> = {
+        a,
+        b: await aSpace('Payments', a),
+        c: await aSpace('Insurtech'),
+      }
+      const outcomes = await Promise.all(
+        pair.map((m) =>
+          settle(ids[m.mover], m.target === null ? null : ids[m.target]),
+        ),
+      )
+      for (const o of outcomes) {
+        if (o._tag === 'Failure')
+          expect(o.failure).toBeInstanceOf(MoveUnderSelf)
+      }
+      await expectTreeHolds([ids.a, ids.b, ids.c])
+    }
+  })
+})
+
 describe('the move window', () => {
   it('greys the space and its descendants with the reason and marks the parent "now here"', () => {
     const tree = [
