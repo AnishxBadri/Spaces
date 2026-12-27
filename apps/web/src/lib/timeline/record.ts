@@ -177,7 +177,7 @@ export const recordTimelineProgram = Effect.fn('recordTimelineProgram')(
       })),
     )
 
-    const facts = yield* macroFactsProgram(macros, capabilityOf)
+    const facts = yield* macroFactsProgram(macros, capabilityOf, viewer)
 
     const self = (yield* query(() =>
       db
@@ -582,6 +582,7 @@ const macroFactsProgram = Effect.fn('macroFacts')(function* (
     meta: { [k: string]: Json }
   }>,
   capabilityOf: ReadonlyMap<string, string>,
+  viewer: { id: string },
 ) {
   const objectsOf = (test: (verb: string) => boolean) => [
     ...new Set(
@@ -598,7 +599,11 @@ const macroFactsProgram = Effect.fn('macroFacts')(function* (
     docIds.length > 0
       ? yield* query(() =>
           db
-            .select({ id: document.entityId, name: document.filename })
+            .select({
+              id: document.entityId,
+              name: document.filename,
+              readable: sql<boolean>`${canReadDocumentSql(viewer.id)}`,
+            })
             .from(document)
             .where(inArray(document.entityId, docIds)),
         )
@@ -638,13 +643,14 @@ const macroFactsProgram = Effect.fn('macroFacts')(function* (
     }
     return names.length === 0 ? null : names.join(' › ')
   }
-  const docName = new Map(docs.map((d) => [d.id, d.name]))
+  const docById = new Map(docs.map((d) => [d.id, d]))
   const mergedName = new Map(merged.map((m) => [m.id, m.name]))
 
   return new Map(
     macros.map((m): [string, MacroFacts] => {
       const meta = jsonRecord(m.meta)
       const object = m.objectId
+      const doc = object === null ? undefined : docById.get(object)
       const integrationId = jsonString(meta.integrationId)
       const capability =
         integrationId === null ? undefined : capabilityOf.get(integrationId)
@@ -653,9 +659,14 @@ const macroFactsProgram = Effect.fn('macroFacts')(function* (
         {
           amount: jsonNumber(meta.amount),
           currency: jsonString(meta.currency),
+          // A file the viewer may not read names itself nowhere, its kept
+          // `meta.filename` included; a deleted file has no row to ask.
           document:
-            (object === null ? undefined : docName.get(object)) ??
-            jsonString(meta.filename),
+            doc === undefined
+              ? jsonString(meta.filename)
+              : doc.readable
+                ? (doc.name ?? jsonString(meta.filename))
+                : null,
           note: m.verb === 'note.deleted' ? jsonString(meta.title) : null,
           space:
             object !== null && m.verb.startsWith('space.')
