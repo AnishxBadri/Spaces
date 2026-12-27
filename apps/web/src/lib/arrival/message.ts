@@ -13,6 +13,7 @@ import type { Refusal } from './noise'
 import { referencedCids, sortAttachments } from './attachments'
 import type { SortedAttachments } from './attachments'
 import { stripAttachmentBodies } from './strip-mime'
+import { storableText } from './storable-text'
 
 /**
  * One fetched message → what the poll writes, or why it writes nothing.
@@ -107,7 +108,63 @@ export async function arrivalFromSource(
   )
 }
 
+/**
+ * The one door every message leaves by: each string is the sender's and
+ * lands in a `text` or `jsonb` column, so each passes `storableText`.
+ */
 export function toArrival(
+  parsed: ParsedMail,
+  opts: ArrivalOptions,
+  mime: Buffer,
+): Arrival {
+  const arrival = judgeArrival(parsed, opts, mime)
+  return arrival.kind === 'message'
+    ? { kind: 'message', message: storableMessage(arrival.message) }
+    : arrival
+}
+
+/**
+ * Every field spelled out, no spread, so a field added to `ArrivalMessage`
+ * fails to compile here until it is cleaned or said to need nothing.
+ */
+function storableMessage(m: ArrivalMessage): ArrivalMessage {
+  return {
+    messageId: storableText(m.messageId),
+    threadId: storableText(m.threadId),
+    subject: m.subject === null ? null : storableText(m.subject),
+    occurredAt: m.occurredAt,
+    from: m.from === null ? null : storableAddress(m.from),
+    forwarder: m.forwarder === null ? null : storableAddress(m.forwarder),
+    participants: m.participants.map(storableAddress),
+    to: m.to.map(storableAddress),
+    cc: m.cc.map(storableAddress),
+    bcc: m.bcc.map(storableAddress),
+    body: storableText(m.body),
+    forwarded: m.forwarded,
+    attachments: {
+      file: m.attachments.file.map((f) => ({
+        filename: storableText(f.filename),
+        mime: f.mime === null ? null : storableText(f.mime),
+        content: f.content,
+      })),
+      skipped: m.attachments.skipped.map((s) => ({
+        filename: storableText(s.filename),
+        reason: s.reason,
+      })),
+    },
+    mime: m.mime,
+  }
+}
+
+function storableAddress(a: Address): Address {
+  return {
+    email: storableText(a.email),
+    name: a.name === null ? null : storableText(a.name),
+  }
+}
+
+/** The judgement on the parsed mail, before its text is made storable. */
+function judgeArrival(
   parsed: ParsedMail,
   opts: ArrivalOptions,
   mime: Buffer,

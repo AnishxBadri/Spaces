@@ -15,7 +15,10 @@ import {
   pendingBlob,
 } from '@spaces/db/schema'
 import { activity } from '@spaces/db/schema/activity'
-import { writeIntegrationInteraction } from '@spaces/core/writes/interactions/write'
+import {
+  MAX_BODY_CHARS,
+  writeIntegrationInteraction,
+} from '@spaces/core/writes/interactions/write'
 import type { BodyVisibility } from '@spaces/core/writes/interactions/write'
 import { putBlobProgram } from '@spaces/core/writes/documents/intake'
 import { reclaimBlobIfOrphaned } from '#/lib/documents/blob-refs'
@@ -385,7 +388,9 @@ export const fileArrivalProgram = Effect.fn('fileArrival')(function* (
           ),
           body: {
             title: message.subject ?? '',
-            text: message.body,
+            // Cut here, then cleaned: a cut through an emoji leaves half
+            // of it, which jsonb refuses, and the writer's own cut is a no-op.
+            text: storableText(message.body.slice(0, MAX_BODY_CHARS)),
             authorId: ctx.authorId,
             visibility: options.visibility,
           },

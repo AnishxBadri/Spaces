@@ -781,3 +781,56 @@ describe('participants become records (SPA-86)', () => {
     expect(await graphCounts()).toEqual(first)
   })
 })
+
+describe('sender text Postgres refuses', () => {
+  const noteOf = async (messageId: string) =>
+    (
+      await db
+        .select({ subject: interaction.subject, bodyMd: note.bodyMd })
+        .from(interaction)
+        .innerJoin(note, eq(note.entityId, interaction.noteId))
+        .where(eq(interaction.messageId, messageId))
+    ).at(0)
+
+  it('files a mail with a NUL in its subject and body, and the poll goes on past it', async () => {
+    await configure()
+    server.deliver(
+      bcc({
+        messageId: 'nul-1@acme.io',
+        from: 'Jane Founder <jane@acme.io>',
+        to: 'Anish <anish@fund.example>',
+        subject: '=?utf-8?Q?Hi=00there?=',
+        body: 'Hi\u0000 Anish',
+      }),
+    )
+    server.deliver(janeMail('after-nul@acme.io'))
+
+    const outcome = await poll()
+    expect(outcome).toMatchObject({ fetched: 2, written: 2 })
+    expect(await noteOf('nul-1@acme.io')).toEqual({
+      subject: 'Hithere',
+      bodyMd: 'Hi Anish',
+    })
+    expect(await noteOf('after-nul@acme.io')).toBeDefined()
+    const box = (await db.select().from(mailbox)).at(0)
+    expect(box?.lastUid).toBe(2)
+  })
+
+  it('files a body cut at the cap through an emoji, without half of it', async () => {
+    await configure()
+    server.deliver(
+      bcc({
+        messageId: 'long@acme.io',
+        from: 'Jane Founder <jane@acme.io>',
+        to: 'Anish <anish@fund.example>',
+        subject: 'The long one',
+        body: `${'x'.repeat(199_999)}😀`,
+      }),
+    )
+
+    expect(await poll()).toMatchObject({ fetched: 1, written: 1 })
+    const stored = (await noteOf('long@acme.io'))?.bodyMd ?? ''
+    expect(stored).toBe('x'.repeat(199_999))
+    expect(() => encodeURIComponent(stored)).not.toThrow()
+  })
+})
