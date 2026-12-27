@@ -243,7 +243,7 @@ describe('a row that attaches to a company already in the space', () => {
     const receipt = await Effect.runPromise(
       loadImportReceiptProgram({ batchId, filter: 'all' }),
     )
-    expect(receipt.spaces.map((s) => [s.id, s.count])).toEqual([[fintech, 1]])
+    expect(receipt?.spaces.map((s) => [s.id, s.count])).toEqual([[fintech, 1]])
   })
 
   it('writes no second filing and names only the new one', async () => {
