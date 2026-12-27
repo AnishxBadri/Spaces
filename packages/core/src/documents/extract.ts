@@ -15,8 +15,13 @@ import { findZipMember, numbered, ooxmlRuns, unzip } from './ooxml'
  * a perfectly good photo of a term sheet.
  */
 
+/**
+ * `sniffed`: the format came from the bytes because the name and declared
+ * type said nothing. The caller records `canonicalMime(format)` so a later
+ * `detectFormat` over the row gives the same answer without the bytes.
+ */
 export type ExtractOutcome =
-  | { status: 'done'; text: string; format: Format }
+  | { status: 'done'; text: string; format: Format; sniffed: boolean }
   | { status: 'unsupported'; reason: string; format: Format | 'unknown' }
   | { status: 'failed'; reason: string; format: Format | 'unknown' }
 
@@ -64,6 +69,19 @@ const BY_MIME = new Map<string, Format>([
   ['application/json', 'text'],
 ])
 
+const CANONICAL_MIME: Record<Format, string> = {
+  pdf: 'application/pdf',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  text: 'text/plain',
+}
+
+/** The mime that `detectFormat` reads back as `format`, whatever the name. */
+export function canonicalMime(format: Format): string {
+  return CANONICAL_MIME[format]
+}
+
 /**
  * Extension wins over mime: browsers report `application/octet-stream` for
  * plenty of real .pptx files, and Gmail attachments are worse.
@@ -91,9 +109,10 @@ export async function extractDocumentText(input: {
   filename?: string | null
   mime?: string | null
 }): Promise<ExtractOutcome> {
+  const declared = detectFormat(input.filename, input.mime)
+  const sniffed = declared === null
   const format =
-    detectFormat(input.filename, input.mime) ??
-    (declaresNothing(input.mime) ? sniffFormat(input.bytes) : null)
+    declared ?? (declaresNothing(input.mime) ? sniffFormat(input.bytes) : null)
   if (!format) {
     return {
       status: 'unsupported',
@@ -114,7 +133,7 @@ export async function extractDocumentText(input: {
             : 'File contains no extractable text',
       }
     }
-    return { status: 'done', format, text }
+    return { status: 'done', format, text, sniffed }
   } catch (err) {
     return {
       status: 'failed',

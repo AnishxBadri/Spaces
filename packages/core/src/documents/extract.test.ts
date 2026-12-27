@@ -1,6 +1,12 @@
 import { strToU8, unzipSync, zipSync } from 'fflate'
 import { describe, expect, it } from 'vitest'
-import { detectFormat, extractDocumentText, sniffFormat } from './extract'
+import {
+  canonicalMime,
+  detectFormat,
+  extractDocumentText,
+  sniffFormat,
+} from './extract'
+import type { Format } from './extract'
 
 /**
  * OOXML fixtures are built here rather than committed as binaries: the
@@ -118,6 +124,38 @@ describe('detectFormat', () => {
   it('returns null when neither says anything useful', () => {
     expect(detectFormat('scan', 'image/png')).toBeNull()
     expect(detectFormat(null, null)).toBeNull()
+  })
+})
+
+const FORMATS = [
+  'pdf',
+  'docx',
+  'pptx',
+  'xlsx',
+  'text',
+] as const satisfies ReadonlyArray<Format>
+// Fails to compile when a Format is added and not listed above.
+const everyFormatListed: [Exclude<Format, (typeof FORMATS)[number]>] extends [
+  never,
+]
+  ? true
+  : false = true
+
+describe('canonicalMime', () => {
+  it('reads back as its own format under any name with no extension', () => {
+    expect(everyFormatListed).toBe(true)
+    for (const format of FORMATS) {
+      for (const name of [null, 'Orrin investor deck', 'MD', 'download.bin']) {
+        expect(detectFormat(name, canonicalMime(format))).toBe(format)
+      }
+    }
+  })
+  it('names the real registered types', () => {
+    expect(canonicalMime('pdf')).toBe('application/pdf')
+    expect(canonicalMime('pptx')).toBe(
+      'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    )
+    expect(canonicalMime('text')).toBe('text/plain')
   })
 })
 
@@ -309,6 +347,7 @@ describe('plain text', () => {
       status: 'done',
       format: 'text',
       text: 'Orbitra burn is 40k, Net 12',
+      sniffed: false,
     })
   })
 
@@ -475,16 +514,52 @@ describe('format from the bytes, when the name and declared type say nothing', (
   it('reads each fixture exactly as the correctly named file, for every silent name and type', async () => {
     for (const { bytes, named } of readable) {
       const reference = await extractDocumentText({ bytes, filename: named })
-      expect(reference.status).toBe('done')
-      expect(await extractDocumentText({ bytes })).toEqual(reference)
+      expect(reference).toMatchObject({ status: 'done', sniffed: false })
+      const sniffed = { ...reference, sniffed: true }
+      expect(await extractDocumentText({ bytes })).toEqual(sniffed)
       for (const filename of silentNames) {
         for (const mime of silentMimes) {
           expect(await extractDocumentText({ bytes, filename, mime })).toEqual(
-            reference,
+            sniffed,
           )
         }
       }
     }
+  })
+
+  it('records a type that reads the file back the same way without its bytes', async () => {
+    for (const { bytes } of readable) {
+      for (const filename of silentNames) {
+        const out = await extractDocumentText({ bytes, filename, mime: null })
+        if (out.status !== 'done') throw new Error(`${filename}: ${out.status}`)
+        expect(out.sniffed).toBe(true)
+        const recorded = canonicalMime(out.format)
+        expect(detectFormat(filename, recorded)).toBe(out.format)
+        // Read again under the recorded type: declared now, same text.
+        expect(
+          await extractDocumentText({ bytes, filename, mime: recorded }),
+        ).toEqual({ ...out, sniffed: false })
+      }
+    }
+  })
+
+  it('says a format from the name or a specific type was declared, not sniffed', async () => {
+    for (const { bytes, named } of readable) {
+      expect(
+        await extractDocumentText({
+          bytes,
+          filename: named,
+          mime: 'application/octet-stream',
+        }),
+      ).toMatchObject({ status: 'done', sniffed: false })
+    }
+    expect(
+      await extractDocumentText({
+        bytes: strToU8('Orrin board notes'),
+        filename: 'Orrin notes',
+        mime: 'text/plain; charset=utf-8',
+      }),
+    ).toMatchObject({ status: 'done', format: 'text', sniffed: false })
   })
 
   it('gives the same outcome on a second run', async () => {

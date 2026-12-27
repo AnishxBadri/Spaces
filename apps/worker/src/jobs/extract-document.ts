@@ -14,7 +14,10 @@ import {
 import { attachmentPointerOf } from '#web/lib/arrival/attachment-pointer'
 import { storage } from '@spaces/core/writes/storage'
 import { linkTermMentionsInTx } from '#web/lib/glossary/link-terms'
-import { extractDocumentText } from '@spaces/core/documents/extract'
+import {
+  canonicalMime,
+  extractDocumentText,
+} from '@spaces/core/documents/extract'
 import { QUEUES } from '@spaces/core/queue/names'
 import { causeText } from '../cause-text'
 import { JobContext, JobPermanent, JobRetryable } from '../run-job'
@@ -172,12 +175,15 @@ export class ExtractionStore extends Context.Service<
     >
     /**
      * Lands only while the row names `sha` or no bytes at all; true when a
-     * row took it.
+     * row took it. A non-null `mime` is recorded in the same write, so the
+     * row never holds the text without the type it was read as; null leaves
+     * the column alone.
      */
     readonly markExtracted: (
       documentId: string,
       sha: string,
       text: string,
+      mime: string | null,
     ) => Effect.Effect<boolean, StoreUnavailable>
     /**
      * As `markExtracted`; a null `sha` is a verdict about the row, not about
@@ -247,7 +253,7 @@ export class ExtractionStore extends Context.Service<
         }),
       mailBytes: (documentId) =>
         mailBytesOf(documentId).pipe(Effect.provide(MailAttachments.layer)),
-      markExtracted: (documentId, sha, text) =>
+      markExtracted: (documentId, sha, text, mime) =>
         Effect.tryPromise({
           try: () =>
             db.transaction(async (tx) => {
@@ -262,6 +268,7 @@ export class ExtractionStore extends Context.Service<
                   extractionStatus: 'done',
                   extractionError: null,
                   extractedAt: new Date(),
+                  ...(mime === null ? {} : { mime }),
                 })
                 .where(stillNames(documentId, sha))
                 .returning({ id: document.entityId })
@@ -505,7 +512,18 @@ const program = Effect.fn('extractDocument')(function* (
     })
   }
 
-  if (!(yield* store.markExtracted(documentId, read.sha, outcome.text)))
+  // A format found in the bytes is recorded as the row's type, so every
+  // reader's `detectFormat(filename, mime)` agrees with this read; a declared
+  // one is the provider's own statement and is never rewritten.
+  const recordMime = outcome.sniffed ? canonicalMime(outcome.format) : null
+  if (
+    !(yield* store.markExtracted(
+      documentId,
+      read.sha,
+      outcome.text,
+      recordMime,
+    ))
+  )
     return yield* superseded(documentId, read.sha)
   // The success path's one hand-off: every follow-on lane is enqueued by
   // `onDocumentExtracted`, never from this job.

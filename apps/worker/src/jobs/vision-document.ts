@@ -221,7 +221,7 @@ const program = Effect.fn('visionDocument')(function* (
   // write to a document.
   const text = visionText(sections)
   // A row moved to other bytes mid-read belongs to their extraction.
-  if (!(yield* store.markExtracted(documentId, doc.blobSha, text))) return
+  if (!(yield* store.markExtracted(documentId, doc.blobSha, text, null))) return
   yield* store.onExtracted(documentId)
   yield* store.settleBytes(documentId)
   console.log(
