@@ -96,7 +96,11 @@ beforeEach(async () => {
   mailbox = { integrationId: row.id, connectionId: connection.id }
 })
 
-const sync = (m: FakeGmailMessage, labels: ReadonlyArray<string> = ['Inbox']) =>
+const sync = (
+  m: FakeGmailMessage,
+  labels: ReadonlyArray<string> = ['Inbox'],
+  snippet?: string,
+) =>
   Effect.runPromise(
     logSyncedEmailProgram(
       { integrationId: mailbox.integrationId },
@@ -105,6 +109,7 @@ const sync = (m: FakeGmailMessage, labels: ReadonlyArray<string> = ['Inbox']) =>
         raw: Buffer.from(renderMessage(m)),
         receivedAt: new Date(m.receivedAt),
         labels,
+        ...(snippet === undefined ? {} : { snippet }),
       },
     ),
   )
@@ -242,6 +247,25 @@ describe('a synced message', () => {
     )
     // A Bcc address no record holds is never made into one.
     expect(await companyOf('new.example')).toBeNull()
+  })
+
+  it('is filed when its preview was cut through an emoji, keeping the text before it', async () => {
+    const m = message()
+    const cut = ('x'.repeat(79) + '😀').slice(0, 80)
+    const result = await sync(m, ['Inbox'], cut)
+    expect(result.outcome).toBe('created')
+    const row = await rowOf(m.messageId ?? '')
+    expect(row).not.toBeNull()
+    expect(row?.meta).toMatchObject({ kind: 'email', snippet: 'x'.repeat(79) })
+  })
+
+  it('keeps a whole emoji in its preview and drops a NUL', async () => {
+    const m = message()
+    expect((await sync(m, ['Inbox'], 'Q3 😀 closed\u0000 ahead')).outcome).toBe(
+      'created',
+    )
+    const row = await rowOf(m.messageId ?? '')
+    expect(row?.meta).toMatchObject({ snippet: 'Q3 😀 closed ahead' })
   })
 
   it('is refused when it was received before the mailbox was connected', async () => {

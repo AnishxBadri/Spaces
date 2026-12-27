@@ -24,6 +24,7 @@ import type { EmailMeta } from '@spaces/db/schema'
 import type { Address } from './forwarded'
 import type { ArrivalMessage } from './message'
 import { participantRecordsProgram } from './participant-records'
+import { storableText } from './storable-text'
 import {
   NO_ATTACHMENTS,
   fileAttachmentsProgram,
@@ -117,6 +118,8 @@ export function emailMetaOf(
   snippet?: string,
   sentAs?: string,
 ): EmailMeta {
+  // A preview jsonb refuses would lose the whole row, not just the preview.
+  const preview = snippet === undefined ? '' : storableText(snippet).trim()
   return {
     kind: 'email',
     from: message.from?.email ?? '',
@@ -128,7 +131,7 @@ export function emailMetaOf(
     date: message.occurredAt.toISOString(),
     mime_blob_sha: mimeBlobSha,
     ...(labels === null ? {} : { labels: [...labels] }),
-    ...(snippet === undefined ? {} : { snippet }),
+    ...(preview === '' ? {} : { snippet: preview }),
     ...(sentAs === undefined ? {} : { sent_as: sentAs }),
   }
 }
