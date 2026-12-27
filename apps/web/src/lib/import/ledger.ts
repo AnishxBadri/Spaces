@@ -35,9 +35,9 @@ import {
   ImportFailed,
   ImportNotFound,
   ImportRefused,
-  clearPlan,
   commitStarted,
 } from './stage'
+import { changeMapping } from './mapping'
 import type {
   CompanyTarget,
   LedgerCompanyReport,
@@ -125,18 +125,6 @@ const editableLedger = Effect.fn('editableLedger')(function* (
   return batch
 })
 
-/** Every mapping write clears the plan, as in records mode. */
-const writeMapping = (batchId: string, mapping: Mapping) =>
-  query(() =>
-    db.transaction(async (tx) => {
-      await tx
-        .update(importBatch)
-        .set({ mapping })
-        .where(eq(importBatch.id, batchId))
-      await clearPlan(tx, batchId)
-    }),
-  )
-
 // ---------------------------------------------------------------------------
 // The company lookup
 // ---------------------------------------------------------------------------
@@ -216,8 +204,13 @@ export const beginLedgerMappingProgram = Effect.fn('beginLedgerMappingProgram')(
     const width = widthOf(batch, rows)
     if (batch.mapping !== null) return fitMapping(batch.mapping, width)
     const headers = batch.header ?? Array.from({ length: width }, () => '')
-    const mapping = fitMapping(autoMapLedger(headers), width)
-    yield* writeMapping(batchId, mapping)
+    const guess = fitMapping(autoMapLedger(headers), width)
+    // A Continue that lost the race to another keeps the mapping it wrote.
+    const { mapping } = yield* changeMapping(batchId, (locked) =>
+      locked === null
+        ? { kind: 'write', mapping: guess, replaced: [] }
+        : { kind: 'keep', mapping: locked },
+    )
     return mapping
   },
 )
@@ -240,14 +233,23 @@ export const mapLedgerFieldProgram = Effect.fn('mapLedgerFieldProgram')(
     field: LedgerField
     column: number | null
   }): Effect.fn.Return<{ replaced: Array<Replaced> }, ImportFailure> {
-    const { width, mapping } = yield* mappedLedger(input.batchId)
+    const { width } = yield* mappedLedger(input.batchId)
     if (input.column !== null && (input.column < 0 || input.column >= width))
       return yield* new ImportRefused({
         reason: 'That column is not in the sheet',
       })
-    const out = assignLedgerField(mapping, input.field, input.column)
-    yield* writeMapping(input.batchId, out.mapping)
-    return { replaced: out.replaced }
+    const { column } = input
+    const { replaced } = yield* changeMapping(input.batchId, (locked) => {
+      if (locked === null)
+        return { kind: 'refuse', reason: 'Continue to the mapping step first' }
+      if (column !== null && column >= locked.length)
+        return { kind: 'refuse', reason: 'That column is not in the sheet' }
+      return {
+        kind: 'write',
+        ...assignLedgerField(locked, input.field, column),
+      }
+    })
+    return { replaced }
   },
 )
 
@@ -257,10 +259,15 @@ export const setLedgerDecisionProgram = Effect.fn('setLedgerDecisionProgram')(
     batchId: string
     decision: LedgerDecision
   }): Effect.fn.Return<void, ImportFailure> {
-    const { mapping } = yield* mappedLedger(input.batchId)
-    const out = applyLedgerDecision(mapping, input.decision)
-    if (!out.ok) return yield* new ImportRefused({ reason: out.reason })
-    yield* writeMapping(input.batchId, out.mapping)
+    yield* mappedLedger(input.batchId)
+    yield* changeMapping(input.batchId, (locked) => {
+      if (locked === null)
+        return { kind: 'refuse', reason: 'Continue to the mapping step first' }
+      const out = applyLedgerDecision(locked, input.decision)
+      return out.ok
+        ? { kind: 'write', mapping: out.mapping, replaced: [] }
+        : { kind: 'refuse', reason: out.reason }
+    })
   },
 )
 

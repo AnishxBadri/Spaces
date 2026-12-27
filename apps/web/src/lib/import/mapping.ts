@@ -1,5 +1,5 @@
 import { Effect } from 'effect'
-import { asc, eq } from 'drizzle-orm'
+import { and, asc, eq, isNotNull, or } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { importBatch, importRow } from '@spaces/db/schema'
 import { importObjectOf } from '@spaces/core/writes/import/registry'
@@ -36,6 +36,7 @@ import {
 import { liveImportSpaces } from './filings'
 import { labelPicksProgram } from './label-picks'
 import {
+  COMMITTING,
   ImportFailed,
   ImportNotFound,
   ImportRefused,
@@ -209,21 +210,118 @@ const fillSpaceLabels = Effect.fn('fillSpaceLabels')(function* (
 })
 
 /**
- * Every mapping write. The plan is computed from the mapping, so the write
- * that changes the mapping clears every row's plan and verdict and returns
- * the batch to `staged`, in one transaction — the preview is
- * recomputed on Continue and a stale verdict is never shown.
+ * What a mapping change makes of the mapping it finds under the lock: a
+ * mapping to write (and the columns it took targets from), the mapping left
+ * as it is, or a refusal.
  */
-const writeMapping = (batchId: string, mapping: Mapping) =>
-  query(() =>
-    db.transaction(async (tx) => {
+export type MappingStep =
+  | { kind: 'write'; mapping: Mapping; replaced: Array<Replaced> }
+  | { kind: 'keep'; mapping: Mapping }
+  | { kind: 'refuse'; reason: string }
+
+type Locked =
+  | { kind: 'missing' }
+  | { kind: 'refuse'; reason: string }
+  | { kind: 'done'; mapping: Mapping; replaced: Array<Replaced> }
+
+/**
+ * The only way a batch's mapping changes. `step` runs on the mapping read
+ * under the batch's row lock, fitted to the sheet's width (null before the
+ * mapping step), so two changes that overlap each build on the other's
+ * write instead of erasing it. Anything slow — the rows, the live spaces, a
+ * model call — is the caller's to do before, never while the lock is held.
+ * The plan is computed from the mapping, so the write clears every row's
+ * plan and verdict and returns the batch to `staged` in the same
+ * transaction: a stale verdict is never shown.
+ */
+export const changeMapping = Effect.fn('changeMapping')(function* (
+  batchId: string,
+  step: (locked: Mapping | null) => MappingStep,
+): Effect.fn.Return<
+  { mapping: Mapping; replaced: Array<Replaced> },
+  ImportFailure
+> {
+  const out = yield* query(() =>
+    db.transaction(async (tx): Promise<Locked> => {
+      const batch = (
+        await tx
+          .select({
+            status: importBatch.status,
+            header: importBatch.header,
+            mapping: importBatch.mapping,
+          })
+          .from(importBatch)
+          .where(eq(importBatch.id, batchId))
+          .for('update')
+      ).at(0)
+      if (!batch) return { kind: 'missing' }
+      // The refusals `editableBatch` gives, again under the lock: the batch
+      // may have been committed, or its commit begun, since it was read.
+      if (batch.status !== 'staged' && batch.status !== 'planned')
+        return {
+          kind: 'refuse',
+          reason: `This import is ${batch.status} and can no longer change`,
+        }
+      if (batch.status === 'planned') {
+        const reached = await tx
+          .select({ rowNum: importRow.rowNum })
+          .from(importRow)
+          .where(
+            and(
+              eq(importRow.batchId, batchId),
+              or(isNotNull(importRow.entityId), isNotNull(importRow.error)),
+            ),
+          )
+          .limit(1)
+        if (reached.length > 0) return { kind: 'refuse', reason: COMMITTING }
+      }
+      const width =
+        batch.header?.length ??
+        (
+          await tx
+            .select({ cells: importRow.cells })
+            .from(importRow)
+            .where(eq(importRow.batchId, batchId))
+            .orderBy(asc(importRow.rowNum))
+            .limit(1)
+        ).at(0)?.cells.length ??
+        0
+      const next = step(
+        batch.mapping === null ? null : fitMapping(batch.mapping, width),
+      )
+      if (next.kind === 'refuse') return next
+      if (next.kind === 'keep')
+        return { kind: 'done', mapping: next.mapping, replaced: [] }
       await tx
         .update(importBatch)
-        .set({ mapping })
+        .set({ mapping: next.mapping })
         .where(eq(importBatch.id, batchId))
       await clearPlan(tx, batchId)
+      return { kind: 'done', mapping: next.mapping, replaced: next.replaced }
     }),
   )
+  if (out.kind === 'missing') return yield* new ImportNotFound()
+  if (out.kind === 'refuse')
+    return yield* new ImportRefused({ reason: out.reason })
+  return { mapping: out.mapping, replaced: out.replaced }
+})
+
+/** The refusal for a change that needs the mapping step entered. */
+const NOT_ENTERED: MappingStep = {
+  kind: 'refuse',
+  reason: 'Continue to the mapping step first',
+}
+
+/** A column's change, refused when the sheet has no such column. */
+function inSheet(
+  mapping: Mapping,
+  column: number,
+  change: () => MappingStep,
+): MappingStep {
+  return column < 0 || column >= mapping.length
+    ? { kind: 'refuse', reason: 'That column is not in the sheet' }
+    : change()
+}
 
 // ---------------------------------------------------------------------------
 // Enter
@@ -248,8 +346,13 @@ export const beginImportMappingProgram = Effect.fn('beginImportMappingProgram')(
       autoMap(headers, object.registry, { spaces: hasSpaces }),
       width,
     )
-    const mapping = yield* fillSpaceLabels(batchId, guess, null, asker)
-    yield* writeMapping(batchId, mapping)
+    const filled = yield* fillSpaceLabels(batchId, guess, null, asker)
+    // A Continue that lost the race to another keeps the mapping it wrote.
+    const { mapping } = yield* changeMapping(batchId, (locked) =>
+      locked === null
+        ? { kind: 'write', mapping: filled, replaced: [] }
+        : { kind: 'keep', mapping: locked },
+    )
     return mapping
   },
 )
@@ -322,19 +425,25 @@ export const mapImportColumnProgram = Effect.fn('mapImportColumnProgram')(
       })
     const refusal = offered(input.target, object.registry)
     if (refusal) return yield* new ImportRefused({ reason: refusal })
-    const out = assignColumn(
-      fitMapping(batch.mapping, width),
-      input.column,
-      input.target,
-    )
-    const mapping = yield* fillSpaceLabels(
+    // The column's final target, label fill and AI picks included, before
+    // the lock: the fill reads only this column's cells, so it does not
+    // depend on what the other columns hold by the time it is written.
+    const filled = yield* fillSpaceLabels(
       input.batchId,
-      out.mapping,
+      assignColumn(fitMapping(batch.mapping, width), input.column, input.target)
+        .mapping,
       input.column,
       input.asker ?? null,
     )
-    yield* writeMapping(input.batchId, mapping)
-    return { mapping, replaced: out.replaced }
+    const target = filled[input.column]
+    return yield* changeMapping(input.batchId, (locked) =>
+      locked === null
+        ? NOT_ENTERED
+        : inSheet(locked, input.column, () => ({
+            kind: 'write',
+            ...assignColumn(locked, input.column, target),
+          })),
+    )
   },
 )
 
@@ -358,18 +467,29 @@ export const spaceLabelOf = Effect.fn('spaceLabelOf')(function* (
   const { batch } = yield* mappableBatch(input.batchId)
   const width = columnCountOf(batch, yield* firstRowWidth(input.batchId))
   const mapping = fitMapping(batch.mapping ?? [], width)
-  const target = mapping.at(input.column)
-  if (target?.target !== 'spaces')
-    return yield* new ImportRefused({
-      reason: 'That column does not map to Spaces',
-    })
-  const key = labelKey(input.label)
-  if (!Object.hasOwn(target.labels, key))
-    return yield* new ImportRefused({
-      reason: `"${input.label}" is not a label in that column`,
-    })
-  return { mapping, key }
+  const found = spaceLabelIn(mapping, input.column, input.label)
+  if (found.kind === 'refuse')
+    return yield* new ImportRefused({ reason: found.reason })
+  return { mapping, key: found.key }
 })
+
+/** `label`'s key when `column` of `mapping` maps to Spaces and holds it. */
+function spaceLabelIn(
+  mapping: Mapping,
+  column: number,
+  label: string,
+): { kind: 'found'; key: string } | { kind: 'refuse'; reason: string } {
+  const target = mapping.at(column)
+  if (target?.target !== 'spaces')
+    return { kind: 'refuse', reason: 'That column does not map to Spaces' }
+  const key = labelKey(label)
+  if (!Object.hasOwn(target.labels, key))
+    return {
+      kind: 'refuse',
+      reason: `"${label}" is not a label in that column`,
+    }
+  return { kind: 'found', key }
+}
 
 /**
  * The label panel's one write: a label of a `spaces` column takes a live
@@ -380,7 +500,7 @@ export const pickImportSpaceLabelProgram = Effect.fn(
 )(function* (
   input: PickSpaceLabelInput,
 ): Effect.fn.Return<Mapping, ImportFailure> {
-  const { mapping, key } = yield* spaceLabelOf(input)
+  yield* spaceLabelOf(input)
   if (
     input.spaceId !== null &&
     !(yield* liveImportSpaces()).some((s) => s.id === input.spaceId)
@@ -388,11 +508,20 @@ export const pickImportSpaceLabelProgram = Effect.fn(
     return yield* new ImportRefused({
       reason: 'That space is archived or no longer exists',
     })
-  const next = mapping.map((t, i) =>
-    i === input.column ? pickSpaceLabel(t, key, input.spaceId) : t,
-  )
-  yield* writeMapping(input.batchId, next)
-  return next
+  // Checked again under the lock: the column may have been remapped since.
+  const { mapping } = yield* changeMapping(input.batchId, (locked) => {
+    const current = locked ?? []
+    const found = spaceLabelIn(current, input.column, input.label)
+    if (found.kind === 'refuse') return found
+    return {
+      kind: 'write',
+      mapping: current.map((t, i) =>
+        i === input.column ? pickSpaceLabel(t, found.key, input.spaceId) : t,
+      ),
+      replaced: [],
+    }
+  })
+  return mapping
 })
 
 export type CreateImportAttributeInput = {
@@ -452,12 +581,14 @@ export const createImportAttributeProgram = Effect.fn(
           dateOrder: input.dateOrder,
         }
       : { target: 'attribute', attributeId: created.id }
-  const out = assignColumn(
-    fitMapping(batch.mapping, width),
-    input.column,
-    target,
+  const out = yield* changeMapping(input.batchId, (locked) =>
+    locked === null
+      ? NOT_ENTERED
+      : inSheet(locked, input.column, () => ({
+          kind: 'write',
+          ...assignColumn(locked, input.column, target),
+        })),
   )
-  yield* writeMapping(input.batchId, out.mapping)
   return { ...out, attributeId: created.id }
 })
 
