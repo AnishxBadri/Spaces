@@ -1,5 +1,6 @@
 import { Effect } from 'effect'
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
 import { db } from '@spaces/db'
 import {
   entity,
@@ -69,6 +70,7 @@ const byName = (a: SpaceLine, b: SpaceLine) =>
 export const loadPreviewSpaces = Effect.fn('loadPreviewSpaces')(function* (
   batchId: string,
 ): Effect.fn.Return<PreviewSpaces | null, ImportFailed> {
+  const into = alias(importRow, 'into_row')
   const rows = yield* query(() =>
     db
       .select({ rowNum: importRow.rowNum, plan: importRow.plan })
@@ -76,7 +78,8 @@ export const loadPreviewSpaces = Effect.fn('loadPreviewSpaces')(function* (
       .where(
         and(
           eq(importRow.batchId, batchId),
-          sql`(jsonb_exists(${importRow.plan}, 'spaces') or jsonb_exists(${importRow.plan}, 'unmappedLabels'))`,
+          // Every link of a mergedInto chain is read, so a folded row's space lands even when its landing row names none.
+          sql`(jsonb_exists(${importRow.plan}, 'spaces') or jsonb_exists(${importRow.plan}, 'unmappedLabels') or jsonb_exists(${importRow.plan}, 'mergedInto') or ${importRow.rowNum} in (select (${into.plan} ->> 'mergedInto')::int from ${importRow} as "into_row" where ${into.batchId} = ${batchId} and jsonb_exists(${into.plan}, 'mergedInto')))`,
         ),
       ),
   )

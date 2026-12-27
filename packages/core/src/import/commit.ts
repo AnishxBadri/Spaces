@@ -1,3 +1,4 @@
+import { resolveLanding } from './landing'
 import { isLedgerPlan } from './ledger'
 import { ledgerOutcomeParts } from './ledger-commit'
 import type {
@@ -65,14 +66,15 @@ export function foldMerged(
 ): Map<number, { plan: RowPlan; folded: Array<number> }> {
   const byTarget = new Map<number, Array<{ rowNum: number; plan: RowPlan }>>()
   const sorted = [...rows].sort((a, b) => a.rowNum - b.rowNum)
+  const landing = resolveLanding(sorted)
   for (const row of sorted) {
-    const into = row.plan.mergedInto
-    if (row.plan.verdict !== 'merged' || into === undefined) continue
+    const into = landing.get(row.rowNum)
+    if (into === undefined || into === row.rowNum) continue
     byTarget.set(into, [...(byTarget.get(into) ?? []), row])
   }
   const out = new Map<number, { plan: RowPlan; folded: Array<number> }>()
   for (const row of sorted) {
-    if (row.plan.verdict !== 'attach' && row.plan.verdict !== 'create') continue
+    if (landing.get(row.rowNum) !== row.rowNum) continue
     const folded = byTarget.get(row.rowNum) ?? []
     out.set(row.rowNum, {
       plan: foldInto(

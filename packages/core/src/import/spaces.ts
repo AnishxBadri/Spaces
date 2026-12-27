@@ -1,5 +1,6 @@
 import { splitImportList } from '@spaces/sdk/import-grid'
 import { slugifyAttributeName } from '../attributes/registry'
+import { resolveLanding } from './landing'
 import type { ColumnTarget, Mapping, RowPlan } from '@spaces/db/schema/import'
 
 /**
@@ -164,8 +165,6 @@ export type SpaceTally = {
   unmatched: number
 }
 
-const LANDS = new Set(['attach', 'create', 'merged'])
-
 /**
  * The preview's per-space count. A merged row files its survivor's record,
  * so a space counts each landing record once.
@@ -174,13 +173,14 @@ export function tallySpaces(
   rows: ReadonlyArray<{ rowNum: number; plan: RowPlan }>,
 ): SpaceTally {
   const records = new Map<string, Set<number>>()
+  const landing = resolveLanding(rows)
   let unmatched = 0
   for (const { rowNum, plan } of rows) {
-    if (!LANDS.has(plan.verdict)) continue
+    const record = landing.get(rowNum)
+    if (record === undefined) continue
     const spaces = plan.spaces ?? []
     if (spaces.length === 0 && (plan.unmappedLabels ?? []).length > 0)
       unmatched += 1
-    const record = plan.mergedInto ?? rowNum
     for (const id of spaces)
       records.set(id, (records.get(id) ?? new Set()).add(record))
   }
