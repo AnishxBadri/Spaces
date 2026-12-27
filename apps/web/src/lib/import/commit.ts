@@ -12,6 +12,7 @@ import {
 } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import {
+  activity,
   entity,
   importBatch,
   importRow,
@@ -22,6 +23,7 @@ import {
   coreKindOf,
   IDENTITY_KEY_ATTRIBUTES,
 } from '@spaces/core/attributes/registry'
+import { isNamePart } from '@spaces/core/attributes/person-name'
 import { fitMapping } from '@spaces/core/import/mapping'
 import {
   commitOutcomeOf,
@@ -46,6 +48,7 @@ import {
   sweepRecordName,
 } from '@spaces/core/writes/attributes/object-registry'
 import { enqueueSourceEmbed } from '#/lib/ai/enqueue-embed'
+import { companyName } from '#/lib/arrival/participants'
 import { birthDealProgram } from '#/lib/deals/birth'
 import { emitDomainEvent } from '#/lib/events/emit'
 import { recordPath } from '#/lib/record-path'
@@ -400,6 +403,35 @@ async function fileRecord(
   return filed
 }
 
+/** A name as the placeholder test compares it: trimmed, spaces collapsed, case-folded. */
+const foldName = (name: string): string =>
+  name.trim().replace(/\s+/g, ' ').toLowerCase()
+
+/**
+ * Whether a name was only made from a key the row carries: the normalised key
+ * itself, as a record born on its key alone is named, or — when
+ * `labelCounts` — a domain's first label, as mail names the company it
+ * makes. The label alone cannot tell a machine's name from a chosen one, so
+ * the caller says whether the record's provenance makes it a placeholder.
+ */
+function isKeyPlaceholder(
+  name: string,
+  identity: Partial<Record<CoreIdentityKey, string>>,
+  labelCounts: boolean,
+): boolean {
+  const folded = foldName(name)
+  for (const [key, value] of Object.entries(identity)) {
+    if (folded === foldName(value)) return true
+    if (
+      labelCounts &&
+      key === 'domain' &&
+      folded === foldName(companyName(value))
+    )
+      return true
+  }
+  return false
+}
+
 /**
  * One row, inside its transaction: the record and its values, then its
  * filings — of the record, or of a deal's company.
@@ -498,13 +530,46 @@ async function writeRecord(
     if (out.sweepName !== null)
       after.push(resolveSweep(out.entityId, out.sweepName))
     if (out.action === 'attached') {
-      // The birth values ride the create; an attach writes them here.
+      const held = (
+        await tx
+          .select({
+            name: entity.canonicalName,
+            sourceClass: entity.sourceClass,
+            renamed: sql<boolean>`exists (select 1 from ${activity} where ${activity.subjectEntityId} = ${out.entityId} and ${activity.verb} = 'renamed')`,
+          })
+          .from(entity)
+          .where(eq(entity.id, out.entityId))
+      ).at(0)
+      // A domain-label name is a machine's only while no person stood
+      // behind it: born by a lane other than the app or a sheet, never
+      // renamed since.
+      const machineNamed =
+        held !== undefined &&
+        held.sourceClass !== 'manual' &&
+        held.sourceClass !== 'import' &&
+        !held.renamed
+      // A sheet's First and Last columns already rename a person through
+      // the patch; passing the join as well would re-split it on its last
+      // space. A row whose name is itself made from the key, in any case or
+      // spacing, is no better than the name held, and that covers a row
+      // restating the held placeholder too.
+      const rename =
+        plan.name !== null &&
+        held !== undefined &&
+        !Object.keys(values).some(isNamePart) &&
+        !isKeyPlaceholder(plan.name, plan.identity, true) &&
+        isKeyPlaceholder(held.name, plan.identity, machineNamed)
+          ? plan.name
+          : null
+      // The birth values ride the create; an attach writes them here, and a
+      // name the row knows replaces one made from the key.
       const set = await setValuesInTx(tx, {
         entityId: out.entityId,
         patch: values,
         actor,
         source: 'import',
         batchId: ctx.batchId,
+        ...(rename !== null ? { name: rename } : {}),
       })
       after.push(reembedAll(set.reembed))
     }
