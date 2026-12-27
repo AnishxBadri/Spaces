@@ -157,8 +157,19 @@ export const auth = betterAuth({
       },
     },
   },
-  plugins: [
-    admin({ defaultRole: 'member', adminRoles: ['admin'] }),
-    tanstackStartCookies(),
-  ],
+  plugins: [banCheckOnly(), tanstackStartCookies()],
 })
+
+/**
+ * The admin plugin for its schema and its refusal of a banned user's session,
+ * with every endpoint it defines dropped. Those endpoints (impersonate, set a
+ * password, set a role, list a user's sessions, ...) would bypass the guards
+ * in the app's own member server fns, so none exists over HTTP or on
+ * `auth.api`; an endpoint a later version adds is dropped with the rest.
+ */
+function banCheckOnly() {
+  return {
+    ...admin({ defaultRole: 'member', adminRoles: ['admin'] }),
+    endpoints: {},
+  }
+}
