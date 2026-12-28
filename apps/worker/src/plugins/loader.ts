@@ -11,7 +11,7 @@ import {
   SchemaIssue,
   SchemaParser,
 } from 'effect'
-import { and, eq, isNull, notLike } from 'drizzle-orm'
+import { and, eq, isNull, notLike, sql } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { integration } from '@spaces/db/schema'
 import type { IntegrationManifest } from '@spaces/db/schema/integrations'
@@ -397,8 +397,10 @@ const mark = (
       db
         .update(integration)
         .set({
-          status: next.status,
-          lastError: next.lastError,
+          // A trip that committed after `row` was read stands: only a reset
+          // takes a row out of the breaker's `disabled`.
+          status: sql`case when ${integration.status} = 'disabled' then ${integration.status} else ${next.status}::integration_status end`,
+          lastError: sql`case when ${integration.status} = 'disabled' then ${integration.lastError} else ${next.lastError} end`,
           manifest,
           upgradeMigrated,
         })

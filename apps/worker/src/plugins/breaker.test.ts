@@ -381,6 +381,42 @@ describe('five failures in a row trip the breaker', () => {
   )
 
   it(
+    'a reload that read the rows before the trip does not wire it again; one after a reset does',
+    async () => {
+      const companyId = await seedCompany()
+      const root = newPluginsRoot()
+      install(root, 'throws')
+      const throws = await row('throws')
+      const { host } = await boot(root)
+      // A reconnect's reload of every plugin, whose read lands before the trip.
+      const { loaded: stale } = await load(root)
+
+      for (let i = 0; i < 5; i++) await run(BOOM, { entityId: companyId })
+      expect((await rowOf(throws.id)).status).toBe('disabled')
+      await waitFor(
+        () => host.granted(throws.id, 'boom'),
+        (granted) => granted === null,
+      )
+
+      const verdicts = await Effect.runPromise(host.wire(stale))
+      expect(verdicts.map((v) => [v.id, v.status])).toEqual([
+        ['throws', 'disabled'],
+      ])
+      expect(host.granted(throws.id, 'boom')).toBeNull()
+      expect(await unworked(BOOM, { entityId: companyId })).toBe('created')
+
+      // The operator's reset: the same stale read now wires it.
+      await reset(throws.id)
+      const again = await Effect.runPromise(host.wire(stale))
+      expect(again.map((v) => [v.id, v.status])).toEqual([
+        ['throws', 'enabled'],
+      ])
+      expect(host.granted(throws.id, 'boom')).not.toBeNull()
+    },
+    SLOW,
+  )
+
+  it(
     'four failures, a success, then one failure does not trip it',
     async () => {
       const companyId = await seedCompany()
