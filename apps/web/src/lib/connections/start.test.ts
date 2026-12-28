@@ -23,7 +23,7 @@ import {
 } from '@spaces/core/writes/connections/pkce'
 import { verifyState } from '@spaces/core/writes/connections/state'
 import { FIXTURE_ACTOR } from '../../../vitest.seed'
-import { connectStartProgram, handleConnectStart } from './start'
+import { connectStartProgram, handleConnectStart, sitePath } from './start'
 import type { ProviderTable } from './start'
 
 /**
@@ -279,12 +279,52 @@ describe('refusals', () => {
       '//evil.example/x',
       '/\\evil.example',
       'settings',
+      // Dot segments that normalise to a protocol-relative `//host`.
+      '/.//evil.example/x',
+      '/a/..//evil.example',
+      '/%2e//evil.example',
+      '/./\\evil.example',
     ]) {
       const response = await start(
         'google',
         `product=drive&return=${encodeURIComponent(ret)}`,
       )
       expect(response.status, ret).toBe(400)
+    }
+  })
+})
+
+describe('sitePath', () => {
+  // Every string of up to four of these pieces: the characters a URL parser
+  // folds, decodes or drops on the way to a path.
+  const PIECES = [
+    '/',
+    '\\',
+    '.',
+    '..',
+    '%2e',
+    '%2F',
+    'e',
+    '?',
+    '#',
+    '\t',
+    '@',
+    ':',
+  ]
+  const all = (n: number): Array<string> =>
+    n === 0
+      ? ['']
+      : all(n - 1).flatMap((rest) => PIECES.map((p) => `/${p}${rest}`))
+
+  it('never answers a path a browser would leave the site for', () => {
+    const app = 'https://deals.fund.example'
+    for (const raw of [1, 2, 3, 4].flatMap(all)) {
+      const path = sitePath(raw)
+      if (path === null) continue
+      expect(new URL(path, app).origin, raw).toBe(app)
+      expect(path.startsWith('//'), raw).toBe(false)
+      // Running it twice changes nothing.
+      expect(sitePath(path), raw).toBe(path)
     }
   })
 })
