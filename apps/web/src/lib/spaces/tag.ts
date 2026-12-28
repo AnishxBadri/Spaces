@@ -160,13 +160,15 @@ export async function tagByHand(tx: Tx, f: HandFiling): Promise<SpaceTagged> {
  * one untag writer: a hand removal, a move, an import undo and an accepted
  * removal proposal (`suggestionId`, kept on the history line) all reach the
  * filing through here.
+ * - A record not filed in the space is a no-op: no history line, so a
+ *   repeated untag never records a removal that did not happen.
  * - The caller runs `restampUntagged` after the commit.
  */
 export const untagByHandProgram = Effect.fn('untagByHandProgram')(function* (
   tx: Tx,
   f: HandFiling & { suggestionId?: string },
 ) {
-  yield* spacesQuery(() =>
+  const removed = yield* spacesQuery(() =>
     tx
       .delete(entitySpace)
       .where(
@@ -174,8 +176,10 @@ export const untagByHandProgram = Effect.fn('untagByHandProgram')(function* (
           eq(entitySpace.entityId, f.entityId),
           eq(entitySpace.spaceId, f.spaceId),
         ),
-      ),
+      )
+      .returning({ entityId: entitySpace.entityId }),
   )
+  if (removed.length === 0) return
   yield* spacesQuery(() =>
     tx.insert(activity).values({
       actorId: f.actorId,
