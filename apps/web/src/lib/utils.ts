@@ -20,6 +20,7 @@ const twMerge = extendTailwindMerge({
             'ui',
             'body',
             'title',
+            'head',
             'page',
             'display',
           ],

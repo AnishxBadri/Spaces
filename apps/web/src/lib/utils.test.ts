@@ -10,6 +10,7 @@ describe('cn', () => {
     'ui',
     'body',
     'title',
+    'head',
     'page',
     'display',
   ])('keeps text-%s beside a colour', (step) => {
