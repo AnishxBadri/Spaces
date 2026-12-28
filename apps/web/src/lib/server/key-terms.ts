@@ -1,5 +1,5 @@
 import { createServerFn } from '@tanstack/react-start'
-import { Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 import { requireUser } from './shared'
 import { input } from './input'
 
@@ -20,9 +20,17 @@ export const extractKeyTerms = createServerFn({ method: 'POST' })
     const u = await requireUser()
     const { enqueueKeyTermsProgram, KeyTermsRefused } =
       await import('../ai/key-terms')
+    const { requireReadableDocumentProgram, DOCUMENT_GONE } =
+      await import('./document-read-gate')
     const { effectFn } = await import('./effect')
     try {
-      return await effectFn(enqueueKeyTermsProgram)(data.documentId, u.id)
+      return await effectFn(() =>
+        requireReadableDocumentProgram(
+          u.id,
+          data.documentId,
+          () => new KeyTermsRefused({ message: DOCUMENT_GONE }),
+        ).pipe(Effect.andThen(enqueueKeyTermsProgram(data.documentId, u.id))),
+      )()
     } catch (failure) {
       throw new Error(
         failure instanceof KeyTermsRefused

@@ -1,5 +1,5 @@
 import { createServerFn } from '@tanstack/react-start'
-import { Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 import { requireUser } from './shared'
 import { input } from './input'
 
@@ -19,9 +19,17 @@ export const readWithVision = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const u = await requireUser()
     const { enqueueVisionProgram, VisionRefused } = await import('../ai/vision')
+    const { requireReadableDocumentProgram, DOCUMENT_GONE } =
+      await import('./document-read-gate')
     const { effectFn } = await import('./effect')
     try {
-      return await effectFn(enqueueVisionProgram)(data.documentId, u.id)
+      return await effectFn(() =>
+        requireReadableDocumentProgram(
+          u.id,
+          data.documentId,
+          () => new VisionRefused({ message: DOCUMENT_GONE }),
+        ).pipe(Effect.andThen(enqueueVisionProgram(data.documentId, u.id))),
+      )()
     } catch (failure) {
       throw new Error(
         failure instanceof VisionRefused

@@ -4,6 +4,7 @@ import type { SQL } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { user } from '@spaces/db/schema/auth'
 import { attribute, entity, integration, objectDef } from '@spaces/db/schema'
+import { taskEntity } from '@spaces/db/schema/tasks'
 import { CORE_OBJECTS } from '@spaces/core/attributes/registry'
 import { jsonRecord, jsonString } from '@spaces/core/json'
 import type { Json } from '@spaces/core/json'
@@ -214,6 +215,8 @@ type ChangeRow = {
   object_name: string | null
   fields: Json
   task: string | null
+  /** The row's own id: for a task, the task's. */
+  row_key: string
   total: number
 }
 
@@ -332,7 +335,7 @@ const changeRowsProgram = (
       )
       select source, ${isoOf(sql`at`)} as at, subject_id, actor_type, actor_id,
         integration_id, verb, object_id, object_readable, object_name, fields,
-        task, (count(*) over ())::int as total
+        task, row_key, (count(*) over ())::int as total
       from changes
       order by changes.at desc, subject_id, row_key
       limit ${page.limit} offset ${page.offset}
@@ -423,11 +426,24 @@ export const listChangesProgram = Effect.fn('listChangesProgram')(function* (
     r.object_id !== null &&
     r.object_name !== null &&
     r.object_readable !== false
+  // A done task is told on one of its records, but its words are about all
+  // of them: any one sensitive withholds them.
+  const taskIds = rows.flatMap((r) => (r.source === 'task' ? [r.row_key] : []))
+  const aboutRows =
+    taskIds.length === 0
+      ? []
+      : yield* query(() =>
+          db
+            .select({ taskId: taskEntity.taskId, id: taskEntity.entityId })
+            .from(taskEntity)
+            .where(inArray(taskEntity.taskId, taskIds)),
+        )
   const records = yield* namedRecordsProgram([
     ...rows.map((r) => r.subject_id),
     ...rows.flatMap((r) =>
       r.object_id !== null && objectNamed(r) ? [r.object_id] : [],
     ),
+    ...aboutRows.map((a) => a.id),
   ])
   const changes = rows.flatMap((r): Array<Change> => {
     const subject = records.get(r.subject_id)
@@ -447,22 +463,35 @@ export const listChangesProgram = Effect.fn('listChangesProgram')(function* (
         ? records.get(r.object_id)
         : undefined
     const object = other?.name ?? null
+    const hushed =
+      r.source === 'task'
+        ? aboutRows.flatMap((a) => {
+            const about = records.get(a.id)
+            return a.taskId === r.row_key &&
+              a.id !== r.subject_id &&
+              about?.sensitive === true
+              ? [about]
+              : []
+          })
+        : []
     const what = subject.sensitive
       ? r.source === 'task'
         ? `A task about ${name} was marked done; ${name} is sensitive, so the task is withheld.`
         : `${actor} changed ${name}; ${name} is sensitive, so what changed is withheld.`
-      : r.source === 'task'
-        ? `A task about ${name} was marked done: “${r.task ?? ''}”.`
-        : r.source === 'values'
-          ? `${actor} ${valuesWords(r.fields, name)}.`
-          : `${actor} ${activityWords(r.verb, name, object)}.`
+      : hushed.length > 0
+        ? `A task about ${name} was marked done; ${joinWords(hushed.map((h) => h.name))} ${hushed.length === 1 ? 'is' : 'are'} sensitive, so the task is withheld.`
+        : r.source === 'task'
+          ? `A task about ${name} was marked done: “${r.task ?? ''}”.`
+          : r.source === 'values'
+            ? `${actor} ${valuesWords(r.fields, name)}.`
+            : `${actor} ${activityWords(r.verb, name, object)}.`
     return [
       {
         at: r.at,
         who,
         what,
         record: subject,
-        others: other === undefined ? [] : [other],
+        others: other === undefined ? hushed : [other],
       },
     ]
   })

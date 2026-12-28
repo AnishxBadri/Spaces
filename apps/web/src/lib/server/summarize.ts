@@ -1,5 +1,5 @@
 import { createServerFn } from '@tanstack/react-start'
-import { Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 import { requireUser } from './shared'
 import { input } from './input'
 
@@ -27,13 +27,34 @@ export const summarize = createServerFn({ method: 'POST' })
     const u = await requireUser()
     const { enqueueSummarizeProgram, SummarizeRefused } =
       await import('../ai/summarize')
+    const {
+      DOCUMENT_GONE,
+      requireLiveRecordProgram,
+      requireReadableDocumentProgram,
+    } = await import('./document-read-gate')
     const { effectFn } = await import('./effect')
+    const documentId = data.documentId
+    const enqueue = enqueueSummarizeProgram({
+      recordId: data.recordId,
+      documentId,
+      userId: u.id,
+    })
+    const refuse = (message: string) => new SummarizeRefused({ message })
     try {
-      return await effectFn(enqueueSummarizeProgram)({
-        recordId: data.recordId,
-        documentId: data.documentId,
-        userId: u.id,
-      })
+      return await effectFn(() =>
+        documentId === null
+          ? enqueue
+          : // The program names a gone record before an unknown document;
+            // the gate keeps that order, so an unreadable one reads as unknown.
+            requireLiveRecordProgram(data.recordId, refuse).pipe(
+              Effect.andThen(
+                requireReadableDocumentProgram(u.id, documentId, () =>
+                  refuse(DOCUMENT_GONE),
+                ),
+              ),
+              Effect.andThen(enqueue),
+            ),
+      )()
     } catch (failure) {
       throw new Error(
         failure instanceof SummarizeRefused
