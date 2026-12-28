@@ -88,20 +88,37 @@ type CronField = {
   readonly max: number
   readonly names?: ReadonlyArray<string>
   /** `?`, `L`, `W`, `#` forms the scheduler's parser takes in this field. */
-  readonly extra?: RegExp
+  readonly extra?: (item: string) => boolean
 }
 
 const CRON_FIELDS: ReadonlyArray<CronField> = [
   { name: 'minute', min: 0, max: 59 },
   { name: 'hour', min: 0, max: 23 },
-  { name: 'day of month', min: 1, max: 31, extra: /^(?:\?|L)$/i },
+  {
+    name: 'day of month',
+    min: 1,
+    max: 31,
+    extra: (item) => item === '?' || item === 'L',
+  },
   { name: 'month', min: 1, max: 12, names: MONTHS },
   {
     name: 'day of week',
     min: 0,
     max: 7,
     names: WEEKDAYS,
-    extra: /^(?:\?|[0-7]L|[0-7]#[1-5])$/i,
+    // `5L`, `fri#2`: a day in digits or by name in any case, then `L` (upper
+    // only, as the parser reads it) or `#` and the week.
+    extra: (item) => {
+      const m = /^([0-7]|[a-z]{3})(L|#[1-5])$/i.exec(item)
+      const day = m?.at(1)
+      return (
+        item === '?' ||
+        (m !== null &&
+          m.at(2) !== 'l' &&
+          day !== undefined &&
+          (/^\d$/.test(day) || WEEKDAYS.includes(day.toLowerCase())))
+      )
+    },
   },
 ]
 
@@ -127,19 +144,19 @@ export const cronProblem = (expression: string): string | null => {
     const text = parts.at(i) ?? ''
     // The parser refuses a list that names one value twice.
     const named = new Set<number>()
-    if (field.extra?.test(text)) {
+    if (field.extra?.(text)) {
       values.push(null)
       continue
     }
     for (const item of text.split(',')) {
-      if (field.extra?.test(item))
+      if (field.extra?.(item))
         return `${field.name} ${JSON.stringify(text)} puts ${item} in a list — it stands alone`
       const slash = item.split('/')
       const span = slash.at(0) ?? ''
       const stepText = slash.at(1)
       if (
         slash.length > 2 ||
-        (stepText !== undefined && !/^[1-9]\d*$/.test(stepText))
+        (stepText !== undefined && !/^0*[1-9]\d*$/.test(stepText))
       )
         return `${field.name} ${JSON.stringify(item)} has a step that is not a whole number above 0`
       const dash = span === '*' ? [] : span.split('-')
@@ -164,10 +181,13 @@ export const cronProblem = (expression: string): string | null => {
     }
     values.push(named)
   }
-  // A day of month that none of the named months has never fires.
+  // A day of month that none of the named months has never fires — unless a
+  // day of week is named too, which the parser ORs with it.
   const days = values.at(2)
   const months = values.at(3)
-  if (days && months && days.size < 31) {
+  const weekdays = values.at(4)
+  const anyWeekday = weekdays === null || weekdays?.size === 8
+  if (days && months && anyWeekday && days.size < 31) {
     const longest = Math.max(
       ...[...months].map((m) => MONTH_DAYS.at(m - 1) ?? 31),
     )
