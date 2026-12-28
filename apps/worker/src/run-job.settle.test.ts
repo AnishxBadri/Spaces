@@ -11,7 +11,8 @@ import type {
 } from './run-job'
 
 /**
- * A throttle wait that is not a usable number, with no Postgres.
+ * Two edges of one attempt with no Postgres: a throttle wait that is not a
+ * usable number, and a ledger close that fails while the job settled.
  */
 
 const schema = Schema.Struct({ n: Schema.Number })
@@ -123,4 +124,26 @@ describe('runJob — a rate-limit wait that is not a usable number', () => {
           [LEDGER_STATUS['rate-limited'], 'rate-limited: slow down'],
         ])
       })
+})
+
+describe('runJob — a ledger close that fails', () => {
+  it('with no close and no breaker, tries once more so the row does not stay running', async () => {
+    const { host } = fakeHost()
+    const tries: Array<JobRunEnd> = []
+    const ledger: JobRunLedger = {
+      begin: async () => 'run-1',
+      end: async (_id, row) => {
+        tries.push(row)
+        if (tries.length === 1) throw new Error('connection reset')
+        return false
+      },
+    }
+    await runJob(
+      def(() => Effect.void),
+      { host, layer: Layer.empty, ledger },
+    )([job(null)])
+
+    expect(tries).toHaveLength(2)
+    expect(tries.at(1)?.status).toBe('succeeded')
+  })
 })

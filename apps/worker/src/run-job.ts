@@ -586,9 +586,9 @@ async function endRun(
     console.error(
       `[worker] could not close job_run ${runId} — ${causeText(err)}`,
     )
-    if (commit === null && charge === null) return
-    // The close's or the charge's write failed and took the row's update
-    // with it: close the row without it, so it does not sit in `running`.
+    // Whatever failed (the close's write, the charge's, the notify or the
+    // update itself) took the row's update with it: close the row once more
+    // with nothing else, so it does not sit in `running`.
     try {
       await ledger.end(
         runId,
