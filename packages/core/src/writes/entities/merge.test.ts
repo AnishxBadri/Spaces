@@ -2012,3 +2012,160 @@ describe('mergeEntities: candidates follow the loser', () => {
     expect(claims).toEqual([{ status: 'dismissed' }])
   })
 })
+
+/**
+ * A merge checks that neither side is already merged, then works for many
+ * statements. These hold a third transaction on one side while the merge
+ * starts, and let it commit that side's own merge into a third record only
+ * once the merge is seen waiting: the merge must then refuse and write
+ * nothing, never leave a record merged into a record that is itself gone.
+ */
+describe('mergeEntities: a side merged away meanwhile', () => {
+  const scenario = async (heldSide: 'winner' | 'loser') => {
+    const { resolveEntity } = await import('./resolve')
+    const { mergeEntities, repointRegistryInTx } = await import('./merge')
+    const { db } = await import('@spaces/db')
+    const { ENTITY_REFS } = await import('@spaces/db/entity-refs')
+    const { entity, entityAlias, mergeEvent } =
+      await import('@spaces/db/schema')
+    const { user } = await import('@spaces/db/schema/auth')
+    const { and, eq, inArray, isNotNull, sql } = await import('drizzle-orm')
+
+    const [actor] = await db.select({ id: user.id }).from(user).limit(1)
+    // Dissimilar names, so no candidate pairs the three.
+    const make = async (word: string) =>
+      (
+        await resolveEntity({
+          kind: 'company',
+          name: `${word} ${randomUUID().slice(0, 8)}`,
+          source: { class: 'manual' },
+        })
+      ).entityId
+    const a = await make('Quillbrook')
+    const b = await make('Zentropa')
+    const c = await make('Harrowgate')
+    const held = heldSide === 'winner' ? b : a
+    const aliasesOf = async (id: string) =>
+      (
+        await db
+          .select({ id: entityAlias.id })
+          .from(entityAlias)
+          .where(eq(entityAlias.entityId, id))
+      )
+        .map((r) => r.id)
+        .sort()
+    const aAliases = await aliasesOf(a)
+    const bAliases = await aliasesOf(b)
+    expect(aAliases.length).toBeGreaterThan(0)
+
+    // T: the held side's own merge into C, written while holding its row and
+    // committed only on release. Nothing it writes is visible before then.
+    let locked!: () => void
+    const isLocked = new Promise<void>((r) => (locked = r))
+    let release!: () => void
+    const released = new Promise<void>((r) => (release = r))
+    const t = db.transaction(async (tx) => {
+      await tx
+        .select({ id: entity.id })
+        .from(entity)
+        .where(eq(entity.id, held))
+        .for('update')
+      await tx
+        .update(entityAlias)
+        .set({ entityId: c, sourceClass: 'merge', sourceRef: null })
+        .where(eq(entityAlias.entityId, held))
+      await repointRegistryInTx(tx, held, c, [])
+      await tx
+        .update(entity)
+        .set({ mergedIntoId: c })
+        .where(eq(entity.id, held))
+      locked()
+      await released
+    })
+    await isLocked
+
+    let settled = false
+    const merge = mergeEntities({ winnerId: b, loserId: a, mergedBy: actor.id })
+    const outcome = merge.then(
+      () => ({ ok: true as const }),
+      (e: unknown) => ({ ok: false as const, error: e }),
+    )
+    void outcome.then(() => (settled = true))
+
+    // An observed state, not a timing guess: some backend is waiting on a
+    // lock (only the merge can be), or the merge already finished.
+    let waiting = 0
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- set from a callback while the loop awaits
+    for (let i = 0; i < 20_000 && waiting === 0 && !settled; i++) {
+      const rows = await db
+        .execute<{ n: number }>(
+          sql`select count(*)::int as n from pg_stat_activity
+              where datname = current_database() and wait_event_type = 'Lock'`,
+        )
+        .then((r) => r.rows)
+      waiting = rows.at(0)?.n ?? 0
+    }
+    expect(settled).toBe(false)
+    expect(waiting).toBeGreaterThanOrEqual(1)
+
+    release()
+    await t
+    const result = await outcome
+    expect(result.ok).toBe(false)
+    if (!result.ok)
+      expect(String(result.error)).toMatch(/One side is already merged/)
+
+    const [aRow] = await db
+      .select({ mergedIntoId: entity.mergedIntoId })
+      .from(entity)
+      .where(eq(entity.id, a))
+    const [bRow] = await db
+      .select({ mergedIntoId: entity.mergedIntoId })
+      .from(entity)
+      .where(eq(entity.id, b))
+    expect(aRow.mergedIntoId).toBe(heldSide === 'loser' ? c : null)
+    expect(bRow.mergedIntoId).toBe(heldSide === 'winner' ? c : null)
+    expect(
+      await db
+        .select({ id: mergeEvent.id })
+        .from(mergeEvent)
+        .where(eq(mergeEvent.loserId, a)),
+    ).toEqual([])
+    // Nothing of A's moved onto B: A's aliases are where T left them.
+    if (heldSide === 'winner') expect(await aliasesOf(a)).toEqual(aAliases)
+    else expect(await aliasesOf(b)).toEqual(bAliases)
+    expect(await aliasesOf(c)).toEqual(
+      expect.arrayContaining(heldSide === 'winner' ? bAliases : aAliases),
+    )
+
+    // No reference the merge executor moves is left on a merged record.
+    const gone = (
+      await db
+        .select({ id: entity.id })
+        .from(entity)
+        .where(
+          and(inArray(entity.id, [a, b, c]), isNotNull(entity.mergedIntoId)),
+        )
+    ).map((r) => r.id)
+    expect(gone).toEqual([held])
+    const stranded: Array<string> = []
+    for (const ref of ENTITY_REFS) {
+      if (ref.merge.kind === 'none') continue
+      const rows = await db
+        .select({ n: sql<number>`count(*)::int` })
+        .from(ref.table)
+        .where(inArray(ref.column, gone))
+      const n = rows.at(0)?.n ?? 0
+      if (n > 0) stranded.push(`${ref.key}: ${n}`)
+    }
+    expect(stranded).toEqual([])
+  }
+
+  it('refuses when the winner is merged away by a transaction that committed first', async () => {
+    await scenario('winner')
+  })
+
+  it('refuses when the loser is merged away by a transaction that committed first', async () => {
+    await scenario('loser')
+  })
+})
