@@ -878,6 +878,21 @@ function withTimeout<TData, TServices>(
   })
 }
 
+/** A throttled job waits at least this when its wait is not a number. */
+const THROTTLE_FALLBACK_MS = 60_000
+/** And at most this, so a provider's (or a plugin's) wild hint still dates the re-send. */
+const THROTTLE_CEILING_MS = 24 * 60 * 60_000
+
+/**
+ * A plugin's `retryAfterMs` as a wait a Date can hold: NaN would make an
+ * Invalid Date whose `toISOString` throws mid-settlement, leaving the job
+ * active until pg-boss expires it. Negative is now.
+ */
+export const throttleWait = (ms: number): number =>
+  Number.isNaN(ms)
+    ? THROTTLE_FALLBACK_MS
+    : Math.min(Math.max(ms, 0), THROTTLE_CEILING_MS)
+
 async function resolveFailure(
   host: JobHost,
   queue: string,
@@ -892,7 +907,9 @@ async function resolveFailure(
       return
     }
     case 'JobRateLimited': {
-      const startAfter = new Date(Date.now() + failure.retryAfterMs)
+      const startAfter = new Date(
+        Date.now() + throttleWait(failure.retryAfterMs),
+      )
       console.warn(
         `[worker] ${queue} ${job.id}: ${failure.reason} — re-sent for ${startAfter.toISOString()}`,
       )
