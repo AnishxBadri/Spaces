@@ -8,8 +8,9 @@ import { xirr } from './xirr'
 /**
  * Derived metric kit: cost basis, realized, unrealized, MOIC/TVPI/RVPI/DPI,
  * gross XIRR — computed live from events, always as-of capable. Cash flows
- * convert at transaction-date rates, unrealized value at the as-of-date rate,
- * so FX gain/loss lands inside base-currency performance. A holding whose
+ * convert at transaction-date rates, unrealized value at the as-of-date rate
+ * (the latest rate on file when no as-of is given), so FX gain/loss lands
+ * inside base-currency performance. A holding whose
  * events share one currency computes natively in it, needing no rates.
  *
  * Corrections are appends: the loader passes **originals only** —
@@ -71,17 +72,21 @@ type Ctx = {
   missing: Array<{ currency: string; date: string }>
 }
 
-/** Native amount when single-currency, else base at the given date's rate. */
+/**
+ * Native amount when single-currency, else base at the given date's rate.
+ * A missing rate is reported at `missingDate`, which must be a real day.
+ */
 function toReporting(
   amount: number,
   currency: string,
   date: string,
   ctx: Ctx,
+  missingDate: string = date,
 ): number {
   if (ctx.single !== null) return amount
   const rate = rateFor(ctx.fxRates, currency, date, ctx.baseCurrency)
   if (rate === null) {
-    ctx.missing.push({ currency, date })
+    ctx.missing.push({ currency, date: missingDate })
     return 0
   }
   return amount * rate
@@ -197,15 +202,19 @@ function evaluate(
     lastWriteoff !== null &&
     (lastMark === null || lastMark.date <= lastWriteoff)
   // Marks convert at the as-of rate (current value in today's money), not
-  // the mark date's.
+  // the mark date's; with no as-of, the sentinel picks the latest rate on
+  // file, so a newer rate moves current value without a new mark. The
+  // sentinel is no day anyone can enter a rate for, so a missing rate is
+  // reported against the mark's own date instead.
   const unrealized = writtenOff
     ? 0
     : lastMark !== null
       ? toReporting(
           lastMark.fairValue,
           lastMark.currency,
-          asOf === '9999-12-31' ? lastMark.date : asOf,
+          asOf,
           ctx,
+          opts.asOf ?? lastMark.date,
         )
       : costBasis
 

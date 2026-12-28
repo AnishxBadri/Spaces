@@ -146,6 +146,138 @@ describe('holdingMetrics', () => {
       { currency: 'USD', date: '2022-01-01' },
     ])
   })
+
+  describe('a foreign mark with no as-of converts at the latest rate on file', () => {
+    // An INR dividend makes the holding mixed-currency, so the USD mark
+    // must convert to base.
+    const holding = (markDate: string) => ({
+      investments: [{ date: '2022-01-01', amount: 100, currency: 'USD' }],
+      marks: [{ date: markDate, fairValue: 200, currency: 'USD' }],
+      distributions: [
+        {
+          date: '2022-06-01',
+          amount: 10,
+          currency: 'INR',
+          kind: 'dividend' as const,
+        },
+      ],
+    })
+
+    it('a rate newer than the mark moves current value, as a read of today does', () => {
+      const fxRates = [
+        { currency: 'USD', date: '2022-01-01', rateToBase: 75 },
+        { currency: 'USD', date: '2023-05-01', rateToBase: 82 },
+      ]
+      const now = holdingMetrics(holding('2023-01-01'), {
+        baseCurrency: 'INR',
+        fxRates,
+      })
+      const today = holdingMetrics(holding('2023-01-01'), {
+        baseCurrency: 'INR',
+        fxRates,
+        asOf: '2026-12-27',
+      })
+      expect(now.ok && now.metrics.unrealized).toBe(16400)
+      expect(today.ok && today.metrics.unrealized).toBe(16400)
+    })
+
+    it('a rate dated only after the mark still converts it', () => {
+      const events = {
+        investments: [],
+        marks: [{ date: '2023-01-01', fairValue: 200, currency: 'USD' }],
+        distributions: [
+          {
+            date: '2022-06-01',
+            amount: 10,
+            currency: 'INR',
+            kind: 'dividend' as const,
+          },
+        ],
+      }
+      const fxRates = [{ currency: 'USD', date: '2024-02-01', rateToBase: 83 }]
+      const now = holdingMetrics(events, { baseCurrency: 'INR', fxRates })
+      expect(now.ok && now.metrics.unrealized).toBe(200 * 83)
+
+      // An as-of before that rate's day has no USD rate to use.
+      const before = holdingMetrics(events, {
+        baseCurrency: 'INR',
+        fxRates,
+        asOf: '2023-06-01',
+      })
+      expect(before.ok).toBe(false)
+      if (before.ok) return
+      expect(before.missingRates).toEqual([
+        { currency: 'USD', date: '2023-06-01' },
+      ])
+    })
+
+    it('with no rate at all, the missing rate is named on the mark day, never the sentinel', () => {
+      const result = holdingMetrics(
+        {
+          investments: [],
+          marks: [{ date: '2023-01-01', fairValue: 200, currency: 'USD' }],
+          distributions: [
+            {
+              date: '2022-06-01',
+              amount: 10,
+              currency: 'INR',
+              kind: 'dividend',
+            },
+          ],
+        },
+        { baseCurrency: 'INR', fxRates: [] },
+      )
+      expect(result.ok).toBe(false)
+      if (result.ok) return
+      expect(result.missingRates).toContainEqual({
+        currency: 'USD',
+        date: '2023-01-01',
+      })
+      expect(result.missingRates.map((m) => m.date)).not.toContain('9999-12-31')
+    })
+
+    it('no as-of agrees with an as-of after every event and rate, for every rate set', () => {
+      const rateDays = [
+        { date: '2021-06-01', rateToBase: 70 },
+        { date: '2023-03-01', rateToBase: 80 },
+        { date: '2024-09-01', rateToBase: 90 },
+      ]
+      const markDays = ['2023-01-01', '2024-01-01']
+      const farAsOf = '2030-01-01'
+      let compared = 0
+      for (let subset = 0; subset < 1 << rateDays.length; subset++) {
+        const fxRates = rateDays
+          .filter((_, i) => (subset & (1 << i)) !== 0)
+          .map((r) => ({ currency: 'USD', ...r }))
+        for (const markDate of markDays) {
+          const events = holding(markDate)
+          const now = holdingMetrics(events, { baseCurrency: 'INR', fxRates })
+          const far = holdingMetrics(events, {
+            baseCurrency: 'INR',
+            fxRates,
+            asOf: farAsOf,
+          })
+          const comparable = (r: typeof now) =>
+            r.ok
+              ? {
+                  ok: true,
+                  costBasis: r.metrics.costBasis,
+                  realized: r.metrics.realized,
+                  unrealized: r.metrics.unrealized,
+                  moic: r.metrics.moic,
+                  lastMarkDate: r.metrics.lastMarkDate,
+                  writtenOff: r.metrics.writtenOff,
+                }
+              : { ok: false }
+          expect(comparable(now), `rates ${subset}, mark ${markDate}`).toEqual(
+            comparable(far),
+          )
+          compared++
+        }
+      }
+      expect(compared).toBe(16)
+    })
+  })
 })
 
 describe('ownership', () => {
