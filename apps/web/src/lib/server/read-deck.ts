@@ -1,5 +1,5 @@
 import { createServerFn } from '@tanstack/react-start'
-import { Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 import { requireUser } from './shared'
 import { input } from './input'
 
@@ -18,9 +18,17 @@ export const readDeck = createServerFn({ method: 'POST' })
     const u = await requireUser()
     const { enqueueReadDeckProgram, ReadDeckRefused } =
       await import('../ai/read-deck')
+    const { requireReadableDocumentProgram } =
+      await import('./document-read-gate')
     const { effectFn } = await import('./effect')
     try {
-      return await effectFn(enqueueReadDeckProgram)(data.documentId, u.id)
+      return await effectFn(() =>
+        requireReadableDocumentProgram(
+          u.id,
+          data.documentId,
+          (message) => new ReadDeckRefused({ message }),
+        ).pipe(Effect.andThen(enqueueReadDeckProgram(data.documentId, u.id))),
+      )()
     } catch (failure) {
       throw new Error(
         failure instanceof ReadDeckRefused
@@ -41,13 +49,21 @@ export const readDeckAndSummarize = createServerFn({ method: 'POST' })
     const u = await requireUser()
     const { enqueueReadDeckProgram, ReadDeckRefused } =
       await import('../ai/read-deck')
+    const { requireReadableDocumentProgram } =
+      await import('./document-read-gate')
     const { effectFn } = await import('./effect')
     try {
-      return await effectFn(enqueueReadDeckProgram)(
-        data.documentId,
-        u.id,
-        data.recordId,
-      )
+      return await effectFn(() =>
+        requireReadableDocumentProgram(
+          u.id,
+          data.documentId,
+          (message) => new ReadDeckRefused({ message }),
+        ).pipe(
+          Effect.andThen(
+            enqueueReadDeckProgram(data.documentId, u.id, data.recordId),
+          ),
+        ),
+      )()
     } catch (failure) {
       throw new Error(
         failure instanceof ReadDeckRefused
