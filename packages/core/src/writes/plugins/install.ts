@@ -197,7 +197,7 @@ const prune = async (
 /**
  * Places `version`, swaps `current` to it and pins `lock`. A lock.json that
  * cannot be written swaps `current` back to `previous`, so `current` and
- * lock.json never disagree. It removes nothing: pruning waits for the commit.
+ * lock.json never disagree. It removes nothing; `pruneCommitted` does, later.
  */
 const land = async (
   root: string,
@@ -216,12 +216,6 @@ const land = async (
       await swapCurrent(dir, previous)
     throw error
   }
-}
-
-/** The version directories a committed install or upgrade keeps; the rest go. */
-type Pruning = {
-  readonly dir: string
-  readonly keep: ReadonlyArray<string | null>
 }
 
 const notifyChanged = (pluginId: string) =>
@@ -258,9 +252,27 @@ const lockedRows = async (tx: Tx, pluginId: string) => {
 }
 
 /**
- * Install or upgrade, once the bytes have verified. Returns what to prune
- * rather than pruning: a removal cannot be rolled back, so it runs only once
- * the row naming the kept version has committed.
+ * After a committed install or upgrade, under the installer's locks again:
+ * keeps what the live row and `current` name as they are now, since another
+ * run may have landed in between, and removes every other version. With no
+ * live row (an uninstall came in between) it removes nothing.
+ */
+const pruneCommitted = (root: string, id: string): Promise<void> =>
+  db.transaction(async (tx) => {
+    const { live } = await lockedRows(tx, id)
+    if (!live) return
+    const dir = path.join(root, id)
+    await prune(dir, [
+      live.version,
+      live.upgradedFrom,
+      await currentVersion(dir),
+    ])
+  })
+
+/**
+ * Install or upgrade, once the bytes have verified. It prunes nothing: a
+ * removal cannot be rolled back, so `pruneCommitted` runs once the row has
+ * committed; `landed` says whether anything did.
  */
 const put = async (
   op: Extract<InstallerOp, { kind: 'install' | 'upgrade' }>,
@@ -270,7 +282,7 @@ const put = async (
   core: string,
 ): Promise<{
   readonly done: Omit<InstallerResult, 'warning'>
-  readonly pruning: Pruning | null
+  readonly landed: boolean
 }> => {
   const { id, version } = op.entry
   const bundle = files.get('bundle.mjs')
@@ -304,7 +316,7 @@ const put = async (
             version,
             previous: null,
           },
-          pruning: null,
+          landed: false,
         }
     }
 
@@ -329,10 +341,11 @@ const put = async (
       const from = existsSync(path.join(dir, live.version))
         ? live.version
         : null
-      // `current` already at `version` with the row behind: an upgrade landed
-      // and never committed, so the worker may have loaded it and migrated
-      // with no record to mark. Unknown counts as migrated.
-      const migrated = previous === version ? true : null
+      // `current` ran ahead of the row: an upgrade landed and never
+      // committed, so the worker may have loaded it and migrated with no
+      // record to mark. Unknown counts as migrated.
+      const migrated =
+        previous !== null && previous !== live.version ? true : null
       await tx
         .update(integration)
         .set({
@@ -352,10 +365,9 @@ const put = async (
       await landed()
       return {
         done: { integrationId: live.id, pluginId: id, version, previous: from },
-        pruning: { dir, keep: [version, from] },
+        landed: true,
       }
     }
-    const pruning = { dir, keep: [version, previous] }
     const fresh = {
       version,
       manifest,
@@ -381,7 +393,7 @@ const put = async (
           version,
           previous: null,
         },
-        pruning,
+        landed: true,
       }
     }
     const inserted = (
@@ -403,7 +415,7 @@ const put = async (
         version,
         previous: null,
       },
-      pruning,
+      landed: true,
     }
   })
 }
@@ -486,7 +498,7 @@ export const runInstaller = Effect.fn('runInstaller')(function* (
   const manifest = decodeManifest(verified.manifest).success
     ? Schema.decodeUnknownSync(storedManifest)(verified.manifest)
     : null
-  const { done, pruning } = yield* Effect.tryPromise({
+  const { done, landed } = yield* Effect.tryPromise({
     try: () =>
       put(op, verified.files, manifest, root, options.core ?? CORE_VERSION),
     catch: failed,
@@ -494,9 +506,9 @@ export const runInstaller = Effect.fn('runInstaller')(function* (
   // Committed by now: a prune that fails leaves only spare directories, which
   // the next prune takes, so it is logged rather than failing a run that
   // landed and would be retried as if it had not.
-  if (pruning !== null)
+  if (landed)
     yield* Effect.tryPromise({
-      try: () => prune(pruning.dir, pruning.keep),
+      try: () => pruneCommitted(root, pluginId),
       catch: (cause) =>
         cause instanceof Error ? cause.message : String(cause),
     }).pipe(

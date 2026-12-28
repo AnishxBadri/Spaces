@@ -9,6 +9,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs'
+import type * as FsPromises from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { gunzipSync, gzipSync } from 'node:zlib'
@@ -16,7 +17,15 @@ import { createHash, sign } from 'node:crypto'
 import { Effect, Exit } from 'effect'
 import { eq, sql } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
 import { db } from '@spaces/db'
 import { credential, entity, integration } from '@spaces/db/schema'
 import { readTar, writeTar } from '@spaces/sdk/pack'
@@ -35,6 +44,54 @@ import {
   upgradePlugin,
 } from './install'
 import { pluginSchemaName } from './schema'
+
+/**
+ * One pause for an interleaving with no sleeps. Once armed, the next
+ * `db.transaction` or `readdir` (only a prune lists a directory) waits there
+ * until the test opens it; the test runs another installer in full meanwhile.
+ */
+const interleave = vi.hoisted(() => {
+  const state = {
+    armed: false,
+    reached: () => {},
+    release: Promise.resolve(),
+  }
+  return {
+    prepare: () => {
+      let open: () => void = () => {}
+      state.release = new Promise<void>((resolve) => {
+        open = resolve
+      })
+      const reached = new Promise<void>((resolve) => {
+        state.reached = resolve
+      })
+      return { reached, open: () => open() }
+    },
+    arm: () => {
+      state.armed = true
+    },
+    disarm: () => {
+      state.armed = false
+    },
+    pause: async () => {
+      if (!state.armed) return
+      state.armed = false
+      state.reached()
+      await state.release
+    },
+  }
+})
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof FsPromises>()
+  return {
+    ...real,
+    readdir: async (dir: string) => {
+      await interleave.pause()
+      return real.readdir(dir)
+    },
+  }
+})
 
 /**
  * The installer against a real database and a scratch data directory:
@@ -478,6 +535,46 @@ describe('upgrade', () => {
     })
   })
 
+  it('a prune after the commit keeps what a later run landed in between', async () => {
+    await install(echo('1.0.0'))
+    const dir = path.join(plugins(), 'echo')
+    const transaction = db.transaction.bind(db)
+    let calls = 0
+    // A's first transaction commits its move; only then is the pause armed,
+    // so it catches what A does after the commit, never anything under it.
+    const spy = vi
+      .spyOn(db, 'transaction')
+      .mockImplementation(async (run, config) => {
+        const call = (calls += 1)
+        await interleave.pause()
+        const result = await transaction(run, config)
+        if (call === 1) interleave.arm()
+        return result
+      })
+    try {
+      const gate = interleave.prepare()
+      const first = upgrade(echo('1.1.0'))
+      // A stops after its commit, or finishes if it does nothing after it.
+      await Promise.race([gate.reached, first])
+      interleave.disarm()
+      // B, the worker's autoupdate against the Update button, takes 1.2.0.
+      await upgrade(echo('1.2.0'))
+      gate.open()
+      await first
+    } finally {
+      interleave.disarm()
+      spy.mockRestore()
+    }
+
+    expect((await rowsOf('echo')).at(0)).toMatchObject({
+      version: '1.2.0',
+      upgradedFrom: '1.1.0',
+    })
+    expect(readlinkSync(path.join(dir, 'current'))).toBe('1.2.0')
+    expect(existsSync(path.join(dir, '1.2.0', 'bundle.mjs'))).toBe(true)
+    expect(readdirSync(dir).sort()).toEqual(['1.1.0', '1.2.0', 'current'])
+  })
+
   it('a commit that fails after the files landed keeps the directory the row’s upgrade record names', async () => {
     await install(echo('1.0.0'))
     await upgrade(echo('1.1.0'))
@@ -565,8 +662,8 @@ describe('upgrade', () => {
       readonly disk: string
     }
     // A reference model: older is refused, the same is nothing, newer lands
-    // on disk and, if it commits, moves the row; a move onto a version
-    // already on disk cannot know what migrated.
+    // on disk and, if it commits, moves the row; a move made while disk ran
+    // ahead of the row cannot know what the worker migrated meanwhile.
     const model = (state: State, next: string, fails: boolean) =>
       next < state.row.version
         ? { outcome: 'InstallRefused', state }
@@ -580,7 +677,7 @@ describe('upgrade', () => {
                   row: {
                     version: next,
                     from: state.row.version,
-                    migrated: state.disk === next ? true : null,
+                    migrated: state.disk !== state.row.version ? true : null,
                   },
                   disk: next,
                 },
@@ -604,6 +701,8 @@ describe('upgrade', () => {
       ),
     )
     expect(runs).toHaveLength(24)
+    // A failed 1.1.0, then 1.2.0 instead of the retry: disk ahead, not at.
+    expect(runs).toContainEqual({ run: ['1.1.0', '1.2.0', '1.1.0'], failAt: 0 })
 
     for (const { run, failAt } of runs) {
       await db.execute(sql`truncate integration cascade`)
