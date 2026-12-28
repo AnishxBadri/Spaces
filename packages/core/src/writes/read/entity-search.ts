@@ -2,6 +2,7 @@ import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { entity, entityAlias, objectDef } from '@spaces/db/schema'
 import type { EntitySearchInput } from '../../search/entity-search-input'
+import { canReadNoteSql } from './can-read-sql'
 
 /**
  * The query behind `searchEntities`, minus the request context, so it can
@@ -44,9 +45,9 @@ export async function entitySearchRows(
           : data.kinds
             ? inArray(entity.kind, data.kinds)
             : undefined,
-        // canRead at the SQL layer: a private note's title must not
-        // surface in anyone else's autocomplete.
-        sql`not exists (select 1 from note pn where pn.entity_id = ${entity.id} and pn.visibility = 'private' and pn.author_id <> ${userId})`,
+        // canRead at the SQL layer: a private note's title or document's
+        // filename must not surface in anyone else's autocomplete.
+        canReadNoteSql(userId, sql`${entity.id}`),
         sql`(${entity.canonicalName} ilike ${pattern} or (${entityAlias.kind} = 'name' and ${entityAlias.valueNorm} ilike ${pattern}))`,
       ),
     )
