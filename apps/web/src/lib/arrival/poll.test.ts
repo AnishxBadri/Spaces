@@ -816,6 +816,35 @@ describe('sender text Postgres refuses', () => {
     expect(box?.lastUid).toBe(2)
   })
 
+  it('refuses two different mails whose Message-ID is only a NUL, takes no empty key, and files the mail after them', async () => {
+    await configure()
+    for (const [id, subject] of [
+      ['=?utf-8?Q?=00?=', 'First'],
+      ['=?utf-8?Q?=00=00?=', 'Second'],
+    ])
+      server.deliver(
+        bcc({
+          messageId: id,
+          from: 'Jane Founder <jane@acme.io>',
+          to: 'Anish <anish@fund.example>',
+          subject,
+        }),
+      )
+    server.deliver(janeMail('after-nul-id@acme.io'))
+
+    const outcome = await poll()
+    expect(outcome).toMatchObject({ fetched: 3, written: 1 })
+    expect(outcome.refused).toEqual({ 'no-message-id': 2 })
+    const empty = await db
+      .select({ id: interaction.id })
+      .from(interaction)
+      .where(eq(interaction.messageId, ''))
+    expect(empty).toEqual([])
+    expect(await noteOf('after-nul-id@acme.io')).toBeDefined()
+    const box = (await db.select().from(mailbox)).at(0)
+    expect(box?.lastUid).toBe(3)
+  })
+
   it('files a body cut at the cap through an emoji, without half of it', async () => {
     await configure()
     server.deliver(

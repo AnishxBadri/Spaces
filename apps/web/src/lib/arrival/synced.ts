@@ -14,6 +14,7 @@ import { internalMailRefusal, mailExclusion } from './noise'
 import { workspaceIdentity } from './participant-records'
 import { decideParticipants } from './participants'
 import { syncedMailSettingsOf } from './synced-settings'
+import { storableText } from './storable-text'
 import type { SyncedMailSettings } from './synced-settings'
 
 /**
@@ -107,7 +108,10 @@ export function mintedIdOf(
     /\r?\n[ \t]+/g,
     ' ',
   )
-  return SPACES_ID.exec(head)?.at(1) ?? null
+  const id = SPACES_ID.exec(head)?.at(1) ?? null
+  // The send minted a clean id, so one Postgres would refuse is not its; a
+  // repaired one would never match the send's row.
+  return id === null || storableText(id) !== id ? null : id
 }
 
 export const logSyncedEmailProgram = Effect.fn('logSyncedEmail')(function* (

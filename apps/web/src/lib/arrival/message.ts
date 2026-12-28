@@ -317,11 +317,11 @@ function addresses(
   return objects.flatMap((o) =>
     o.value.flatMap((a) => {
       const members = a.group ?? [a]
-      return members.flatMap((m) =>
-        m.address === undefined || m.address === ''
-          ? []
-          : [{ email: m.address.toLowerCase(), name: m.name || null }],
-      )
+      return members.flatMap((m) => {
+        // Cleaned before the empty check: an address is an identity.
+        const email = storableText(m.address ?? '').toLowerCase()
+        return email === '' ? [] : [{ email, name: m.name || null }]
+      })
     }),
   )
 }

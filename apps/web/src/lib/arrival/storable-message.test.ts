@@ -1,7 +1,12 @@
+import { simpleParser } from 'mailparser'
 import { describe, expect, it } from 'vitest'
 import { MAILBOX, bcc, gmailForward } from './fixtures'
+import { normalizeMessageId } from './forwarded'
+import type { Address } from './forwarded'
 import { arrivalFromSource } from './message'
 import type { Arrival, ArrivalMessage } from './message'
+import { storableText } from './storable-text'
+import { mintedIdOf } from './synced'
 
 /**
  * Every string of an arriving email is sender-controlled and lands in a
@@ -45,12 +50,49 @@ function unstorable(value: unknown, path = 'message'): Array<string> {
   return []
 }
 
+/**
+ * The path of every identity left empty: the dedupe key, the thread, each
+ * address and each attachment's name. An empty string is not NULL, so an
+ * empty id takes the unique key and an empty thread joins unrelated mail.
+ */
+function emptyIdentities(m: ArrivalMessage): Array<string> {
+  const addressed: Array<[string, Address | null]> = [
+    ['from', m.from],
+    ['forwarder', m.forwarder],
+    ...(['participants', 'to', 'cc', 'bcc'] as const).flatMap((k) =>
+      m[k].map((a, i): [string, Address] => [`${k}[${String(i)}]`, a]),
+    ),
+  ]
+  const named = [
+    ...m.attachments.file.map((f, i) => [`file[${String(i)}]`, f.filename]),
+    ...m.attachments.skipped.map((f, i) => [
+      `skipped[${String(i)}]`,
+      f.filename,
+    ]),
+  ]
+  return [
+    ...(m.messageId === '' ? ['messageId'] : []),
+    ...(m.threadId === '' ? ['threadId'] : []),
+    ...addressed.flatMap(([k, a]) =>
+      a !== null && a.email === '' ? [`${k}.email`] : [],
+    ),
+    ...named.flatMap(([k, name]) => (name === '' ? [`${k}.filename`] : [])),
+  ]
+}
+
+/** Everything wrong with a filed message: unstorable text or an empty identity. */
+const faults = (m: ArrivalMessage): Array<string> => [
+  ...unstorable(m),
+  ...emptyIdentities(m),
+]
+
 /** One attachment part, so the walk reaches `attachments.file[].filename`. */
 const withAttachment = (parts: {
   subject: string
   from: string
   body: string
   filename: string
+  messageId?: string
 }): string =>
   [
     `From: ${parts.from}`,
@@ -59,7 +101,7 @@ const withAttachment = (parts: {
     `Bcc: =?utf-8?Q?B=00en?= <ben@acme.io>`,
     `Subject: ${parts.subject}`,
     'Date: Mon, 21 Sep 2026 10:04:00 +0000',
-    'Message-ID: <seed-nul@acme.io>',
+    `Message-ID: <${parts.messageId ?? 'seed-nul@acme.io'}>`,
     'MIME-Version: 1.0',
     'Content-Type: multipart/mixed; boundary="b1"',
     '',
@@ -90,7 +132,7 @@ describe('an arriving email carries nothing Postgres refuses', () => {
         opts,
       ),
     )
-    expect(unstorable(m)).toEqual([])
+    expect(faults(m)).toEqual([])
     expect(m.subject).toBe('Hithere')
     expect(m.from).toEqual({ email: 'jane@acme.io', name: 'Jane' })
     expect(m.body).toBe('Hi Anish, the deck.')
@@ -109,7 +151,7 @@ describe('an arriving email carries nothing Postgres refuses', () => {
         opts,
       ),
     )
-    expect(unstorable(m)).toEqual([])
+    expect(faults(m)).toEqual([])
     expect(m.subject).toBe('Seed round')
   })
 
@@ -121,14 +163,14 @@ describe('an arriving email carries nothing Postgres refuses', () => {
       .replace('We are raising', 'We are\u0000 raising')
     const m = message(await arrivalFromSource(raw, opts))
     expect(m.forwarded).toBe(true)
-    expect(unstorable(m)).toEqual([])
+    expect(faults(m)).toEqual([])
     expect(m.subject).toBe('Seed round')
     expect(m.from?.name).toBe('Jane Founder')
   })
 
   it('leaves a message with nothing to clean exactly as parsed', async () => {
-    // The derived id as it was minted before any cleaning existed: a changed
-    // hash input would re-key every forward already filed.
+    // The derived id of a clean forward is pinned: a changed hash input would
+    // re-key every forward already filed.
     const id = 'fwd-6ae1babdccc572852abae15e90aa925e1a0735a4@forwarded.invalid'
     const clean = message(await arrivalFromSource(gmailForward(), opts))
     expect(clean).toMatchObject({
@@ -202,8 +244,164 @@ describe('every arrangement of up to three bad spots', () => {
       const raw = rawWith(spots)
       const once = message(await arrivalFromSource(raw, opts))
       const twice = message(await arrivalFromSource(raw, opts))
-      expect({ spots, bad: unstorable(once) }).toEqual({ spots, bad: [] })
+      expect({ spots, bad: faults(once) }).toEqual({ spots, bad: [] })
       expect(twice).toEqual(once)
+    }
+  })
+})
+
+/** A NUL that mailparser decodes out of a header encoded-word. */
+const NUL_WORD = '=?utf-8?Q?=00?='
+
+const jane = (over: {
+  messageId: string
+  references?: string
+  extra?: string
+  body?: string
+}) =>
+  bcc({
+    from: 'Jane Founder <jane@acme.io>',
+    to: 'Anish <anish@fund.example>',
+    subject: 'Seed round',
+    ...over,
+  })
+
+describe('an identity with nothing storable in it is no identity', () => {
+  it('refuses a Message-ID that is only a NUL as no-message-id', async () => {
+    for (const id of [NUL_WORD, '\u0000']) {
+      const a = await arrivalFromSource(jane({ messageId: id }), opts)
+      expect(a).toMatchObject({
+        kind: 'refused',
+        refusal: { reason: 'no-message-id' },
+        messageId: null,
+      })
+    }
+  })
+
+  it('threads on the message’s own id when its only reference is a NUL', async () => {
+    const m = message(
+      await arrivalFromSource(
+        jane({ messageId: 'own@acme.io', references: `<${NUL_WORD}>` }),
+        opts,
+      ),
+    )
+    expect(m.threadId).toBe('own@acme.io')
+    expect(faults(m)).toEqual([])
+  })
+
+  it('threads on the first reference that is left once the NUL one drops out', async () => {
+    const m = message(
+      await arrivalFromSource(
+        jane({
+          messageId: 'own@acme.io',
+          references: `<${NUL_WORD}> <root@x.io>`,
+        }),
+        opts,
+      ),
+    )
+    expect(m.threadId).toBe('root@x.io')
+  })
+
+  it('drops a NUL-only In-Reply-To, so the message threads on itself', async () => {
+    const m = message(
+      await arrivalFromSource(
+        jane({ messageId: 'own@acme.io', extra: `In-Reply-To: <${NUL_WORD}>` }),
+        opts,
+      ),
+    )
+    expect(m.threadId).toBe('own@acme.io')
+  })
+
+  it('keys a forward whose block prints a NUL-only Message-ID on the derived id', async () => {
+    const raw = gmailForward('press-nul-id@mail.gmail.com').replace(
+      'Subject: Seed round\nTo:',
+      'Subject: Seed round\nMessage-ID: <\u0000>\nTo:',
+    )
+    const m = message(await arrivalFromSource(raw, opts))
+    expect(m.forwarded).toBe(true)
+    expect(m.messageId).toMatch(/^fwd-[0-9a-f]{40}@forwarded\.invalid$/)
+    expect(m.threadId).toBe(m.messageId)
+    expect(faults(m)).toEqual([])
+  })
+
+  it('names an attachment whose filename is only a NUL by its place', async () => {
+    const m = message(
+      await arrivalFromSource(
+        withAttachment({
+          subject: 'Deck',
+          from: 'Jane <jane@acme.io>',
+          body: 'The deck.',
+          filename: NUL_WORD,
+        }),
+        opts,
+      ),
+    )
+    expect(m.attachments.file.map((f) => f.filename)).toEqual(['attachment-1'])
+    expect(faults(m)).toEqual([])
+  })
+})
+
+describe('the minted id a sent copy carries', () => {
+  const head = (id: string) =>
+    `From: deals@fund.example\r\nX-Spaces-Message-ID: <${id}>\r\n\r\nhi`
+
+  it('is read from a clean header on the mailbox’s own mail', () => {
+    expect(mintedIdOf(head('spaces-ab@x'), MAILBOX, MAILBOX)).toBe(
+      'spaces-ab@x',
+    )
+  })
+
+  it('is no minted id when the header carries a NUL, rather than a repaired one', () => {
+    expect(mintedIdOf(head('spaces-a\u0000b@x'), MAILBOX, MAILBOX)).toBeNull()
+    const bytes = Buffer.from(head('spaces-a\u0000b@x'), 'latin1')
+    expect(mintedIdOf(bytes, MAILBOX, MAILBOX)).toBeNull()
+  })
+})
+
+/** Every string of length 1..`max` over `alphabet`. */
+function strings(alphabet: ReadonlyArray<string>, max: number): Array<string> {
+  const out: Array<string> = []
+  let layer = ['']
+  for (let n = 1; n <= max; n++) {
+    layer = layer.flatMap((s) => alphabet.map((c) => s + c))
+    out.push(...layer)
+  }
+  return out
+}
+
+/**
+ * A UTF-16BE encoded-word: the one header carrier mailparser decodes into
+ * any code unit, a lone surrogate and U+0000 included.
+ */
+function utf16Word(text: string): string {
+  const bytes = Buffer.alloc(text.length * 2)
+  for (let i = 0; i < text.length; i++)
+    bytes.writeUInt16BE(text.charCodeAt(i), i * 2)
+  return `=?utf-16be?B?${bytes.toString('base64')}?=`
+}
+
+describe('every Message-ID of up to three of a, NUL and a lone high surrogate', () => {
+  it('is refused as no-message-id or filed on its storable text, never on an empty or unstorable id', async () => {
+    const ids = strings(['a', '\u0000', '\uD83D'], 3)
+    expect(ids).toHaveLength(39)
+    for (const id of ids) {
+      const raw = jane({ messageId: utf16Word(id) })
+      // The carrier delivers exactly `id`, or the property proves nothing.
+      expect((await simpleParser(raw)).messageId).toBe(`<${id}>`)
+      expect(normalizeMessageId(id)).toBe(normalizeMessageId(storableText(id)))
+
+      const a = await arrivalFromSource(raw, opts)
+      const left = storableText(id)
+      if (left === '') {
+        expect({ id, a }).toMatchObject({
+          id,
+          a: { kind: 'refused', refusal: { reason: 'no-message-id' } },
+        })
+      } else {
+        const m = message(a)
+        expect({ id, messageId: m.messageId }).toEqual({ id, messageId: left })
+        expect({ id, faults: faults(m) }).toEqual({ id, faults: [] })
+      }
     }
   })
 })
