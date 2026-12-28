@@ -1,5 +1,5 @@
 import type { FxRate } from './fx'
-import { rateFor } from './fx'
+import { rateFor, rateRowFor } from './fx'
 import type { Reversible } from './reversal'
 import { liveAt } from './reversal'
 import type { CashFlow } from './xirr'
@@ -9,8 +9,11 @@ import { xirr } from './xirr'
  * Derived metric kit: cost basis, realized, unrealized, MOIC/TVPI/RVPI/DPI,
  * gross XIRR — computed live from events, always as-of capable. Cash flows
  * convert at transaction-date rates, unrealized value at the as-of-date rate,
- * so FX gain/loss lands inside base-currency performance. A holding whose
- * events share one currency computes natively in it, needing no rates.
+ * so FX gain/loss lands inside base-currency performance. With no as-of the
+ * read is stated on the day of the latest fact it used: unrealized converts
+ * at the latest rate on file, and XIRR's terminal flow sits on the later of
+ * the latest event and that rate's day. A holding whose events share one
+ * currency computes natively in it, needing no rates.
  *
  * Corrections are appends: the loader passes **originals only** —
  * never a compensating row — each stamped with `reversedAt`, the instant
@@ -87,6 +90,29 @@ function toReporting(
   return amount * rate
 }
 
+/**
+ * A mark's value in the reporting currency, at the as-of rate or, with no
+ * as-of, the latest rate on file — and the day of the rate row applied, so
+ * the read can be stated on that day. `rateDay` is null when no row was
+ * applied: native, base-currency, or missing. A missing rate is named on the
+ * as-of day, else the mark's own day, never on a day nobody could enter.
+ */
+function markToReporting(
+  mark: MetricMark,
+  ctx: Ctx,
+  asOf: string | undefined,
+): { value: number; rateDay: string | null } {
+  if (ctx.single !== null || mark.currency === ctx.baseCurrency) {
+    return { value: mark.fairValue, rateDay: null }
+  }
+  const row = rateRowFor(ctx.fxRates, mark.currency, ctx.asOf)
+  if (row === null) {
+    ctx.missing.push({ currency: mark.currency, date: asOf ?? mark.date })
+    return { value: 0, rateDay: null }
+  }
+  return { value: mark.fairValue * row.rateToBase, rateDay: row.date }
+}
+
 export type MetricsOptions = {
   baseCurrency: string
   fxRates?: Array<FxRate> | undefined
@@ -107,7 +133,10 @@ export type MetricsOptions = {
 export type HoldingCashFlows = {
   cash: Array<CashFlow>
   unrealized: number
-  /** `asOf` when given, else the holding's latest event date */
+  /**
+   * `asOf` when given, else the latest fact the read used: the holding's
+   * latest event date, or the day of the rate its mark converted at if later
+   */
   terminalDate: string
 }
 
@@ -197,17 +226,14 @@ function evaluate(
     lastWriteoff !== null &&
     (lastMark === null || lastMark.date <= lastWriteoff)
   // Marks convert at the as-of rate (current value in today's money), not
-  // the mark date's.
-  const unrealized = writtenOff
-    ? 0
+  // the mark date's; with no as-of, at the latest rate on file, so a newer
+  // rate moves current value without a new mark.
+  const held: { value: number; rateDay: string | null } = writtenOff
+    ? { value: 0, rateDay: null }
     : lastMark !== null
-      ? toReporting(
-          lastMark.fairValue,
-          lastMark.currency,
-          asOf === '9999-12-31' ? lastMark.date : asOf,
-          ctx,
-        )
-      : costBasis
+      ? markToReporting(lastMark, ctx, opts.asOf)
+      : { value: costBasis, rateDay: null }
+  const unrealized = held.value
 
   if (ctx.missing.length > 0) {
     return { ok: false, missingRates: ctx.missing }
@@ -223,11 +249,16 @@ function evaluate(
       amount: toReporting(e.amount, e.currency, e.date, ctx),
     })),
   ]
+  // What is still held is stated on the day its value was true. With no
+  // as-of that is the latest fact used — an event, or the rate the mark
+  // converted at — so years of FX movement are never annualised over the
+  // shorter span of the events.
   const terminalDate =
-    asOf !== '9999-12-31'
-      ? asOf
+    opts.asOf !== undefined
+      ? opts.asOf
       : [...investments, ...marks, ...distributions]
           .map((e) => e.date)
+          .concat(held.rateDay ?? [])
           .reduce((a, b) => (b > a ? b : a), '0000-01-01')
   const flows: Array<CashFlow> =
     unrealized > 0

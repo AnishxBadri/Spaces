@@ -86,3 +86,55 @@ describe('portfolioRollup — the book’s XIRR', () => {
     expect(lost.grossXirr).toBe(-1)
   })
 })
+
+describe('portfolioRollup — a foreign mark with no as-of', () => {
+  // The USD mark converts at a rate four years after the last event.
+  const foreign: HoldingEvents = {
+    investments: [{ date: '2022-01-01', amount: 100, currency: 'USD' }],
+    marks: [{ date: '2022-01-31', fairValue: 100, currency: 'USD' }],
+    distributions: [],
+  }
+  const domestic: HoldingEvents = {
+    investments: [{ date: '2023-01-01', amount: 5_000, currency: 'INR' }],
+    marks: [{ date: '2024-06-01', fairValue: 6_000, currency: 'INR' }],
+    distributions: [],
+  }
+  const INR = {
+    baseCurrency: 'INR',
+    fxRates: [
+      { currency: 'USD', date: '2022-01-01', rateToBase: 75 },
+      { currency: 'USD', date: '2026-01-01', rateToBase: 90 },
+    ],
+  }
+  const latestFactDay = '2026-01-01'
+
+  it('states one holding on the day of its rate, as the read on that day does', () => {
+    const now = portfolioRollup([{ id: 'f', events: foreign }], INR)
+    const onDay = portfolioRollup([{ id: 'f', events: foreign }], {
+      ...INR,
+      asOf: latestFactDay,
+    })
+    expect(now.unrealized).toBe(9_000)
+    expect(now.grossXirr ?? NaN).toBeCloseTo(onDay.grossXirr ?? NaN, 6)
+    expect(now.grossXirr ?? NaN).toBeLessThan(0.1)
+  })
+
+  it('pools a base-currency holding beside it on the same day', () => {
+    const book = [
+      { id: 'f', events: foreign },
+      { id: 'd', events: domestic },
+    ]
+    const now = portfolioRollup(book, INR)
+    const onDay = portfolioRollup(book, { ...INR, asOf: latestFactDay })
+    expect(now.unrealized).toBe(15_000)
+    expect(now.grossXirr ?? NaN).toBeCloseTo(onDay.grossXirr ?? NaN, 6)
+    expect(now.grossXirr ?? NaN).toBeCloseTo(
+      xirr([
+        { date: '2022-01-01', amount: -7_500 },
+        { date: '2023-01-01', amount: -5_000 },
+        { date: latestFactDay, amount: 15_000 },
+      ]) ?? NaN,
+      6,
+    )
+  })
+})

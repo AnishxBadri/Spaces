@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { holdingMetrics } from './metrics'
 import { ownership } from './ownership'
 import { rateFor } from './fx'
+import { xirr } from './xirr'
 
 const BASE = { baseCurrency: 'INR' }
 
@@ -145,6 +146,243 @@ describe('holdingMetrics', () => {
     expect(result.missingRates).toEqual([
       { currency: 'USD', date: '2022-01-01' },
     ])
+  })
+
+  describe('a foreign mark with no as-of converts at the latest rate on file', () => {
+    // An INR dividend makes the holding mixed-currency, so the USD mark
+    // must convert to base.
+    const holding = (markDate: string) => ({
+      investments: [{ date: '2022-01-01', amount: 100, currency: 'USD' }],
+      marks: [{ date: markDate, fairValue: 200, currency: 'USD' }],
+      distributions: [
+        {
+          date: '2022-06-01',
+          amount: 10,
+          currency: 'INR',
+          kind: 'dividend' as const,
+        },
+      ],
+    })
+
+    it('a rate newer than the mark moves current value, as a read of today does', () => {
+      const fxRates = [
+        { currency: 'USD', date: '2022-01-01', rateToBase: 75 },
+        { currency: 'USD', date: '2023-05-01', rateToBase: 82 },
+      ]
+      const now = holdingMetrics(holding('2023-01-01'), {
+        baseCurrency: 'INR',
+        fxRates,
+      })
+      const today = holdingMetrics(holding('2023-01-01'), {
+        baseCurrency: 'INR',
+        fxRates,
+        asOf: '2026-12-27',
+      })
+      expect(now.ok && now.metrics.unrealized).toBe(16400)
+      expect(today.ok && today.metrics.unrealized).toBe(16400)
+    })
+
+    it('a rate dated only after the mark still converts it', () => {
+      const events = {
+        investments: [],
+        marks: [{ date: '2023-01-01', fairValue: 200, currency: 'USD' }],
+        distributions: [
+          {
+            date: '2022-06-01',
+            amount: 10,
+            currency: 'INR',
+            kind: 'dividend' as const,
+          },
+        ],
+      }
+      const fxRates = [{ currency: 'USD', date: '2024-02-01', rateToBase: 83 }]
+      const now = holdingMetrics(events, { baseCurrency: 'INR', fxRates })
+      expect(now.ok && now.metrics.unrealized).toBe(200 * 83)
+
+      // An as-of before that rate's day has no USD rate to use.
+      const before = holdingMetrics(events, {
+        baseCurrency: 'INR',
+        fxRates,
+        asOf: '2023-06-01',
+      })
+      expect(before.ok).toBe(false)
+      if (before.ok) return
+      expect(before.missingRates).toEqual([
+        { currency: 'USD', date: '2023-06-01' },
+      ])
+    })
+
+    it('with no rate at all, the missing rate is named on the mark day, never the sentinel', () => {
+      const result = holdingMetrics(
+        {
+          investments: [],
+          marks: [{ date: '2023-01-01', fairValue: 200, currency: 'USD' }],
+          distributions: [
+            {
+              date: '2022-06-01',
+              amount: 10,
+              currency: 'INR',
+              kind: 'dividend',
+            },
+          ],
+        },
+        { baseCurrency: 'INR', fxRates: [] },
+      )
+      expect(result.ok).toBe(false)
+      if (result.ok) return
+      expect(result.missingRates).toContainEqual({
+        currency: 'USD',
+        date: '2023-01-01',
+      })
+      expect(result.missingRates.map((m) => m.date)).not.toContain('9999-12-31')
+    })
+
+    it('no as-of agrees with an as-of on the latest fact used, for every rate set', () => {
+      const rateDays = [
+        { date: '2021-06-01', rateToBase: 70 },
+        { date: '2023-03-01', rateToBase: 80 },
+        { date: '2024-09-01', rateToBase: 90 },
+      ]
+      const markDays = ['2023-01-01', '2024-01-01']
+      const latest = (days: Array<string>) =>
+        days.reduce((a, b) => (b > a ? b : a))
+      let compared = 0
+      let okCompared = 0
+      for (let subset = 0; subset < 1 << rateDays.length; subset++) {
+        const fxRates = rateDays
+          .filter((_, i) => (subset & (1 << i)) !== 0)
+          .map((r) => ({ currency: 'USD', ...r }))
+        for (const markDate of markDays) {
+          const events = holding(markDate)
+          // The day of the latest fact the read uses, from the fixture alone:
+          // the latest event, or the newest USD rate, which the mark takes.
+          const eventDays = [
+            ...events.investments.map((e) => e.date),
+            ...events.marks.map((e) => e.date),
+            ...events.distributions.map((e) => e.date),
+          ]
+          const day = latest([...eventDays, ...fxRates.map((r) => r.date)])
+          const now = holdingMetrics(events, { baseCurrency: 'INR', fxRates })
+          const onDay = holdingMetrics(events, {
+            baseCurrency: 'INR',
+            fxRates,
+            asOf: day,
+          })
+          const label = `rates ${subset}, mark ${markDate}, day ${day}`
+          const comparable = (r: typeof now) =>
+            r.ok
+              ? {
+                  ok: true,
+                  costBasis: r.metrics.costBasis,
+                  realized: r.metrics.realized,
+                  unrealized: r.metrics.unrealized,
+                  moic: r.metrics.moic,
+                  lastMarkDate: r.metrics.lastMarkDate,
+                  writtenOff: r.metrics.writtenOff,
+                }
+              : { ok: false }
+          expect(comparable(now), label).toEqual(comparable(onDay))
+          if (now.ok && onDay.ok) {
+            expect(now.metrics.grossXirr, label).not.toBeNull()
+            expect(now.metrics.grossXirr ?? NaN, label).toBeCloseTo(
+              onDay.metrics.grossXirr ?? NaN,
+              6,
+            )
+            okCompared++
+          }
+          compared++
+        }
+      }
+      expect(compared).toBe(16)
+      // Every rate set holding the 2021 rate prices the investment.
+      expect(okCompared).toBe(8)
+    })
+  })
+
+  describe('a foreign mark with no as-of is stated on the day of its rate', () => {
+    // Base INR, forced to base: the USD mark converts at the newest rate,
+    // years after the last event.
+    const events = {
+      investments: [{ date: '2022-01-01', amount: 100, currency: 'USD' }],
+      marks: [{ date: '2022-01-31', fairValue: 100, currency: 'USD' }],
+      distributions: [],
+    }
+    const fxRates = [
+      { currency: 'USD', date: '2022-01-01', rateToBase: 75 },
+      { currency: 'USD', date: '2026-01-01', rateToBase: 90 },
+    ]
+    const opts = {
+      baseCurrency: 'INR',
+      fxRates,
+      reportIn: 'base' as const,
+    }
+
+    it('annualises the FX gain over the years it took, as the read on that day does', () => {
+      const now = holdingMetrics(events, opts)
+      const onRateDay = holdingMetrics(events, { ...opts, asOf: '2026-01-01' })
+      expect(now.ok && onRateDay.ok).toBe(true)
+      if (!now.ok || !onRateDay.ok) return
+      expect(now.metrics.unrealized).toBe(9000)
+      expect(onRateDay.metrics.unrealized).toBe(9000)
+      expect(now.metrics.grossXirr ?? NaN).toBeCloseTo(
+        onRateDay.metrics.grossXirr ?? NaN,
+        6,
+      )
+      expect(now.metrics.grossXirr ?? NaN).toBeCloseTo(
+        xirr([
+          { date: '2022-01-01', amount: -7500 },
+          { date: '2026-01-01', amount: 9000 },
+        ]) ?? NaN,
+        6,
+      )
+      expect(now.metrics.grossXirr ?? NaN).toBeLessThan(0.1)
+    })
+
+    it('a newest rate older than the latest event leaves the terminal day on that event', () => {
+      const later = {
+        ...events,
+        distributions: [
+          {
+            date: '2027-03-01',
+            amount: 10,
+            currency: 'USD',
+            kind: 'dividend' as const,
+          },
+        ],
+      }
+      const now = holdingMetrics(later, opts)
+      const onEventDay = holdingMetrics(later, { ...opts, asOf: '2027-03-01' })
+      expect(now.ok && onEventDay.ok).toBe(true)
+      if (!now.ok || !onEventDay.ok) return
+      expect(now.metrics.unrealized).toBe(9000)
+      expect(now.metrics.grossXirr ?? NaN).toBeCloseTo(
+        onEventDay.metrics.grossXirr ?? NaN,
+        6,
+      )
+      expect(now.metrics.grossXirr ?? NaN).toBeCloseTo(
+        xirr([
+          { date: '2022-01-01', amount: -7500 },
+          { date: '2027-03-01', amount: 900 },
+          { date: '2027-03-01', amount: 9000 },
+        ]) ?? NaN,
+        6,
+      )
+    })
+
+    it('a single-currency holding read natively applies no rate, so newer rates move nothing', () => {
+      const result = holdingMetrics(events, { baseCurrency: 'INR', fxRates })
+      expect(result.ok).toBe(true)
+      if (!result.ok) return
+      expect(result.metrics.currency).toBe('USD')
+      expect(result.metrics.unrealized).toBe(100)
+      expect(result.metrics.grossXirr ?? NaN).toBeCloseTo(
+        xirr([
+          { date: '2022-01-01', amount: -100 },
+          { date: '2022-01-31', amount: 100 },
+        ]) ?? NaN,
+        6,
+      )
+    })
   })
 })
 
