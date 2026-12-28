@@ -171,7 +171,8 @@ const ROW =
 /**
  * The section nav: each group under a ruled band, 30px rows, the current
  * section = paper + an ink border + medium weight (the No-Bar Rule — never a
- * pine edge), and a count in the right lane where the shell has one.
+ * pine edge), and a count in the right lane where the shell has one and it
+ * is not 0.
  * - A member reads an admin row in graphite with `Admin` in its lane, not a
  *   count. It stays a link: the page opens read-only.
  * - `chassis`: the rows down the sidebar, which settings takes over at `md`.
@@ -246,7 +247,7 @@ export function SettingsNav({
                   >
                     Admin
                   </span>
-                ) : count !== undefined ? (
+                ) : count !== undefined && count > 0 ? (
                   <span className="shrink-0 mono text-micro font-normal text-graphite">
                     {count}
                   </span>

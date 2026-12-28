@@ -1,6 +1,7 @@
 import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { useState } from 'react'
 import { toast } from 'sonner'
+import { icon } from '#/components/icons'
 import { EmptyRow } from '#/components/ledger-section'
 import {
   SettingsColumns,
@@ -107,6 +108,7 @@ function TokensRoute() {
       title="API tokens"
       action={
         <Button variant="outline" onClick={() => setCreating(true)}>
+          <icon.new aria-hidden className="size-4" />
           New token
         </Button>
       }

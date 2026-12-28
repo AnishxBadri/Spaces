@@ -204,7 +204,7 @@ export function SettingsGroup({
   ...data
 }: {
   title?: ReactNode
-  /** Mono readout after the label — "1 of 7". */
+  /** Mono readout after the label — "1 of 7". A bare 0 is not printed. */
   count?: ReactNode
   /** The group's one action, mono, right. */
   action?: ReactNode
@@ -244,7 +244,7 @@ export function SettingsGroupHead({
   action,
 }: {
   title: ReactNode
-  /** Mono readout after the label — "1 of 7". */
+  /** Mono readout after the label — "1 of 7". A bare 0 is not printed. */
   count?: ReactNode
   /** The group's one action, mono, right. */
   action?: ReactNode
@@ -258,7 +258,11 @@ export function SettingsGroupHead({
         <h3 className="min-w-0 truncate label-caps leading-3.5 text-graphite">
           {title}
         </h3>
-        {count === undefined || count === null || count === '' ? null : (
+        {count === undefined ||
+        count === null ||
+        count === '' ||
+        count === 0 ||
+        count === '0' ? null : (
           <span className="shrink-0 mono text-micro leading-3.5 text-graphite">
             {count}
           </span>

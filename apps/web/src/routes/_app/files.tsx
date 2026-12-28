@@ -1,5 +1,6 @@
 import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { EmptyState } from '#/components/empty-state'
 import { useOpenFile } from '#/components/files/file-window-nav'
 import {
   FilesArrange,
@@ -10,12 +11,10 @@ import { FilesDrop } from '#/components/files/files-drop'
 import { FilesLedger } from '#/components/files/files-ledger'
 import { FilesToolbar } from '#/components/files/files-toolbar'
 import { UploadButton } from '#/components/files/upload-menu'
-import { EmptyRow } from '#/components/ledger-section'
 import { FilterChips } from '#/components/list/filter-chips'
-import { Card, ListPage, PageBody, PageHeader } from '#/components/page-header'
+import { ListPage, PageBody, PageHeader } from '#/components/page-header'
 import { listFiles } from '#/lib/server-fns'
 import {
-  chooseFilesToAdd,
   dismissArrival,
   useArrivals,
   useLandings,
@@ -146,6 +145,10 @@ function FilesPage() {
             : []),
         ].join(' · ')
 
+  // First run: no files at all, nothing filtered and nothing arriving.
+  const none =
+    ledger.counts.all === 0 && filtersOn(filters) === 0 && arrivals.length === 0
+
   return (
     <ListPage>
       <FilesDrop
@@ -154,19 +157,16 @@ function FilesPage() {
             title="Files"
             titleId={titleId}
             index
-            action={<UploadButton />}
+            action={none ? null : <UploadButton />}
           />
         }
       >
-        {ledger.counts.all === 0 &&
-        filtersOn(filters) === 0 &&
-        arrivals.length === 0 ? (
-          // First run: nothing here — one row that uploads.
-          <PageBody>
-            <Card>
-              <EmptyRow name="Files" onAdd={chooseFilesToAdd} />
-            </Card>
-          </PageBody>
+        {none ? (
+          <EmptyState
+            kind="files"
+            title="No files yet"
+            action={<UploadButton />}
+          />
         ) : (
           <>
             <FilesToolbar
