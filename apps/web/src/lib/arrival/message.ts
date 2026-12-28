@@ -250,6 +250,7 @@ function judgeArrival(
   const cc = (original !== null ? original.cc : addresses(parsed.cc)).filter(
     notMailbox,
   )
+  const headerDate = dateHeaderOf(parsed)
   const participants = dedupe(
     original !== null
       ? [original.from, ...original.to, ...original.cc]
@@ -263,7 +264,7 @@ function judgeArrival(
         messageId: ownId,
         threadId: threadRoot({ references, inReplyTo, messageId: ownId }),
         subject,
-        occurredAt: parsed.date ?? opts.receivedAt,
+        occurredAt: headerDate ?? opts.receivedAt,
         from: outerFrom,
         forwarder: null,
         participants,
@@ -291,7 +292,7 @@ function judgeArrival(
         messageId,
       }),
       subject,
-      occurredAt: original.date ?? parsed.date ?? opts.receivedAt,
+      occurredAt: original.date ?? headerDate ?? opts.receivedAt,
       from: original.from,
       forwarder: outerFrom,
       participants,
@@ -393,6 +394,28 @@ function dedupe(list: ReadonlyArray<Address | null>): Array<Address> {
     out.push(a)
   }
   return out
+}
+
+/**
+ * The Date header's instant, or null when the header is absent, empty or no
+ * instant. mailparser hands back the moment of parsing for a Date it cannot
+ * read, so `parsed.date` alone cannot tell; the header line decides, and a
+ * readable one keeps mailparser's own instant. mailparser keeps the last
+ * Date line, so this reads the last too.
+ */
+function dateHeaderOf(parsed: ParsedMail): Date | null {
+  const line = parsed.headerLines.filter((h) => h.key === 'date').at(-1)
+  if (line === undefined) return null
+  const colon = line.line.indexOf(':')
+  const value =
+    colon < 0
+      ? ''
+      : line.line
+          .slice(colon + 1)
+          .replace(/\r?\n[ \t]+/g, ' ')
+          .trim()
+  if (value === '' || Number.isNaN(new Date(value).getTime())) return null
+  return parsed.date ?? null
 }
 
 /** A header's raw value, by lowercase name; null when absent. */
