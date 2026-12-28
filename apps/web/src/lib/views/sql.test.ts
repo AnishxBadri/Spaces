@@ -289,6 +289,10 @@ describe('a stored number past numeric’s range', () => {
     '  7e1  ',
     '1e400000',
     `0.${'0'.repeat(1000)}1e1005`,
+    `1.${'0'.repeat(1990)}e-400`,
+    '1'.repeat(131073),
+    `0.${'1'.repeat(20000)}`,
+    `1.${'0'.repeat(16300)}e-100`,
   ]
   const PROBES: Array<Condition['value']> = [0, 5, -5, 1e308, 5e-324, 70]
   const huge = new Map<string, string>()
@@ -334,9 +338,16 @@ describe('a stored number past numeric’s range', () => {
     return rows.map((r) => huge.get(r.id)).sort()
   }
 
+  // Past the filter's 4000-character cap a numeral reads as no number, as
+  // junk text does; below it, exactly as JS reads it.
+  const asRead = (s: string) => (s.length > 4000 ? 'n/a' : s)
   const reference = (c: Condition) =>
     STORED.filter((s) =>
-      matchesConditions({ note: s, score: s, tags: [s] }, [c], fixtureTypeOf),
+      matchesConditions(
+        { note: asRead(s), score: asRead(s), tags: [asRead(s)] },
+        [c],
+        fixtureTypeOf,
+      ),
     ).sort()
 
   for (const slug of ['note', 'score', 'tags'])

@@ -65,6 +65,8 @@ const num = (j: SQL) => sql`spaces_json_number(${j})`
 
 /** A finite numeral with an exponent: the only text that can pass numeric's range. */
 const EXPONENT_FORM = '^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)[eE][+-]?[0-9]+$'
+/** Twice a text value's cap: every digit and the ±400 cut stay inside numeric's range. */
+const NUMERAL_CHARS = 4000
 /** The least magnitude a double rounds to Infinity: 2^1024 - 2^970. */
 const DOUBLE_OVERFLOW = (2n ** 1024n - 2n ** 970n).toString()
 /** The greatest magnitude a double rounds to 0: 2^-1075, which is 5^1075 / 10^1075. */
@@ -77,6 +79,8 @@ const DOUBLE_UNDERFLOW = (() => {
  * `num` as the double JS `Number(v)` gives, for the filter: SQL NULL where JS
  * gives ±Infinity or NaN, 0 where it underflows. Never throws: an exponent
  * past numeric's range is answered from its magnitude before `num` sees it.
+ * - Text past `NUMERAL_CHARS` reads as no number: numeric holds 16383
+ *   fraction digits, and no value the validator admits is that long.
  * - Filters only. The sort key stays `num`, which `attr_idx_*` index.
  * - Nested CASEs, because Postgres may evaluate an AND's arms in any order
  *   and `log(0)` throws.
@@ -93,6 +97,7 @@ const jsNum = (j: SQL) => {
     else ${n}::float8
   end)`
   return sql`(case
+    when length(${t}) > ${NUMERAL_CHARS} then null
     when ${t} ~ ${EXPONENT_FORM} then (case
       when ${mantissa} = 0 then 0::float8
       when ${magnitude} > 400 then null
