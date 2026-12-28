@@ -84,7 +84,9 @@ const FAILED_ON_SERVER = 'The tool failed on the server'
 class McpSensitivityGateFailed extends Schema.TaggedError<McpSensitivityGateFailed>()(
   'McpSensitivityGateFailed',
   { cause: Schema.Defect() },
-) {}
+) {
+  override message = FAILED_ON_SERVER
+}
 
 /** How many sensitive records a refusal names before "and n more". */
 const NAMED_MAX = 5
