@@ -19,7 +19,7 @@ export const readWithVision = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const u = await requireUser()
     const { enqueueVisionProgram, VisionRefused } = await import('../ai/vision')
-    const { requireReadableDocumentProgram } =
+    const { requireReadableDocumentProgram, DOCUMENT_GONE } =
       await import('./document-read-gate')
     const { effectFn } = await import('./effect')
     try {
@@ -27,7 +27,7 @@ export const readWithVision = createServerFn({ method: 'POST' })
         requireReadableDocumentProgram(
           u.id,
           data.documentId,
-          (message) => new VisionRefused({ message }),
+          () => new VisionRefused({ message: DOCUMENT_GONE }),
         ).pipe(Effect.andThen(enqueueVisionProgram(data.documentId, u.id))),
       )()
     } catch (failure) {

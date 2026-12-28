@@ -18,7 +18,7 @@ export const readDeck = createServerFn({ method: 'POST' })
     const u = await requireUser()
     const { enqueueReadDeckProgram, ReadDeckRefused } =
       await import('../ai/read-deck')
-    const { requireReadableDocumentProgram } =
+    const { requireReadableDocumentProgram, DOCUMENT_GONE } =
       await import('./document-read-gate')
     const { effectFn } = await import('./effect')
     try {
@@ -26,7 +26,7 @@ export const readDeck = createServerFn({ method: 'POST' })
         requireReadableDocumentProgram(
           u.id,
           data.documentId,
-          (message) => new ReadDeckRefused({ message }),
+          () => new ReadDeckRefused({ message: DOCUMENT_GONE }),
         ).pipe(Effect.andThen(enqueueReadDeckProgram(data.documentId, u.id))),
       )()
     } catch (failure) {
@@ -49,7 +49,7 @@ export const readDeckAndSummarize = createServerFn({ method: 'POST' })
     const u = await requireUser()
     const { enqueueReadDeckProgram, ReadDeckRefused } =
       await import('../ai/read-deck')
-    const { requireReadableDocumentProgram } =
+    const { requireReadableDocumentProgram, DOCUMENT_GONE } =
       await import('./document-read-gate')
     const { effectFn } = await import('./effect')
     try {
@@ -57,7 +57,7 @@ export const readDeckAndSummarize = createServerFn({ method: 'POST' })
         requireReadableDocumentProgram(
           u.id,
           data.documentId,
-          (message) => new ReadDeckRefused({ message }),
+          () => new ReadDeckRefused({ message: DOCUMENT_GONE }),
         ).pipe(
           Effect.andThen(
             enqueueReadDeckProgram(data.documentId, u.id, data.recordId),

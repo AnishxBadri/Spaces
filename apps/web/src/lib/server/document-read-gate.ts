@@ -6,17 +6,18 @@ import { canReadDocumentSql } from '@spaces/core/writes/read/can-read-sql'
 import { serverQuery } from './query'
 
 /**
- * What every document action answers for a document id it does not know.
- * An unreadable document gets the same words, so a refusal never confirms
- * that someone else's private file exists.
+ * What the model-backed actions answer for a document id they do not know,
+ * for their `unknown` refusal below.
  */
-const UNKNOWN_DOCUMENT = 'That document is gone'
+export const DOCUMENT_GONE = 'That document is gone'
 
 /**
  * The read gate of an action handed a document id by the client: fails with
- * `refuse(UNKNOWN_DOCUMENT)` when `userId` cannot read the document, before
- * anything is read from it or enqueued against it. An id that names no
+ * `unknown()` when `userId` cannot read the document, before anything is
+ * read from it, written to it or enqueued against it. An id that names no
  * document passes, so the action's own missing-document answer stands.
+ * - `unknown` must be exactly the refusal the action gives an id that names
+ *   no document, so a refusal never confirms someone's private file exists.
  * - `canReadDocumentSql`, so an attachment its owner opened to the caller
  *   passes exactly as every other read of it does.
  * - Imported inside a handler only: this module holds drizzle and the
@@ -27,7 +28,7 @@ export const requireReadableDocumentProgram = Effect.fn(
 )(function* <TRefused>(
   userId: string,
   documentId: string,
-  refuse: (message: string) => TRefused,
+  unknown: () => TRefused,
 ) {
   const row = (yield* serverQuery(
     () =>
@@ -36,8 +37,7 @@ export const requireReadableDocumentProgram = Effect.fn(
       ),
     'files',
   )).rows.at(0)
-  if (row?.readable !== true)
-    return yield* Effect.fail(refuse(UNKNOWN_DOCUMENT))
+  if (row?.readable !== true) return yield* Effect.fail(unknown())
 })
 
 /**

@@ -20,7 +20,7 @@ export const extractKeyTerms = createServerFn({ method: 'POST' })
     const u = await requireUser()
     const { enqueueKeyTermsProgram, KeyTermsRefused } =
       await import('../ai/key-terms')
-    const { requireReadableDocumentProgram } =
+    const { requireReadableDocumentProgram, DOCUMENT_GONE } =
       await import('./document-read-gate')
     const { effectFn } = await import('./effect')
     try {
@@ -28,7 +28,7 @@ export const extractKeyTerms = createServerFn({ method: 'POST' })
         requireReadableDocumentProgram(
           u.id,
           data.documentId,
-          (message) => new KeyTermsRefused({ message }),
+          () => new KeyTermsRefused({ message: DOCUMENT_GONE }),
         ).pipe(Effect.andThen(enqueueKeyTermsProgram(data.documentId, u.id))),
       )()
     } catch (failure) {

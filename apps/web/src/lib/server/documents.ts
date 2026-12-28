@@ -422,13 +422,21 @@ export const fileDocument = createServerFn({ method: 'POST' })
   .validator(input(Schema.Struct({ documentId: uuid, target: filingTarget })))
   .handler(async ({ data }) => {
     const u = await requireUser()
-    const { documentRefileMessage } = await import('../documents/refile')
+    const { documentRefileMessage, DocumentNotFound } =
+      await import('../documents/refile')
     const { fileByHandProgram } = await import('../documents/keep-copy')
     const { MailAttachments } = await import('../arrival/mail-attachments')
+    const { requireReadableDocumentProgram } =
+      await import('./document-read-gate')
     const { effectFn } = await import('./effect')
     try {
       return await effectFn((userId: string, filing: typeof data) =>
-        fileByHandProgram(userId, filing).pipe(
+        requireReadableDocumentProgram(
+          userId,
+          filing.documentId,
+          () => new DocumentNotFound({ id: filing.documentId }),
+        ).pipe(
+          Effect.andThen(fileByHandProgram(userId, filing)),
           Effect.provide(MailAttachments.layer),
         ),
       )(u.id, data)
@@ -464,11 +472,19 @@ export const unfileDocument = createServerFn({ method: 'POST' })
   .validator(input(Schema.Struct({ documentId: uuid, target: filingTarget })))
   .handler(async ({ data }) => {
     const u = await requireUser()
-    const { unfileDocumentProgram, documentRefileMessage } =
+    const { unfileDocumentProgram, documentRefileMessage, DocumentNotFound } =
       await import('../documents/refile')
+    const { requireReadableDocumentProgram } =
+      await import('./document-read-gate')
     const { effectFn } = await import('./effect')
     try {
-      return await effectFn(unfileDocumentProgram)(u.id, data)
+      return await effectFn(() =>
+        requireReadableDocumentProgram(
+          u.id,
+          data.documentId,
+          () => new DocumentNotFound({ id: data.documentId }),
+        ).pipe(Effect.andThen(unfileDocumentProgram(u.id, data))),
+      )()
     } catch (failure) {
       throw new Error(documentRefileMessage(failure))
     }
@@ -510,11 +526,19 @@ export const setDocumentKind = createServerFn({ method: 'POST' })
   )
   .handler(async ({ data }) => {
     const u = await requireUser()
-    const { setDocumentKindProgram, documentRefileMessage } =
+    const { setDocumentKindProgram, documentRefileMessage, DocumentNotFound } =
       await import('../documents/refile')
+    const { requireReadableDocumentProgram } =
+      await import('./document-read-gate')
     const { effectFn } = await import('./effect')
     try {
-      return await effectFn(setDocumentKindProgram)(u.id, data)
+      return await effectFn(() =>
+        requireReadableDocumentProgram(
+          u.id,
+          data.documentId,
+          () => new DocumentNotFound({ id: data.documentId }),
+        ).pipe(Effect.andThen(setDocumentKindProgram(u.id, data))),
+      )()
     } catch (failure) {
       throw new Error(documentRefileMessage(failure))
     }
@@ -524,11 +548,22 @@ export const reExtractDocument = createServerFn({ method: 'POST' })
   .validator(input(Schema.Struct({ documentId: uuid })))
   .handler(async ({ data }) => {
     const u = await requireUser()
-    const { reExtractDocumentProgram, documentRefileMessage } =
-      await import('../documents/refile')
+    const {
+      reExtractDocumentProgram,
+      documentRefileMessage,
+      DocumentNotFound,
+    } = await import('../documents/refile')
+    const { requireReadableDocumentProgram } =
+      await import('./document-read-gate')
     const { effectFn } = await import('./effect')
     try {
-      return await effectFn(reExtractDocumentProgram)(u.id, data.documentId)
+      return await effectFn(() =>
+        requireReadableDocumentProgram(
+          u.id,
+          data.documentId,
+          () => new DocumentNotFound({ id: data.documentId }),
+        ).pipe(Effect.andThen(reExtractDocumentProgram(u.id, data.documentId))),
+      )()
     } catch (failure) {
       throw new Error(documentRefileMessage(failure))
     }

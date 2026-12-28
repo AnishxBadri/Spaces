@@ -27,8 +27,11 @@ export const summarize = createServerFn({ method: 'POST' })
     const u = await requireUser()
     const { enqueueSummarizeProgram, SummarizeRefused } =
       await import('../ai/summarize')
-    const { requireLiveRecordProgram, requireReadableDocumentProgram } =
-      await import('./document-read-gate')
+    const {
+      DOCUMENT_GONE,
+      requireLiveRecordProgram,
+      requireReadableDocumentProgram,
+    } = await import('./document-read-gate')
     const { effectFn } = await import('./effect')
     const documentId = data.documentId
     const enqueue = enqueueSummarizeProgram({
@@ -45,7 +48,9 @@ export const summarize = createServerFn({ method: 'POST' })
             // the gate keeps that order, so an unreadable one reads as unknown.
             requireLiveRecordProgram(data.recordId, refuse).pipe(
               Effect.andThen(
-                requireReadableDocumentProgram(u.id, documentId, refuse),
+                requireReadableDocumentProgram(u.id, documentId, () =>
+                  refuse(DOCUMENT_GONE),
+                ),
               ),
               Effect.andThen(enqueue),
             ),
