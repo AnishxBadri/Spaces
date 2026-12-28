@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, realpathSync } from 'node:fs'
 import { copyFile, mkdir, readdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -86,6 +86,43 @@ const emitManifest = (): VitePlugin => {
   }
 }
 
+/**
+ * The build half of the plugin fence (a plugin imports `@spaces/sdk` only):
+ * every module the bundle inlines is the plugin's own source or a
+ * third-party package under a `node_modules/`. The lint zone sees static
+ * import declarations; this sees whatever reached the bundler — a dynamic
+ * import, a `require`, a relative climb, an absolute path or a workspace
+ * package, which resolves to its real path outside any `node_modules/`.
+ */
+const ownModulesOnly = (): VitePlugin => {
+  let root = '.'
+  return {
+    name: 'spaces-plugin-fence',
+    apply: 'build',
+    configResolved(config) {
+      // Module ids are real paths, so the root must be one too.
+      root = realpathSync(config.root)
+    },
+    buildEnd(error) {
+      if (error !== undefined) return
+      const own = (id: string) => {
+        const rel = path.relative(root, id.replace(/[?#].*$/, ''))
+        return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel)
+      }
+      const foreign = [...this.getModuleIds()].filter(
+        (id) =>
+          path.isAbsolute(id) &&
+          !id.split(/[\\/]/).includes('node_modules') &&
+          !own(id),
+      )
+      if (foreign.length > 0)
+        this.error(
+          `A plugin bundles only its own modules and third-party packages — it imports @spaces/sdk, never core, db or another plugin (docs/spec-plugin-sdk.md §2). Outside ${root}: ${foreign.join(', ')}`,
+        )
+    },
+  }
+}
+
 /** Copies the package's `migrations/*.sql` into `<outDir>/migrations/`. */
 const copyMigrations = (): VitePlugin => {
   let root = '.'
@@ -128,5 +165,8 @@ export const pluginBuildConfig = (
       output: { format: 'esm', entryFileNames: 'bundle.mjs' },
     },
   },
-  plugins: [emitManifest(), copyMigrations()],
+  // An inline worker is bundled by a build of its own, which the top-level
+  // plugins do not reach.
+  worker: { plugins: () => [ownModulesOnly()] },
+  plugins: [ownModulesOnly(), emitManifest(), copyMigrations()],
 })

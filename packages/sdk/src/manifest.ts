@@ -61,6 +61,13 @@ export type PluginRole = (typeof ROLES)[number]
  */
 const PLUGIN_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
 
+/**
+ * The longest id whose `plugin_<id>` schema name fits Postgres's 63-byte
+ * identifier. A longer one is truncated without an error, so two ids
+ * sharing a prefix would share one schema — and one uninstall's drop.
+ */
+export const PLUGIN_ID_MAX_LENGTH = 63 - 'plugin_'.length
+
 /** A job name: the last segment of `plugin.<id>.<job>`, so no dots either. */
 const JOB_NAME = /^[a-z][a-zA-Z0-9]*(?:[-_][a-zA-Z0-9]+)*$/
 
@@ -69,6 +76,127 @@ const DURATION = /^[1-9]\d*(?:ms|s|m|h)$/
 
 /** A five-field cron expression, as `boss.schedule` takes it. */
 const CRON = /^\S+(?:\s+\S+){4}$/
+
+const MONTHS = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ')
+const WEEKDAYS = 'sun mon tue wed thu fri sat'.split(' ')
+const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+
+/** One cron field: its range, its names (numbered from `min`), its extras. */
+type CronField = {
+  readonly name: string
+  readonly min: number
+  readonly max: number
+  readonly names?: ReadonlyArray<string>
+  /** The `?`, `L` and `#` forms the scheduler's parser takes in this field. */
+  readonly extra?: (item: string) => boolean
+}
+
+const CRON_FIELDS: ReadonlyArray<CronField> = [
+  { name: 'minute', min: 0, max: 59 },
+  { name: 'hour', min: 0, max: 23 },
+  {
+    name: 'day of month',
+    min: 1,
+    max: 31,
+    extra: (item) => item === '?' || item === 'L',
+  },
+  { name: 'month', min: 1, max: 12, names: MONTHS },
+  {
+    name: 'day of week',
+    min: 0,
+    max: 7,
+    names: WEEKDAYS,
+    // `5L`, `fri#2`: a day in digits or by name in any case, then `L` (upper
+    // only, as the parser reads it) or `#` and the week.
+    extra: (item) => {
+      const m = /^([0-7]|[a-z]{3})(L|#[1-5])$/i.exec(item)
+      const day = m?.at(1)
+      return (
+        item === '?' ||
+        (m !== null &&
+          m.at(2) !== 'l' &&
+          day !== undefined &&
+          (/^\d$/.test(day) || WEEKDAYS.includes(day.toLowerCase())))
+      )
+    },
+  },
+]
+
+/** A value in `field`: a number in range, or one of its names. */
+const cronValue = (field: CronField, text: string): number | null => {
+  const named = field.names?.indexOf(text.toLowerCase()) ?? -1
+  if (named >= 0) return named + (field.name === 'month' ? 1 : 0)
+  if (!/^\d+$/.test(text)) return null
+  const n = Number(text)
+  return n >= field.min && n <= field.max ? n : null
+}
+
+/**
+ * Why `expression` is not a schedule the worker can register, or null. The
+ * same ranges, steps and lists the scheduler's parser checks, so a manifest
+ * it would throw on is refused here rather than when the job registers.
+ */
+export const cronProblem = (expression: string): string | null => {
+  const parts = expression.split(/\s+/)
+  // Each field's values; null where `?`, `L` or `#` stands for the field.
+  const values: Array<Set<number> | null> = []
+  for (const [i, field] of CRON_FIELDS.entries()) {
+    const text = parts.at(i) ?? ''
+    // The parser refuses a list that names one value twice.
+    const named = new Set<number>()
+    if (field.extra?.(text)) {
+      values.push(null)
+      continue
+    }
+    for (const item of text.split(',')) {
+      if (field.extra?.(item))
+        return `${field.name} ${JSON.stringify(text)} puts ${item} in a list — it stands alone`
+      const slash = item.split('/')
+      const span = slash.at(0) ?? ''
+      const stepText = slash.at(1)
+      if (
+        slash.length > 2 ||
+        (stepText !== undefined && !/^0*[1-9]\d*$/.test(stepText))
+      )
+        return `${field.name} ${JSON.stringify(item)} has a step that is not a whole number above 0`
+      const dash = span === '*' ? [] : span.split('-')
+      const to = dash.at(1)
+      const low = span === '*' ? field.min : cronValue(field, dash.at(0) ?? '')
+      const high =
+        span === '*' || (to === undefined && stepText !== undefined)
+          ? field.max
+          : to === undefined
+            ? low
+            : cronValue(field, to)
+      if (dash.length > 2 || low === null || high === null)
+        return `${field.name} ${JSON.stringify(item)} is not ${field.min}–${field.max}${field.names ? ' or a name' : ''}`
+      if (low > high)
+        return `${field.name} ${JSON.stringify(item)} runs backwards`
+      const step = Number(stepText ?? 1)
+      for (let v = low; v <= high; v += step) {
+        if (named.has(v))
+          return `${field.name} ${JSON.stringify(text)} names ${v} twice`
+        named.add(v)
+      }
+    }
+    values.push(named)
+  }
+  // A day of month that none of the named months has never fires — unless a
+  // day of week is named too, which the parser ORs with it.
+  const days = values.at(2)
+  const months = values.at(3)
+  const weekdays = values.at(4)
+  // `5L` or `fri#2` names a weekday too; only `?` or every day is none.
+  const anyWeekday = parts.at(4) === '?' || weekdays?.size === 8
+  if (days && months && anyWeekday && days.size < 31) {
+    const longest = Math.max(
+      ...[...months].map((m) => MONTH_DAYS.at(m - 1) ?? 31),
+    )
+    if (Math.min(...days) > longest)
+      return `day of month ${JSON.stringify(parts.at(2))} never falls in month ${JSON.stringify(parts.at(3))}`
+  }
+  return null
+}
 
 /** Whether a manifest pattern compiles, as web will compile it. */
 const compiles = (pattern: string): boolean => {
@@ -127,6 +255,10 @@ const jobSchema = Schema.Struct({
     Schema.String.check(
       Schema.isPattern(CRON, {
         message: 'schedule is a five-field cron expression',
+      }),
+      Schema.makeFilter((cron: string) => {
+        const problem = CRON.test(cron) ? cronProblem(cron) : null
+        return problem === null || `schedule: ${problem}`
       }),
     ),
   ),
@@ -234,6 +366,9 @@ const manifestFields = Schema.Struct({
     Schema.isPattern(PLUGIN_ID, {
       message:
         'id is lowercase letters, digits and hyphens — no uppercase, and no dots (core.* is reserved for first-party channels)',
+    }),
+    Schema.isMaxLength(PLUGIN_ID_MAX_LENGTH, {
+      message: `id is at most ${PLUGIN_ID_MAX_LENGTH} characters — plugin_<id> is a Postgres schema name, and a longer one is truncated into another plugin's`,
     }),
   ),
   version: Schema.String.check(
@@ -378,7 +513,16 @@ const crossChecks = (m: ManifestFields): Array<Schema.FilterIssue> => {
         ? 'a plugin with a webhook job needs ingress'
         : 'ingress is only for a plugin with a webhook job',
     )
+  // The host finds an action by its id, so a second one under the same id
+  // could never be pressed.
+  const actionIds = new Set<string>()
   m.actions?.forEach((action, i) => {
+    if (actionIds.has(action.id))
+      add(
+        ['actions', i, 'id'],
+        `action id ${action.id} is already taken — each action needs its own`,
+      )
+    actionIds.add(action.id)
     action.answers?.forEach((key, k) => {
       const entry = isVocabularyKey(key) ? ENRICHMENT_VOCABULARY[key] : null
       if (entry !== null && entry.kind !== action.on)

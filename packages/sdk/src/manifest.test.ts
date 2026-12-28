@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { Effect, Schema } from 'effect'
 import { DOMAIN_EVENTS, PORT_NAMES } from './contract.ts'
 import {
+  PLUGIN_ID_MAX_LENGTH,
   ROLES,
   STORAGE_SOURCE_WITHHELD,
   decodeManifest,
@@ -143,8 +144,21 @@ describe('manifestSchema', () => {
       },
     )
 
-    it.each(['apollo', 'google-drive', 'rss2'])('accepts %j', (id) => {
+    it.each([
+      'apollo',
+      'google-drive',
+      'rss2',
+      'a'.repeat(PLUGIN_ID_MAX_LENGTH),
+    ])('accepts %j', (id) => {
       expect(issues({ ...base(), id })).toEqual([])
+    })
+
+    it('refuses an id whose plugin_<id> schema name Postgres would truncate', () => {
+      const id = 'a'.repeat(PLUGIN_ID_MAX_LENGTH + 1)
+      expect(`plugin_${id}`.length).toBeGreaterThan(63)
+      expect(issues({ ...base(), id })).toEqual([
+        expect.stringMatching(/^id: id is at most 56 characters/),
+      ])
     })
   })
 
@@ -271,6 +285,56 @@ describe('manifestSchema', () => {
       ])
     })
 
+    const withSchedule = (schedule: string) => {
+      const m = base()
+      m.jobs.sync = { trigger: 'schedule', uses: ['Http'], schedule }
+      return issues(m)
+    }
+
+    it.each([
+      '*/15 * * * *',
+      '0 9 * * mon-fri',
+      '0 0 1,15 jan-jun/2 *',
+      '30 4 * * 7',
+      '0 0 L * *',
+      '0 0 ? * 1#2',
+      '0 12 * * 5L',
+      '0 0 29 feb *',
+      '0 0 31 jan,feb *',
+      '0 0 30 feb mon',
+      '0 0 31 apr 5L',
+      '0 0 30 feb fri#2',
+      '0 0 * * MON#2',
+      '0 0 * * friL',
+      '*/05 * * * *',
+    ])('accepts the schedule %j', (schedule) => {
+      expect(withSchedule(schedule)).toEqual([])
+    })
+
+    // Each of these, the worker's scheduler throws on at registration.
+    it.each([
+      ['a b c d e', /minute "a" is not 0–59/],
+      ['61 * * * *', /minute "61" is not 0–59/],
+      ['0 24 * * *', /hour "24" is not 0–23/],
+      ['0 0 0 * *', /day of month "0" is not 1–31/],
+      ['0 0 * 13 *', /month "13" is not 1–12 or a name/],
+      ['* * * * 8', /day of week "8" is not 0–7 or a name/],
+      ['*/0 * * * *', /minute "\*\/0" has a step/],
+      ['5-1 * * * *', /minute "5-1" runs backwards/],
+      ['1-5,3 * * * *', /minute "1-5,3" names 3 twice/],
+      ['0 0 * * sat,6', /day of week "sat,6" names 6 twice/],
+      ['0 0 ?,5 * *', /day of month "\?,5" puts \? in a list/],
+      ['0 0 30 feb *', /day of month "30" never falls in month "feb"/],
+      ['0 0 30 feb ?', /day of month "30" never falls in month "feb"/],
+      ['0 0 l * *', /day of month "l" is not 1–31/],
+      ['0 0 * * 5l', /day of week "5l" is not 0–7 or a name/],
+    ])('refuses the schedule %j where it is declared', (schedule, why) => {
+      const found = withSchedule(schedule)
+      expect(found).toHaveLength(1)
+      expect(found[0]).toMatch(/^jobs\.sync\.schedule: schedule: /)
+      expect(found[0]).toMatch(why)
+    })
+
     it('requires on iff the trigger is event', () => {
       const m = base()
       m.jobs.onCreate = { trigger: 'event', uses: ['Facts'] }
@@ -358,6 +422,27 @@ describe('manifestSchema', () => {
         ],
       }
       expect(issues(m)).toEqual([])
+    })
+
+    it('refuses a second action under an id already taken', () => {
+      const m = base()
+      m.jobs.enrichPerson = { trigger: 'action', uses: ['Facts'] }
+      expect(
+        issues({
+          ...m,
+          actions: [
+            { id: 'enrich', label: 'Enrich', on: 'company', job: 'enrich' },
+            {
+              id: 'enrich',
+              label: 'Enrich',
+              on: 'person',
+              job: 'enrichPerson',
+            },
+          ],
+        }),
+      ).toEqual([
+        'actions.1.id: action id enrich is already taken — each action needs its own',
+      ])
     })
 
     it('refuses an action naming a job whose trigger is not action', () => {
