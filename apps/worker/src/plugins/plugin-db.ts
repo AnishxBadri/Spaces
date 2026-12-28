@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
-import { Data, Effect, Exit, Layer, Predicate, Schema } from 'effect'
+import { Data, Effect, Layer, Predicate, Schema } from 'effect'
 import type { Pool, PoolClient, QueryConfig, QueryResultRow } from 'pg'
 import { db } from '@spaces/db'
 import { JobPermanent, JobRetryable, PluginDb } from '@spaces/sdk'
@@ -19,8 +19,8 @@ import { splitStatements } from './sql-split'
  *   (DATABASE_URL's), `nologin`, granted USAGE on `public`, SELECT on its
  *   tables but `SECRET_TABLES` and REFERENCES on `entity(id)` — nothing
  *   that writes. Every plugin statement runs after `set local role
- *   plugin_runtime` on a pooled connection, inside a transaction, so the
- *   role never leaks to the pool.
+ *   plugin_runtime` on a pooled connection, inside a transaction, and
+ *   that connection is closed after, so nothing it set leaks to the pool.
  * - `plugin_<id>` (hyphens become underscores) is owned by the role, so
  *   migrations run as the role too: DDL in `public` is refused by Postgres.
  * - A refused CREATE ROLE, a role that can write `public`, or a failing
@@ -32,15 +32,19 @@ import { splitStatements } from './sql-split'
 export const PLUGIN_RUNTIME_ROLE = 'plugin_runtime'
 
 /**
- * Tables in `public` the role must never read: sessions, OAuth bundles, keys,
- * one-time codes, MCP tokens and every user's email and role.
- * - A new table holding a secret or a token is added here.
+ * Tables in `public` the role must never read: sessions, password hashes and
+ * sign-in OAuth tokens, OAuth bundles, keys, one-time codes, invite hashes,
+ * MCP tokens and every user's email and role.
+ * - A new table holding a secret or a token is added here; a test fails on
+ *   any public column named like a password, secret or token outside it.
  */
 export const SECRET_TABLES = [
   'credential',
+  'account',
   'account_connection',
   'session',
   'verification',
+  'invite',
   'api_token',
   'user',
 ] as const
@@ -108,7 +112,12 @@ const queryOne = (
   })
 }
 
-/** A pooled connection for `use`; destroyed rather than reused after a failure. */
+/**
+ * A pooled connection for `use`, never handed back: plugin SQL can leave
+ * session state that outlives its transaction (a `SET`, `SET SESSION
+ * AUTHORIZATION`, a temp table that shadows a core table, a session advisory
+ * lock), and the pool is core's too. No reset clears all of it; closing does.
+ */
 const withClient = <TValue, TError>(
   pool: Pool,
   use: (client: PoolClient) => Effect.Effect<TValue, TError>,
@@ -116,8 +125,16 @@ const withClient = <TValue, TError>(
   Effect.acquireUseRelease(
     Effect.tryPromise({ try: () => pool.connect(), catch: sqlFailed }),
     use,
-    (client, exit) => Effect.sync(() => client.release(Exit.isFailure(exit))),
+    (client) => Effect.sync(() => client.release(true)),
   )
+
+/**
+ * A statement that begins or ends a transaction. Run inside a migration it
+ * would commit the statements before it, unjournaled, and run the rest
+ * outside the transaction and the role.
+ */
+const TRANSACTION_CONTROL =
+  /^(begin|start\s+transaction|commit|end|abort|rollback(?!\s+((work|transaction)\s+)?to\b)|prepare\s+transaction)\b/i
 
 const inTransaction = <TValue, TError>(
   client: PoolClient,
@@ -352,10 +369,19 @@ export const migratePlugin = Effect.fn('migratePlugin')(function* (
       }
 
       const done = new Set(recorded.rows.map((row) => row.name))
+      const pending = files
+        .filter((file) => !done.has(file.name))
+        .map((file) => ({ file, statements: splitStatements(file.text) }))
+      for (const { file, statements } of pending) {
+        const control = statements.find((s) => TRANSACTION_CONTROL.test(s))
+        if (control !== undefined)
+          return yield* new PluginDbRefused({
+            reason: `migration ${file.name} controls the transaction at \`${oneLine(control)}\`; the loader runs every migration in one`,
+          })
+      }
       const applied: Array<string> = []
-      for (const file of files) {
-        if (done.has(file.name)) continue
-        for (const statement of splitStatements(file.text)) {
+      for (const { file, statements } of pending) {
+        for (const statement of statements) {
           const at = `migration ${file.name} failed at \`${oneLine(statement)}\``
           yield* queryOne(client, statement, []).pipe(
             Effect.mapError(refuse(at)),

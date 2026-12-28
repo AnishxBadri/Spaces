@@ -13,7 +13,7 @@ import {
   Scope,
 } from 'effect'
 import type { Layer as LayerType } from 'effect'
-import { eq } from 'drizzle-orm'
+import { and, eq, ne } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { integration } from '@spaces/db/schema'
 import {
@@ -344,7 +344,25 @@ const degrade = (integrationId: string, reason: string) =>
     db
       .update(integration)
       .set({ status: 'degraded', lastError: truncate(reason) })
+      // A trip stands until a reset; a release's hook failing does not lift it.
+      .where(
+        and(
+          eq(integration.id, integrationId),
+          ne(integration.status, 'disabled'),
+        ),
+      ),
+  )
+
+/** The row as it is now says the breaker's `disabled`; a read that fails counts as yes. */
+const stillTripped = (integrationId: string) =>
+  Effect.tryPromise(() =>
+    db
+      .select({ status: integration.status })
+      .from(integration)
       .where(eq(integration.id, integrationId)),
+  ).pipe(
+    Effect.map((rows) => rows.at(0)?.status === 'disabled'),
+    Effect.orElseSucceed(() => true),
   )
 
 const closeAll = (jobs: Iterable<WiredJob>) =>
@@ -604,7 +622,13 @@ export const makePluginHost = (options: PluginHostOptions): PluginHost => {
   const awaitTrips = Effect.suspend(() =>
     Effect.forEach([...trips], Fiber.await, { discard: true }),
   )
+  /**
+   * Integrations the breaker released. A `loaded` read before the trip still
+   * says enabled, so `wire` re-reads the row of one of these before wiring it.
+   */
+  const tripped = new Set<string>()
   const tripLater = (integrationId: string): void => {
+    tripped.add(integrationId)
     const fiber = Effect.runFork(
       releaseBy(integrationId, 'breaker').pipe(
         Effect.flatMap((verdict) =>
@@ -648,6 +672,20 @@ export const makePluginHost = (options: PluginHostOptions): PluginHost => {
     }
     for (const plugin of loaded) {
       if (wired.has(plugin.integrationId)) continue
+      if (tripped.has(plugin.integrationId)) {
+        const still = yield* stillTripped(plugin.integrationId)
+        if (still) {
+          verdicts.push({
+            integrationId: plugin.integrationId,
+            id: plugin.manifest.id,
+            status: 'disabled',
+            reason: BREAKER_REASON,
+            line: `[plugins] ${plugin.manifest.id}: disabled — ${BREAKER_REASON}; reset the row to re-enable it`,
+          })
+          continue
+        }
+        tripped.delete(plugin.integrationId)
+      }
       verdicts.push(yield* wireOne(plugin))
     }
     if (options.queues !== undefined) {

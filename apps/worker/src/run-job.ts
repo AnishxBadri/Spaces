@@ -312,6 +312,8 @@ export const BREAKER_REASON = `${BREAKER_FAILURES} failures in an hour`
  * the integration to `disabled` (leaving `enabled` alone) on the fifth.
  * - The count is failures on `group`'s queues in the trailing hour since the
  *   group's last success: five in a row, and a success resets the streak.
+ *   Only rows stamped with the charged integration count, so a watch tick
+ *   (the host's scheduling, stamped with none) never resets the streak.
  * - `error_count` must have reached five too: a reset zeroes it, so the
  *   failures that tripped the breaker never trip it again.
  * - A throttle (`rate-limited:`) is not a failure and is never counted.
@@ -341,7 +343,10 @@ async function chargeBreaker(
   if (charged === undefined || charged.status === 'disabled') return false
   if (!charged.enabled || charged.errorCount < BREAKER_FAILURES) return false
 
-  const inGroup = sql`starts_with(${jobRun.queue}, ${charge.group})`
+  const inGroup = and(
+    sql`starts_with(${jobRun.queue}, ${charge.group})`,
+    eq(jobRun.integrationId, charge.integrationId),
+  )
   const lastSuccess = tx
     .select({ at: sql`max(${jobRun.finishedAt})` })
     .from(jobRun)
@@ -581,9 +586,9 @@ async function endRun(
     console.error(
       `[worker] could not close job_run ${runId} — ${causeText(err)}`,
     )
-    if (commit === null && charge === null) return
-    // The close's or the charge's write failed and took the row's update
-    // with it: close the row without it, so it does not sit in `running`.
+    // Whatever failed (the close's write, the charge's, the notify or the
+    // update itself) took the row's update with it: close the row once more
+    // with nothing else, so it does not sit in `running`.
     try {
       await ledger.end(
         runId,
@@ -737,7 +742,9 @@ async function settle<TData, TServices>(
     attempt,
     startedAt,
     entityId: refs.entityId ?? null,
-    integrationId: refs.integrationId ?? null,
+    // A queue run under a breaker always stamps its integration, even when the
+    // data failed the schema: the breaker counts only rows that carry it.
+    integrationId: refs.integrationId ?? options.breaker?.integrationId ?? null,
     watchId: refs.watchId ?? null,
   })
   // A holder, not a `let`: a variable only ever assigned inside a callback
@@ -765,7 +772,9 @@ async function settle<TData, TServices>(
         withTimeout(
           def,
           Effect.provideService(
-            def.run(parsed.success),
+            // Suspended so a `run` that throws while building its Effect is a
+            // defect in the Exit, not a host failure caught below.
+            Effect.suspend(() => def.run(parsed.success)),
             JobContext,
             JobContext.of({ queue, jobId: job.id, attempt, isFinalAttempt }),
           ),
@@ -869,6 +878,21 @@ function withTimeout<TData, TServices>(
   })
 }
 
+/** A throttled job waits at least this when its wait is not a number. */
+const THROTTLE_FALLBACK_MS = 60_000
+/** And at most this, so a provider's (or a plugin's) wild hint still dates the re-send. */
+const THROTTLE_CEILING_MS = 24 * 60 * 60_000
+
+/**
+ * A plugin's `retryAfterMs` as a wait a Date can hold: NaN would make an
+ * Invalid Date whose `toISOString` throws mid-settlement, leaving the job
+ * active until pg-boss expires it. Negative is now.
+ */
+export const throttleWait = (ms: number): number =>
+  Number.isNaN(ms)
+    ? THROTTLE_FALLBACK_MS
+    : Math.min(Math.max(ms, 0), THROTTLE_CEILING_MS)
+
 async function resolveFailure(
   host: JobHost,
   queue: string,
@@ -883,7 +907,9 @@ async function resolveFailure(
       return
     }
     case 'JobRateLimited': {
-      const startAfter = new Date(Date.now() + failure.retryAfterMs)
+      const startAfter = new Date(
+        Date.now() + throttleWait(failure.retryAfterMs),
+      )
       console.warn(
         `[worker] ${queue} ${job.id}: ${failure.reason} — re-sent for ${startAfter.toISOString()}`,
       )

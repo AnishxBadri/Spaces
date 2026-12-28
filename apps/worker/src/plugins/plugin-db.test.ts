@@ -417,6 +417,23 @@ describe('containment of plugin_runtime', () => {
     expect(secrets).toEqual([])
   })
 
+  it('lists every public table with a secret-shaped column in SECRET_TABLES', async () => {
+    // Reads the migrated schema, so a new table cannot dodge the list by
+    // never being named in a test.
+    const secretShaped = /password|secret|_enc$|(^|_)token(_hash)?$/
+    const columns = await rowsOf<{ table_name: string; column_name: string }>(
+      `select table_name::text, column_name::text from information_schema.columns
+        where table_schema = 'public' order by 1, 2`,
+    )
+    const listed = new Set<string>(SECRET_TABLES)
+    const unlisted = columns
+      .filter(
+        (c) => secretShaped.test(c.column_name) && !listed.has(c.table_name),
+      )
+      .map((c) => `${c.table_name}.${c.column_name}`)
+    expect(unlisted, 'secret-shaped columns outside SECRET_TABLES').toEqual([])
+  })
+
   it('reads no secret table, and no schema but public and its own', async () => {
     const root = newPluginsRoot()
     install(root, 'tabled')
@@ -441,6 +458,13 @@ describe('containment of plugin_runtime', () => {
         `PluginDb: permission denied for table ${table}`,
       )
     }
+    // Password hashes, sign-in OAuth tokens and invite hashes.
+    expect(await refusal('select password from public.account')).toBe(
+      'PluginDb: permission denied for table account',
+    )
+    expect(await refusal('select token_hash from public.invite')).toBe(
+      'PluginDb: permission denied for table invite',
+    )
     expect(await refusal('select * from drizzle.__drizzle_migrations')).toBe(
       'PluginDb: permission denied for schema drizzle',
     )

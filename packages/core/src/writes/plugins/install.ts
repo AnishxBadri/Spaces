@@ -22,6 +22,7 @@ import { LOCK_FILE, bundleSha256, lockSchema } from '@spaces/core/plugins/lock'
 import type { Lock } from '@spaces/core/plugins/lock'
 import { jsonObject } from '@spaces/core/json'
 import { CORE_VERSION } from '@spaces/core/plugins/core-version'
+import { compareVersions } from '@spaces/core/plugins/registry'
 import { verifyPlugin } from '@spaces/core/plugins/verify'
 import type {
   EntryToVerify,
@@ -101,7 +102,7 @@ export type InstallerResult = {
   readonly pluginId: string
   /** The version now current; null after an uninstall. */
   readonly version: string | null
-  /** The version `current` pointed at before an upgrade, kept one back. */
+  /** The row's version before an upgrade, kept one back; null when nothing moved or its directory is gone. */
   readonly previous: string | null
   /** Set when the archive verified with a caveat (unsigned, allowed). */
   readonly warning: string | null
@@ -194,9 +195,9 @@ const prune = async (
 }
 
 /**
- * Places `version`, swaps `current` to it and pins `lock`, then removes the
- * version before last. A lock.json that cannot be written swaps `current`
- * back, so `current` and lock.json never disagree.
+ * Places `version`, swaps `current` to it and pins `lock`. A lock.json that
+ * cannot be written swaps `current` back to `previous`, so `current` and
+ * lock.json never disagree. It removes nothing; `pruneCommitted` does, later.
  */
 const land = async (
   root: string,
@@ -215,7 +216,6 @@ const land = async (
       await swapCurrent(dir, previous)
     throw error
   }
-  await prune(dir, [version, previous])
 }
 
 const notifyChanged = (pluginId: string) =>
@@ -251,14 +251,39 @@ const lockedRows = async (tx: Tx, pluginId: string) => {
   }
 }
 
-/** Install or upgrade, once the bytes have verified. */
+/**
+ * After a committed install or upgrade, under the installer's locks again:
+ * keeps what the live row and `current` name as they are now, since another
+ * run may have landed in between, and removes every other version. With no
+ * live row (an uninstall came in between) it removes nothing.
+ */
+const pruneCommitted = (root: string, id: string): Promise<void> =>
+  db.transaction(async (tx) => {
+    const { live } = await lockedRows(tx, id)
+    if (!live) return
+    const dir = path.join(root, id)
+    await prune(dir, [
+      live.version,
+      live.upgradedFrom,
+      await currentVersion(dir),
+    ])
+  })
+
+/**
+ * Install or upgrade, once the bytes have verified. It prunes nothing: a
+ * removal cannot be rolled back, so `pruneCommitted` runs once the row has
+ * committed; `landed` says whether anything did.
+ */
 const put = async (
   op: Extract<InstallerOp, { kind: 'install' | 'upgrade' }>,
   files: ReadonlyMap<string, Uint8Array>,
   manifest: IntegrationManifest | null,
   root: string,
   core: string,
-): Promise<Omit<InstallerResult, 'warning'>> => {
+): Promise<{
+  readonly done: Omit<InstallerResult, 'warning'>
+  readonly landed: boolean
+}> => {
   const { id, version } = op.entry
   const bundle = files.get('bundle.mjs')
   if (bundle === undefined)
@@ -273,6 +298,27 @@ const put = async (
       })
     if (op.kind === 'upgrade' && !live)
       throw new InstallRefused({ message: `${id} is not installed` })
+    // The locked row, not `current`, says which version the plugin is at: a
+    // caller compared versions on a row read before the lock, so another run
+    // may have landed this version, or a newer one, since.
+    if (op.kind === 'upgrade' && live) {
+      const order = compareVersions(version, live.version)
+      if (order < 0)
+        throw new InstallRefused({
+          message: `${id} is already at ${live.version}, newer than ${version}`,
+        })
+      // Already there: re-landing would only prune the rollback directory.
+      if (order === 0)
+        return {
+          done: {
+            integrationId: live.id,
+            pluginId: id,
+            version,
+            previous: null,
+          },
+          landed: false,
+        }
+    }
 
     const lock = await readLock(root)
     const dir = path.join(root, id)
@@ -290,29 +336,36 @@ const put = async (
 
     if (op.kind === 'upgrade' && live) {
       const tripped = live.status === 'disabled'
-      const moved = previous !== null && previous !== version
+      // The row's version is kept one back, even when `current` ran ahead of
+      // it, but only a directory still on disk is a version to go back to.
+      const from = existsSync(path.join(dir, live.version))
+        ? live.version
+        : null
+      // `current` ran ahead of the row: an upgrade landed and never
+      // committed, so the worker may have loaded it and migrated with no
+      // record to mark. Unknown counts as migrated.
+      const migrated =
+        previous !== null && previous !== live.version ? true : null
       await tx
         .update(integration)
         .set({
           version,
           manifest,
           ...(tripped ? {} : { status: 'installing', lastError: null }),
-          // A new upgrade record; the loader answers `upgradeMigrated`.
-          ...(moved
-            ? {
-                upgradedFrom: previous,
+          // A new upgrade record, or none; the loader answers `upgradeMigrated`.
+          ...(from === null
+            ? { upgradedFrom: null, upgradedAt: null, upgradeMigrated: null }
+            : {
+                upgradedFrom: from,
                 upgradedAt: new Date(),
-                upgradeMigrated: null,
-              }
-            : {}),
+                upgradeMigrated: migrated,
+              }),
         })
         .where(eq(integration.id, live.id))
       await landed()
       return {
-        integrationId: live.id,
-        pluginId: id,
-        version,
-        previous: moved ? previous : null,
+        done: { integrationId: live.id, pluginId: id, version, previous: from },
+        landed: true,
       }
     }
     const fresh = {
@@ -334,10 +387,13 @@ const put = async (
         .where(eq(integration.id, removed.id))
       await landed()
       return {
-        integrationId: removed.id,
-        pluginId: id,
-        version,
-        previous: null,
+        done: {
+          integrationId: removed.id,
+          pluginId: id,
+          version,
+          previous: null,
+        },
+        landed: true,
       }
     }
     const inserted = (
@@ -352,13 +408,40 @@ const put = async (
     ).at(0)
     if (!inserted) throw new Error('integration insert returned no row')
     await landed()
-    return { integrationId: inserted.id, pluginId: id, version, previous: null }
+    return {
+      done: {
+        integrationId: inserted.id,
+        pluginId: id,
+        version,
+        previous: null,
+      },
+      landed: true,
+    }
   })
 }
 
+/**
+ * After a committed uninstall, under the installer's locks again: unpins the
+ * plugin and removes its files, unless a reinstall came in between. Run
+ * inside the uninstall's transaction, a commit that failed would leave a
+ * live row with nothing on disk.
+ */
+const removeCommitted = (root: string, id: string): Promise<void> =>
+  db.transaction(async (tx) => {
+    const { live } = await lockedRows(tx, id)
+    if (live) return
+    const lock = await readLock(root).catch(() => null)
+    if (lock !== null && Object.hasOwn(lock.plugins, id)) {
+      const plugins = Object.fromEntries(
+        Object.entries(lock.plugins).filter(([key]) => key !== id),
+      )
+      await writeLock(root, { ...lock, plugins })
+    }
+    await rm(path.join(root, id), { recursive: true, force: true })
+  })
+
 const remove = async (
   op: Extract<InstallerOp, { kind: 'uninstall' }>,
-  root: string,
 ): Promise<Omit<InstallerResult, 'warning'>> => {
   const id = op.pluginId
   return db.transaction(async (tx) => {
@@ -377,15 +460,6 @@ const remove = async (
     for (const held of [live.credentialId, live.webhookCredentialId])
       if (held !== null) await releaseCredential(tx, live.id, held)
     if (op.dropData) await tx.execute(dropPluginSchemaStatement(id))
-
-    const lock = await readLock(root).catch(() => null)
-    if (lock !== null && Object.hasOwn(lock.plugins, id)) {
-      const plugins = Object.fromEntries(
-        Object.entries(lock.plugins).filter(([key]) => key !== id),
-      )
-      await writeLock(root, { ...lock, plugins })
-    }
-    await rm(path.join(root, id), { recursive: true, force: true })
     return {
       integrationId: live.id,
       pluginId: id,
@@ -418,9 +492,23 @@ export const runInstaller = Effect.fn('runInstaller')(function* (
 
   if (op.kind === 'uninstall') {
     const done = yield* Effect.tryPromise({
-      try: () => remove(op, root),
+      try: () => remove(op),
       catch: failed,
     })
+    // Committed: the row is gone whatever the disk says, and the loader skips
+    // a removed row, so files left behind are only spare until a reinstall
+    // replaces them.
+    yield* Effect.tryPromise({
+      try: () => removeCommitted(root, pluginId),
+      catch: (cause) =>
+        cause instanceof Error ? cause.message : String(cause),
+    }).pipe(
+      Effect.catch((why) =>
+        Effect.logWarning(
+          `[plugins] ${pluginId}: uninstalled, but its files were not removed — ${why}`,
+        ),
+      ),
+    )
     yield* notifyChanged(pluginId)
     return { ...done, warning: null }
   }
@@ -434,11 +522,26 @@ export const runInstaller = Effect.fn('runInstaller')(function* (
   const manifest = decodeManifest(verified.manifest).success
     ? Schema.decodeUnknownSync(storedManifest)(verified.manifest)
     : null
-  const done = yield* Effect.tryPromise({
+  const { done, landed } = yield* Effect.tryPromise({
     try: () =>
       put(op, verified.files, manifest, root, options.core ?? CORE_VERSION),
     catch: failed,
   })
+  // Committed by now: a prune that fails leaves only spare directories, which
+  // the next prune takes, so it is logged rather than failing a run that
+  // landed and would be retried as if it had not.
+  if (landed)
+    yield* Effect.tryPromise({
+      try: () => pruneCommitted(root, pluginId),
+      catch: (cause) =>
+        cause instanceof Error ? cause.message : String(cause),
+    }).pipe(
+      Effect.catch((why) =>
+        Effect.logWarning(
+          `[plugins] ${pluginId} ${done.version}: older versions were not removed — ${why}`,
+        ),
+      ),
+    )
   yield* notifyChanged(pluginId)
   return { ...done, warning: verified.warning }
 })
