@@ -79,7 +79,12 @@ export type ArrivalMessage = {
 }
 
 export type Arrival =
-  | { kind: 'message'; message: ArrivalMessage }
+  | {
+      kind: 'message'
+      message: ArrivalMessage
+      /** The id this workspace minted for it, on a copy of mail sent here. */
+      sentAs: string | null
+    }
   | { kind: 'refused'; refusal: Refusal; messageId: string | null }
 
 export type ArrivalOptions = {
@@ -87,6 +92,12 @@ export type ArrivalOptions = {
   mailboxAddress: string
   /** When the message has no readable date at all. */
   receivedAt: Date
+  /**
+   * The mailbox is the member's own, so its mail carrying the id minted here
+   * (`mintedIdOf`) is a copy of what they sent from this workspace: read on
+   * its own headers, never as a forward or as noise.
+   */
+  trustMintedId?: true
 }
 
 const FORWARD_SUBJECT = /^\s*(?:fwd?|fw)\s*:/i
@@ -119,7 +130,11 @@ export function toArrival(
 ): Arrival {
   const arrival = judgeArrival(parsed, opts, mime)
   return arrival.kind === 'message'
-    ? { kind: 'message', message: storableMessage(arrival.message) }
+    ? {
+        kind: 'message',
+        message: storableMessage(arrival.message),
+        sentAs: arrival.sentAs,
+      }
     : arrival
 }
 
@@ -178,9 +193,16 @@ function judgeArrival(
   )
   const text = parsed.text ?? ''
   const outerFrom = addresses(parsed.from).at(0) ?? null
+  // Decided on the outer headers first: the member's own mail quotes
+  // whatever it forwards, and says nothing about who wrote it.
+  const sentAs =
+    opts.trustMintedId === true
+      ? mintedIdOf(mime, outerFrom?.email ?? null, opts.mailboxAddress)
+      : null
 
   const block = parseForwarded(text)
   const isForward =
+    sentAs === null &&
     block !== null &&
     ((references.length === 0 && inReplyTo === null) ||
       FORWARD_SUBJECT.test(parsed.subject ?? ''))
@@ -193,17 +215,21 @@ function judgeArrival(
       ? (parsed.subject ?? null)
       : (parsed.subject?.replace(FORWARD_SUBJECT, '').trim() ?? null))
 
-  const refused = refusal({
-    messageId: ownId,
-    autoSubmitted: rawHeader(parsed, 'auto-submitted'),
-    xAutoreply:
-      rawHeader(parsed, 'x-autoreply') !== null ||
-      rawHeader(parsed, 'x-autorespond') !== null,
-    listUnsubscribe: rawHeader(parsed, 'list-unsubscribe') !== null,
-    precedence: rawHeader(parsed, 'precedence'),
-    sender: sender?.email ?? null,
-    subject,
-  })
+  // A copy of mail sent here is never noise; a missing id still refuses below.
+  const refused =
+    sentAs !== null
+      ? null
+      : refusal({
+          messageId: ownId,
+          autoSubmitted: rawHeader(parsed, 'auto-submitted'),
+          xAutoreply:
+            rawHeader(parsed, 'x-autoreply') !== null ||
+            rawHeader(parsed, 'x-autorespond') !== null,
+          listUnsubscribe: rawHeader(parsed, 'list-unsubscribe') !== null,
+          precedence: rawHeader(parsed, 'precedence'),
+          sender: sender?.email ?? null,
+          subject,
+        })
   if (refused !== null)
     return { kind: 'refused', refusal: refused, messageId: ownId }
   // `refusal` already said no to a missing id; this narrows it for the type.
@@ -249,6 +275,7 @@ function judgeArrival(
         attachments,
         mime: stored,
       },
+      sentAs,
     }
   }
 
@@ -276,7 +303,38 @@ function judgeArrival(
       attachments,
       mime: stored,
     },
+    sentAs: null,
   }
+}
+
+/** The header the Gmail plugin repeats the host's Message-ID under. */
+const SPACES_ID =
+  /^x-spaces-message-id:[ \t]*<?(spaces-[^<>\s@]+@[^<>\s@]+)>?[ \t]*$/im
+
+/**
+ * The Message-ID this workspace minted for a message it sent through the
+ * mailbox, read from the copy's headers; null on any other mail.
+ * - Gmail replaces `Message-ID` with its own and keeps this header, so the
+ *   minted id is the only thing the send can find its outgoing row by.
+ * - Only the mailbox's own mail is believed: anyone can write a header.
+ */
+export function mintedIdOf(
+  raw: Uint8Array | string,
+  from: string | null,
+  mailbox: string,
+): string | null {
+  if (from === null || from.toLowerCase() !== mailbox.toLowerCase()) return null
+  const text = Buffer.from(raw).toString('latin1')
+  const end = text.search(/\r?\n\r?\n/)
+  // A long header may arrive folded onto a second line.
+  const head = (end === -1 ? text : text.slice(0, end)).replace(
+    /\r?\n[ \t]+/g,
+    ' ',
+  )
+  const id = SPACES_ID.exec(head)?.at(1) ?? null
+  // The send minted a clean id, so one Postgres would refuse is not its; a
+  // repaired one would never match the send's row.
+  return id === null || storableText(id) !== id ? null : id
 }
 
 /**

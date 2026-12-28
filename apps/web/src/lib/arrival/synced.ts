@@ -14,7 +14,6 @@ import { internalMailRefusal, mailExclusion } from './noise'
 import { workspaceIdentity } from './participant-records'
 import { decideParticipants } from './participants'
 import { syncedMailSettingsOf } from './synced-settings'
-import { storableText } from './storable-text'
 import type { SyncedMailSettings } from './synced-settings'
 
 /**
@@ -84,36 +83,6 @@ const refused = (reason: string): EmailResult => ({
   reason,
 })
 
-/** The header the Gmail plugin repeats the host's Message-ID under. */
-const SPACES_ID =
-  /^x-spaces-message-id:[ \t]*<?(spaces-[^<>\s@]+@[^<>\s@]+)>?[ \t]*$/im
-
-/**
- * The Message-ID this workspace minted for a message it sent through the
- * mailbox, read from the copy's headers; null on any other mail.
- * - Gmail replaces `Message-ID` with its own and keeps this header, so the
- *   minted id is the only thing the send can find its outgoing row by.
- * - Only the mailbox's own mail is believed: anyone can write a header.
- */
-export function mintedIdOf(
-  raw: Uint8Array | string,
-  from: string | null,
-  mailbox: string,
-): string | null {
-  if (from === null || from.toLowerCase() !== mailbox.toLowerCase()) return null
-  const text = Buffer.from(raw).toString('latin1')
-  const end = text.search(/\r?\n\r?\n/)
-  // A long header may arrive folded onto a second line.
-  const head = (end === -1 ? text : text.slice(0, end)).replace(
-    /\r?\n[ \t]+/g,
-    ' ',
-  )
-  const id = SPACES_ID.exec(head)?.at(1) ?? null
-  // The send minted a clean id, so one Postgres would refuse is not its; a
-  // repaired one would never match the send's row.
-  return id === null || storableText(id) !== id ? null : id
-}
-
 export const logSyncedEmailProgram = Effect.fn('logSyncedEmail')(function* (
   ctx: EmailLaneContext,
   input: EmailInput,
@@ -129,6 +98,7 @@ export const logSyncedEmailProgram = Effect.fn('logSyncedEmail')(function* (
       arrivalFromSource(Buffer.from(input.raw), {
         mailboxAddress: box.address,
         receivedAt: input.receivedAt,
+        trustMintedId: true,
       }),
     catch: (cause) => new SyncedMailFailed({ cause }),
   }).pipe(Effect.catch(() => Effect.succeed(null)))
@@ -140,7 +110,7 @@ export const logSyncedEmailProgram = Effect.fn('logSyncedEmail')(function* (
   // A message the member sent from this workspace is filed whatever the
   // lists and the internal rule say: they wrote it here, and its send waits
   // on this row to know the mail went.
-  const sentAs = mintedIdOf(input.raw, message.from?.email ?? null, box.address)
+  const sentAs = arrival.sentAs
   if (sentAs === null) {
     const excluded = mailExclusion(
       {

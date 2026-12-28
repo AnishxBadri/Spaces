@@ -3,10 +3,9 @@ import { describe, expect, it } from 'vitest'
 import { MAILBOX, bcc, gmailForward } from './fixtures'
 import { normalizeMessageId } from './forwarded'
 import type { Address } from './forwarded'
-import { arrivalFromSource } from './message'
+import { arrivalFromSource, mintedIdOf } from './message'
 import type { Arrival, ArrivalMessage } from './message'
 import { storableText } from './storable-text'
-import { mintedIdOf } from './synced'
 
 /**
  * Every string of an arriving email is sender-controlled and lands in a
