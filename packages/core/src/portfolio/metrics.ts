@@ -50,7 +50,11 @@ export type HoldingMetrics = {
   currency: string
   costBasis: number
   realized: number
-  /** latest mark ≤ asOf; falls back to cost basis when never marked */
+  /**
+   * latest mark ≤ asOf, a same-day tie going to the later in array order
+   * (the loader hands marks in recording order); falls back to cost basis
+   * when never marked
+   */
   unrealized: number
   lastMarkDate: string | null
   writtenOff: boolean

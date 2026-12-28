@@ -738,6 +738,106 @@ describe('the loader contract', () => {
     ).toEqual(asOfThen.ownership)
   })
 
+  /**
+   * Two marks on one day with explicit recording instants, inserted in the
+   * given physical order. Writing the later-recorded one first is what puts
+   * the older mark last in an unordered read.
+   */
+  async function sameDayMarks(order: 'later first' | 'earlier first') {
+    const { db } = await import('@spaces/db')
+    const { investment, mark } = await import('@spaces/db/schema/portfolio')
+    const built = await buildHolding(randomUUID().slice(0, 8))
+    await db.insert(investment).values({
+      holdingId: built.holdingId,
+      date: '2022-01-01',
+      amount: '100',
+      currency: 'USD',
+      instrument: 'priced',
+      createdBy: built.actor,
+    })
+    const write = async (fairValue: string, createdAt: string) =>
+      (
+        await db
+          .insert(mark)
+          .values({
+            holdingId: built.holdingId,
+            date: '2024-01-01',
+            fairValue,
+            currency: 'USD',
+            basis: 'manual',
+            createdBy: built.actor,
+            createdAt: new Date(createdAt),
+          })
+          .returning()
+      ).at(0)
+    const writeEarlier = () => write('200', '2024-03-01T10:00:00Z')
+    const writeLater = () => write('300', '2024-03-02T10:00:00Z')
+    const laterRow = order === 'later first' ? await writeLater() : undefined
+    const earlierRow = await writeEarlier()
+    const later = laterRow ?? (await writeLater())
+    if (!earlierRow || !later) throw new Error('marks not written')
+    return { ...built, earlier: earlierRow, later }
+  }
+
+  async function unrealizedBoth(holdingId: string) {
+    const { loadHoldingDetail, loadPortfolio } = await import('./detail')
+    const detail = await loadHoldingDetail(holdingId)
+    const row = (await loadPortfolio()).holdings.find((h) => h.id === holdingId)
+    return {
+      detail: detail.metrics.ok ? detail.metrics.metrics.unrealized : null,
+      book: row?.metrics.ok ? row.metrics.metrics.unrealized : null,
+    }
+  }
+
+  it('of two marks on one day, the one recorded last is the value', async () => {
+    const built = await sameDayMarks('later first')
+    expect(await unrealizedBoth(built.holdingId)).toEqual({
+      detail: 300,
+      book: 300,
+    })
+  })
+
+  it('the same-day answer does not depend on physical insertion order', async () => {
+    const answers = []
+    const orders: Array<'later first' | 'earlier first'> = [
+      'later first',
+      'earlier first',
+    ]
+    for (const order of orders) {
+      const built = await sameDayMarks(order)
+      answers.push(await unrealizedBoth(built.holdingId))
+    }
+    expect(answers).toEqual([
+      { detail: 300, book: 300 },
+      { detail: 300, book: 300 },
+    ])
+  })
+
+  it('the timeline lists same-day marks in recording order', async () => {
+    const { loadHoldingDetail } = await import('./detail')
+    const built = await sameDayMarks('later first')
+    const detail = await loadHoldingDetail(built.holdingId)
+    expect(detail.marks.map((m) => m.id)).toEqual([
+      built.earlier.id,
+      built.later.id,
+    ])
+  })
+
+  it('voiding the later of two same-day marks hands the value back', async () => {
+    const { voidLedgerEventProgram } = await import('./reverse')
+    const built = await sameDayMarks('earlier first')
+    await Effect.runPromise(
+      voidLedgerEventProgram(built.actor, {
+        table: 'mark',
+        id: built.later.id,
+      }),
+    )
+    expect(await unrealizedBoth(built.holdingId)).toEqual({
+      detail: 200,
+      book: 200,
+    })
+  })
+
   it('an as-of date before the void still sees the original', async () => {
     const { loadHoldingDetail } = await import('./detail')
     const { db } = await import('@spaces/db')
