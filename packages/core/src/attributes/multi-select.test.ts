@@ -114,3 +114,32 @@ describe('multi_select de-duplication, over every short list', () => {
     }
   })
 })
+
+describe('a multi record_reference value, de-duplicated', () => {
+  const refs: Pick<AttributeDef, 'type' | 'options'> = {
+    type: 'record_reference',
+    options: { multi: true },
+  }
+  const a = '0b7c6c3e-4f1a-4d0e-9a51-6f0f2a6d1c01'
+  const b = '0b7c6c3e-4f1a-4d0e-9a51-6f0f2a6d1c02'
+  const storedRefs = (value: unknown) => {
+    const parsed = decodeValue(valueValidator(refs), value)
+    if (!parsed.success) throw new Error(parsed.message)
+    return parsed.data
+  }
+
+  it('keeps one of a repeated record, first occurrence first', () => {
+    expect(storedRefs([a, a])).toEqual([a])
+    expect(storedRefs([b, a, b])).toEqual([b, a])
+  })
+
+  it('still caps the list as sent and refuses a non-uuid', () => {
+    expect(decodeValue(valueValidator(refs), ['nope']).success).toBe(false)
+    expect(
+      decodeValue(
+        valueValidator(refs),
+        Array.from({ length: 101 }, () => a),
+      ).success,
+    ).toBe(false)
+  })
+})

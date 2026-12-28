@@ -605,9 +605,7 @@ export function valueValidator(
     case 'multi_select':
       return options.length > 0 ? distinct(liveOption, 50) : Schema.Never
     case 'record_reference':
-      return def.options.multi
-        ? Schema.mutable(Schema.Array(uuidString)).check(atMost(100, 'array'))
-        : uuidString
+      return def.options.multi ? distinct(uuidString, 100) : uuidString
     case 'actor_reference':
       return Schema.String.check(atMost(64, 'string'))
   }
