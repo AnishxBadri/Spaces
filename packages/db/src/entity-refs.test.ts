@@ -2,6 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { PgTable, getTableConfig } from 'drizzle-orm/pg-core'
 import * as schema from './schema'
 import { ENTITY_REFS } from './entity-refs'
+import type { EntityRef } from './entity-refs'
+
+function schemaTables(): Array<PgTable> {
+  return Object.values<unknown>(schema).filter(
+    (t): t is PgTable => t instanceof PgTable,
+  )
+}
 
 /**
  * Discover every column that references an entity, from drizzle's own FK
@@ -10,9 +17,7 @@ import { ENTITY_REFS } from './entity-refs'
  * single-column PK is excluded — that row *is* the entity.
  */
 function entityRefColumnsFromSchema(): Set<string> {
-  const tables = Object.values<unknown>(schema).filter(
-    (t): t is PgTable => t instanceof PgTable,
-  )
+  const tables = schemaTables()
   const entityName = getTableConfig(schema.entity).name
 
   // side tables: single-column PK that is itself an FK to entity.id
@@ -52,15 +57,66 @@ function entityRefColumnsFromSchema(): Set<string> {
   return out
 }
 
+/**
+ * Every uuid or uuid[] column with no foreign key that is not its table's
+ * single-column primary key: the columns the FK diff above cannot see. Each
+ * could hold an entity id, so each must be claimed by a `noFk` entry or by
+ * `NOT_ENTITY_IDS`.
+ */
+function unreferencedUuidColumns(): Set<string> {
+  const out = new Set<string>()
+  for (const t of schemaTables()) {
+    const c = getTableConfig(t)
+    const withFk = new Set(
+      c.foreignKeys.flatMap((fk) =>
+        fk.reference().columns.map((col) => col.name),
+      ),
+    )
+    const pks = c.columns.filter((col) => col.primary)
+    for (const col of c.columns) {
+      if (!col.getSQLType().startsWith('uuid')) continue
+      if (withFk.has(col.name)) continue
+      if (pks.length === 1 && pks[0] === col) continue
+      out.add(`${c.name}.${col.name}`)
+    }
+  }
+  return out
+}
+
+/**
+ * uuid columns with no foreign key that are deliberately not ENTITY_REFS
+ * entries, each with the reason it never holds an entity id or is never
+ * repointed. A new FK-less uuid column fails the test until it is either a
+ * `noFk` entry or named here.
+ */
+const NOT_ENTITY_IDS: Readonly<Record<string, string>> = {
+  'ai_usage.job_run_id':
+    'a job_run id (the worker attempt that made the call), not an entity',
+  'investment.batch_id':
+    'the import batch that appended the cheque: a bulk-void handle, not an entity',
+  'mark.batch_id':
+    'the import batch that appended the mark: a bulk-void handle, not an entity',
+  'distribution.batch_id':
+    'the import batch that appended the row: a bulk-void handle, not an entity',
+  'mcp_call.touches':
+    'entity ids kept as call-log history: a merged record is resolved through merged_into_id at read, so nothing repoints a row; the log is pruned after 90 days',
+  'mcp_call.wrote_id':
+    'polymorphic by wrote_kind (a task, note or proposal id), written for the call log and never read back as a reference; history, like touches',
+}
+
 /** The `del` vocabulary, as `DeleteStrategy` spells it. */
 const DELETE_KINDS = new Set(['cascade', 'block', 'orphan', 'none'])
 
+const refName = (r: EntityRef) =>
+  `${getTableConfig(r.table).name}.${r.column.name}`
+
 function registryColumns(): Set<string> {
-  return new Set(
-    ENTITY_REFS.filter((r) => !r.noFk).map(
-      (r) => `${getTableConfig(r.table).name}.${r.column.name}`,
-    ),
-  )
+  return new Set(ENTITY_REFS.filter((r) => !r.noFk).map(refName))
+}
+
+/** The entries the FK diff cannot discover, asserted by hand. */
+function noFkColumns(): Set<string> {
+  return new Set(ENTITY_REFS.filter((r) => r.noFk).map(refName))
 }
 
 describe('ENTITY_REFS', () => {
@@ -78,18 +134,43 @@ describe('ENTITY_REFS', () => {
     )
   })
 
+  it('claims every uuid column without a foreign key', () => {
+    const fromSchema = unreferencedUuidColumns()
+    const claimed = new Set([...noFkColumns(), ...Object.keys(NOT_ENTITY_IDS)])
+    const unclaimed = [...fromSchema].filter((k) => !claimed.has(k)).sort()
+    expect(
+      unclaimed,
+      `uuid columns with no foreign key, neither a noFk ENTITY_REFS entry nor in NOT_ENTITY_IDS — an entity id here is one merge and delete silently miss`,
+    ).toEqual([])
+    const stale = Object.keys(NOT_ENTITY_IDS)
+      .filter((k) => !fromSchema.has(k))
+      .sort()
+    expect(
+      stale,
+      `NOT_ENTITY_IDS entries whose column no longer exists or now has a foreign key`,
+    ).toEqual([])
+    const both = Object.keys(NOT_ENTITY_IDS)
+      .filter((k) => noFkColumns().has(k))
+      .sort()
+    expect(both, `columns both in NOT_ENTITY_IDS and ENTITY_REFS`).toEqual([])
+  })
+
   it('has unique keys and one column per entry', () => {
     const keys = ENTITY_REFS.map((r) => r.key)
     expect(new Set(keys).size).toBe(keys.length)
-    const cols = [...registryColumns(), 'entity.merged_into_id']
+    const cols = [...registryColumns(), ...noFkColumns()]
     expect(new Set(cols).size).toBe(ENTITY_REFS.length)
   })
 
-  it('keeps the hand-asserted no-FK columns real', () => {
-    for (const r of ENTITY_REFS.filter((x) => x.noFk)) {
-      const c = getTableConfig(r.table)
-      expect(c.columns.map((col) => col.name)).toContain(r.column.name)
-    }
+  it('keeps the hand-asserted no-FK columns real and FK-less', () => {
+    // A `noFk` column that gains a foreign key belongs to the FK diff; one
+    // that disappears would be a registry entry walking a missing column.
+    const fromSchema = unreferencedUuidColumns()
+    const stale = [...noFkColumns()].filter((k) => !fromSchema.has(k)).sort()
+    expect(
+      stale,
+      `noFk ENTITY_REFS entries whose column is gone, not uuid, or now has a foreign key`,
+    ).toEqual([])
   })
 
   it('makes every entry declare what delete does with it', () => {

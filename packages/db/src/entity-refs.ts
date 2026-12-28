@@ -28,6 +28,7 @@ import {
   round,
   roundCoInvestor,
   signal,
+  space,
   spaceWatch,
   spaceWatchDismissal,
   standingLine,
@@ -46,7 +47,8 @@ import {
  *   `deleteEntityProgram`. A column missing here is one they silently miss.
  * - The ENTITY_REFS test diffs this against drizzle's foreign-key metadata: a
  *   column that references `entity.id` (or a side table's entity_id) without
- *   an entry here fails CI.
+ *   an entry here fails CI, and so does a uuid column with no FK that is
+ *   neither a `noFk` entry nor allowlisted in the test as not an entity id.
  * - Membership: every FK column whose target is `entity.id` or a side table's
  *   primary key, except a side table's own single-column PK (that row *is*
  *   the entity). Composite-PK edge columns such as entity_space.entity_id are
@@ -144,8 +146,9 @@ export type EntityRef = {
   table: PgTable
   column: PgColumn
   /**
-   * Set when the column has no declared FK (entity.merged_into_id). The diff
-   * test cannot discover it from metadata, so it is asserted by hand.
+   * Set when the column has no declared FK (entity.merged_into_id,
+   * space.parent_id). The FK diff cannot discover it; the test instead
+   * requires every FK-less uuid column to be a `noFk` entry or allowlisted.
    */
   noFk?: true
   merge: MergeStrategy
@@ -516,6 +519,24 @@ export const ENTITY_REFS: ReadonlyArray<EntityRef> = [
     column: spaceWatchDismissal.spaceId,
     merge: { kind: 'none', why: 'space kind is not mergeable' },
     del: { kind: 'cascade' }, // "not here" means nothing once here is gone
+    context: null,
+  },
+
+  // --- the space tree ------------------------------------------------------
+  {
+    key: 'space.parent',
+    table: space,
+    column: space.parentId,
+    noFk: true,
+    // A space merge, if one is added, must move the loser's children under
+    // the survivor and rewrite their paths with them.
+    merge: { kind: 'none', why: 'space kind is not mergeable' },
+    del: {
+      kind: 'block',
+      reason:
+        'its child spaces would point at a parent that is gone, and their paths would name a space that no longer exists',
+    },
+    // The context climb reads a record's ancestors from `path`, not this edge.
     context: null,
   },
 

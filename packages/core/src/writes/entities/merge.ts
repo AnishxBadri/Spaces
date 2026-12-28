@@ -112,6 +112,38 @@ function unionElements(
   return out.length === 0 ? null : out
 }
 
+/** The ids a stored record-reference value names, in order. */
+function referenceIds(v: Json | undefined): Array<string> {
+  if (typeof v === 'string') return [v]
+  return Array.isArray(v)
+    ? v.filter((x): x is string => typeof x === 'string')
+    : []
+}
+
+/**
+ * The winner's record-reference value after the merge. A multi reference is
+ * the winner's ids, then each of the loser's it does not hold; a single one
+ * keeps the winner's id and takes the loser's only to fill a blank. Neither
+ * side of the pair survives in it: the loser is gone, and a reference
+ * between the two would become the winner naming itself.
+ */
+function mergeReference(
+  multi: boolean,
+  winnerVal: Json | undefined,
+  loserVal: Json | undefined,
+  pair: { winnerId: string; loserId: string },
+): { next: Json; own: Array<string>; gained: Array<string> } {
+  const own = referenceIds(winnerVal).filter((id) => id !== pair.loserId)
+  const gained = referenceIds(loserVal).filter(
+    (id) => id !== pair.winnerId && id !== pair.loserId && !own.includes(id),
+  )
+  if (multi) {
+    const out = [...new Set([...own, ...gained])]
+    return { next: out.length === 0 ? null : out, own, gained }
+  }
+  return { next: own.at(0) ?? gained.at(0) ?? null, own, gained }
+}
+
 /**
  * Custom merge sections implemented below, by the handler name the registry
  * declares. Checked at import so a registry entry naming a handler nobody
@@ -224,28 +256,32 @@ export async function mergeEntities(opts: {
     throw new Error('Cannot merge an entity into itself')
 
   return db.transaction(async (tx) => {
-    const winner = (
-      await tx
-        .select({
-          id: entity.id,
-          kind: entity.kind,
-          objectId: entity.objectId,
-          mergedIntoId: entity.mergedIntoId,
-        })
-        .from(entity)
-        .where(eq(entity.id, winnerId))
-    ).at(0)
-    const loser = (
-      await tx
-        .select({
-          id: entity.id,
-          kind: entity.kind,
-          objectId: entity.objectId,
-          mergedIntoId: entity.mergedIntoId,
-        })
-        .from(entity)
-        .where(eq(entity.id, loserId))
-    ).at(0)
+    // One merge at a time, across every pair. Two merges of different pairs
+    // still share rows (a link from one loser to the other, a referrer whose
+    // values name both) and each moves them from what it read, so running
+    // them together loses a move or deadlocks. Merges are rare and a person
+    // starts each one; the wait costs nothing that matters.
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext('entity merge'))`,
+    )
+    // Both rows are read under a row lock, lower id first, so a writer
+    // still holding either one is waited out and the row re-read as it
+    // committed: a side merged meanwhile is refused, never merged into. A
+    // late writer that locks either side waits for this commit, then sees
+    // the redirect.
+    const locked = await tx
+      .select({
+        id: entity.id,
+        kind: entity.kind,
+        objectId: entity.objectId,
+        mergedIntoId: entity.mergedIntoId,
+      })
+      .from(entity)
+      .where(inArray(entity.id, [winnerId, loserId]))
+      .orderBy(entity.id)
+      .for('update')
+    const winner = locked.find((r) => r.id === winnerId)
+    const loser = locked.find((r) => r.id === loserId)
     if (!winner || !loser) throw new Error('Entity not found')
     if (winner.mergedIntoId || loser.mergedIntoId)
       throw new Error('One side is already merged')
@@ -263,18 +299,36 @@ export async function mergeEntities(opts: {
 
     // --- aliases: move to winner; drop exact duplicates -------------------
     const winnerAliases = await tx
-      .select({ kind: entityAlias.kind, valueNorm: entityAlias.valueNorm })
+      .select()
       .from(entityAlias)
       .where(eq(entityAlias.entityId, winnerId))
-    const winnerAliasKeys = new Set(
-      winnerAliases.map((a) => `${a.kind}:${a.valueNorm}`),
-    )
+    const winnerByKey = new Map<string, Array<(typeof winnerAliases)[number]>>()
+    for (const w of winnerAliases) {
+      const k = `${w.kind}:${w.valueNorm}`
+      winnerByKey.set(k, [...(winnerByKey.get(k) ?? []), w])
+    }
     const loserAliases = await tx
       .select()
       .from(entityAlias)
       .where(eq(entityAlias.entityId, loserId))
     for (const a of loserAliases) {
-      if (winnerAliasKeys.has(`${a.kind}:${a.valueNorm}`)) {
+      const same = winnerByKey.get(`${a.kind}:${a.valueNorm}`) ?? []
+      // A claim outranks the survivor's history row for the same element:
+      // dropping the claim instead would leave the element held by nobody.
+      const claimOverHistory =
+        a.isIdentity && same.length > 0 && same.every((w) => !w.isIdentity)
+      if (claimOverHistory) {
+        for (const w of same) {
+          snapshot.push({
+            table: 'entity_alias',
+            action: 'dropped',
+            pk: { id: w.id },
+            old: w,
+          })
+          await tx.delete(entityAlias).where(eq(entityAlias.id, w.id))
+        }
+      }
+      if (same.length > 0 && !claimOverHistory) {
         snapshot.push({
           table: 'entity_alias',
           action: 'dropped',
@@ -437,15 +491,29 @@ export async function mergeEntities(opts: {
     // A multi-valued identity attribute (a person's emails, a company's
     // domains) is the exception: the loser's aliases moved above, so its
     // elements join the winner's and the value keeps matching the index.
+    // A stored record reference is decided here alone, and the winner's
+    // `references` links are then made to match it, so the moved links can
+    // never say more than the value does.
     const unioned = new Map<string, CoreIdentityKey>()
+    const singles = new Map<string, CoreIdentityKey>()
+    const references = new Map<string, boolean>()
     if (winner.objectId !== null) {
       const defs = await tx
-        .select({ slug: attribute.slug, options: attribute.options })
+        .select({
+          slug: attribute.slug,
+          type: attribute.type,
+          options: attribute.options,
+        })
         .from(attribute)
         .where(eq(attribute.objectId, winner.objectId))
-      for (const d of defs)
+      for (const d of defs) {
         if (d.options.identityKey && d.options.multi)
           unioned.set(d.slug, d.options.identityKey)
+        else if (d.options.identityKey)
+          singles.set(d.slug, d.options.identityKey)
+        if (d.type === 'record_reference' && d.options.derived !== true)
+          references.set(d.slug, d.options.multi === true)
+      }
     }
     {
       const w = (
@@ -463,8 +531,57 @@ export async function mergeEntities(opts: {
       const wv: EntityValues = w?.values ?? {}
       const lv: EntityValues = l?.values ?? {}
       const fill: EntityValues = {}
+      for (const [key, multi] of references) {
+        const winnerVal = wv[key]
+        const loserVal = lv[key]
+        const { next, own, gained } = mergeReference(
+          multi,
+          winnerVal,
+          loserVal,
+          { winnerId, loserId },
+        )
+        const kept = referenceIds(next)
+        const had = referenceIds(winnerVal)
+        if (
+          kept.length === had.length &&
+          kept.every((id, i) => id === had[i])
+        ) {
+          if (gained.length > 0)
+            snapshot.push({
+              table: 'entity.values',
+              action: 'field_conflict',
+              pk: { entityId: winnerId },
+              old: { field: key, winnerKept: winnerVal, loserHad: loserVal },
+            })
+          continue
+        }
+        fill[key] = next
+        snapshot.push(
+          own.length === 0
+            ? {
+                table: 'entity.values',
+                action: 'field_filled',
+                pk: { entityId: winnerId },
+                old: {
+                  field: key,
+                  winnerHad: winnerVal ?? null,
+                  filledWith: next,
+                },
+              }
+            : {
+                table: 'entity.values',
+                action: 'field_unioned',
+                pk: { entityId: winnerId },
+                old: {
+                  field: key,
+                  winnerHad: winnerVal ?? null,
+                  loserHad: loserVal ?? null,
+                },
+              },
+        )
+      }
       for (const [key, loserVal] of Object.entries(lv)) {
-        if (loserVal == null) continue
+        if (loserVal == null || references.has(key)) continue
         const winnerVal = wv[key]
         const identityKey = unioned.get(key)
         if (identityKey !== undefined) {
@@ -523,10 +640,76 @@ export async function mergeEntities(opts: {
           })
         }
       }
+      // A single-valued identity attribute keeps one element, so a claim
+      // the loser's moved alias makes for an element the survivor does not
+      // show stays as history with its claim given up: the value and the
+      // claims must agree, or the key is held by a record that shows nothing.
+      for (const [key, identityKey] of singles) {
+        const kept = key in fill ? fill[key] : wv[key]
+        const keptNorm =
+          typeof kept === 'string' ? identityForm(identityKey, kept) : null
+        const claims = await tx
+          .select()
+          .from(entityAlias)
+          .where(
+            and(
+              eq(entityAlias.entityId, winnerId),
+              eq(entityAlias.kind, identityKey),
+              eq(entityAlias.isIdentity, true),
+              inArray(
+                entityAlias.id,
+                loserAliases.map((x) => x.id),
+              ),
+            ),
+          )
+        for (const c of claims) {
+          if (c.valueNorm === keptNorm) continue
+          snapshot.push({
+            table: 'entity_alias',
+            action: 'repointed',
+            pk: { id: c.id },
+            old: { isIdentity: true },
+          })
+          await tx
+            .update(entityAlias)
+            .set({ isIdentity: false })
+            .where(eq(entityAlias.id, c.id))
+        }
+      }
+      // The links section moved the loser's references wholesale; any the
+      // value above did not keep (a single reference the winner already
+      // holds, a reference to either side of the pair) go now. Every kept id
+      // already has its link: the winner's own, or the loser's moved one.
+      for (const key of references.keys()) {
+        const keep = new Set(referenceIds(key in fill ? fill[key] : wv[key]))
+        const extra = await tx
+          .select()
+          .from(link)
+          .where(
+            and(
+              eq(link.fromEntityId, winnerId),
+              eq(link.relation, 'references'),
+              eq(link.attrSlug, key),
+            ),
+          )
+        for (const edge of extra) {
+          if (keep.has(edge.toEntityId)) continue
+          snapshot.push({
+            table: 'link',
+            action: 'dropped',
+            pk: { id: edge.id },
+            old: edge,
+          })
+          await tx.delete(link).where(eq(link.id, edge.id))
+        }
+      }
     }
 
     // --- referrers' record-reference values: loser id → winner id ---------
     for (const ref of inboundRefs) {
+      // The winner naming the loser was settled with its own values above.
+      if (ref.fromEntityId === winnerId && references.has(ref.attrSlug))
+        continue
       const referrer = (
         await tx
           .select({ values: entity.values })
@@ -622,7 +805,27 @@ export async function mergeEntities(opts: {
       }
     }
 
-    // --- other open candidates touching the loser repoint to winner -------
+    // --- candidates touching the loser follow it to the winner ------------
+    // An open pair and a dismissed one move alike, each keeping its status:
+    // a dismissal is an answer about the records, and left on the loser it
+    // would let the next proposer ask the same question of the winner. A
+    // `merged` pair is history and keeps the ids it decided.
+    const closeAsMerged = async (c: typeof duplicateCandidate.$inferSelect) => {
+      snapshot.push({
+        table: 'duplicate_candidate',
+        action: 'repointed',
+        pk: { id: c.id },
+        old: {
+          status: c.status,
+          resolvedBy: c.resolvedBy,
+          resolvedAt: c.resolvedAt,
+        },
+      })
+      await tx
+        .update(duplicateCandidate)
+        .set({ status: 'merged', resolvedBy: mergedBy, resolvedAt: new Date() })
+        .where(eq(duplicateCandidate.id, c.id))
+    }
     const loserCandidates = await tx
       .select()
       .from(duplicateCandidate)
@@ -632,12 +835,22 @@ export async function mergeEntities(opts: {
             eq(duplicateCandidate.entityA, loserId),
             eq(duplicateCandidate.entityB, loserId),
           ),
-          eq(duplicateCandidate.status, 'open'),
+          inArray(duplicateCandidate.status, ['open', 'dismissed']),
         ),
       )
+      // Each row moves as read: a dismiss racing the merge lands before
+      // this read or waits for the commit, never on a row about to be
+      // re-inserted from a stale copy.
+      .for('update')
     for (const c of loserCandidates) {
       if (opts.candidateId && c.id === opts.candidateId) continue
       const otherId = c.entityA === loserId ? c.entityB : c.entityA
+      // The pair being merged, decided otherwise once: the merge is the
+      // later answer, and moving it would make the winner its own duplicate.
+      if (otherId === winnerId && c.status === 'dismissed') {
+        await closeAsMerged(c)
+        continue
+      }
       snapshot.push({
         table: 'duplicate_candidate',
         action: 'dropped',
@@ -645,27 +858,59 @@ export async function mergeEntities(opts: {
         old: c,
       })
       await tx.delete(duplicateCandidate).where(eq(duplicateCandidate.id, c.id))
-      if (otherId !== winnerId) {
-        const [a, b] =
-          otherId < winnerId ? [otherId, winnerId] : [winnerId, otherId]
-        await tx
-          .insert(duplicateCandidate)
-          .values({
-            entityA: a,
-            entityB: b,
-            score: c.score,
-            reason: c.reason,
+      if (otherId === winnerId) continue
+      const [a, b] =
+        otherId < winnerId ? [otherId, winnerId] : [winnerId, otherId]
+      const pair = and(
+        eq(duplicateCandidate.entityA, a),
+        eq(duplicateCandidate.entityB, b),
+      )
+      // "Not a duplicate" is the stronger answer, already given: it replaces
+      // an open question on the winner's pair.
+      if (c.status === 'dismissed') {
+        const replaced = await tx
+          .delete(duplicateCandidate)
+          .where(and(pair, eq(duplicateCandidate.status, 'open')))
+          .returning()
+        for (const r of replaced)
+          snapshot.push({
+            table: 'duplicate_candidate',
+            action: 'dropped',
+            pk: { id: r.id },
+            old: r,
           })
-          .onConflictDoNothing()
       }
+      const moved = await tx
+        .insert(duplicateCandidate)
+        .values({
+          entityA: a,
+          entityB: b,
+          score: c.score,
+          reason: c.reason,
+          status: c.status,
+          resolvedBy: c.resolvedBy,
+          resolvedAt: c.resolvedAt,
+        })
+        .onConflictDoNothing()
+        .returning({ id: duplicateCandidate.id })
+      for (const r of moved)
+        snapshot.push({
+          table: 'duplicate_candidate',
+          action: 'inserted',
+          pk: { id: r.id },
+          old: {},
+        })
     }
 
     // --- the candidate that triggered this merge --------------------------
     if (opts.candidateId) {
-      await tx
-        .update(duplicateCandidate)
-        .set({ status: 'merged', resolvedBy: mergedBy, resolvedAt: new Date() })
-        .where(eq(duplicateCandidate.id, opts.candidateId))
+      const trigger = (
+        await tx
+          .select()
+          .from(duplicateCandidate)
+          .where(eq(duplicateCandidate.id, opts.candidateId))
+      ).at(0)
+      if (trigger) await closeAsMerged(trigger)
     }
 
     // --- redirect + chain flatten ----------------------------------------

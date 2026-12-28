@@ -164,7 +164,7 @@ A typed effect-system backend over one relational coordinator.
 - **Fuzzy sweep.** `pg_trgm` over name aliases at create and in a nightly sweep, bounded (D25); an exact normalized-name collision outranks a trigram score.
 - **Merge repoints at write and resolves nothing at read.**
   1. Every entity-referencing column is declared in `ENTITY_REFS` and the executor iterates it; every moved row goes into `merge_event.snapshot` as `{ table, pk, old_value }`.
-  2. The loser's aliases move to the winner as `source_class: merge` with `source_ref` cleared, identity flags intact.
+  2. The loser's aliases move to the winner as `source_class: merge` with `source_ref` cleared, identity flags intact, except where a single-valued identity attribute kept the winner's element: the loser's claim then stays as history with `is_identity` off, so the survivor claims only what it shows.
   3. Values: the winner keeps its own, the loser fills the winner's nulls, conflicts stay with the winner and land in the snapshot.
   4. The loser row survives with `merged_into_id`, so stale URLs redirect; chains flatten at write. Duplicate links dedupe on repoint.
 - **Unmerge** would clear `merged_into_id` and replay the snapshot backwards; data created after the merge stays with the winner. The snapshot ships; no unmerge executor exists yet, so the snapshot convention is the contract. Any member can merge; the UI previews what moves.

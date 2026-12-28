@@ -5,6 +5,10 @@ import { describe, expect, it } from 'vitest'
 import { db } from '@spaces/db'
 import { attribute, attributeEvent, link, objectDef } from '@spaces/db/schema'
 import { resolveEntity } from '@spaces/core/writes/entities/resolve'
+import {
+  archiveRecordProgram,
+  restoreRecordProgram,
+} from '@spaces/core/writes/entities/archive'
 import type { Condition } from '@spaces/core/views/filter'
 import type { Actor } from '@spaces/core/writes/attributes/values'
 import { FIXTURE_ACTOR } from '../../../vitest.seed'
@@ -189,5 +193,65 @@ describe('the companies attribute', () => {
     )
     expect(sorted.rows).toHaveLength(4)
     expect(sorted.rows.at(-1)?.id).toBe(nowhere)
+  })
+})
+
+describe("a company's people", () => {
+  const listed = async (companyId: string) =>
+    (await Effect.runPromise(companyPeopleProgram(companyId))).map((p) => p.id)
+  const archive = (id: string) =>
+    Effect.runPromise(archiveRecordProgram(FIXTURE_ACTOR.id, id))
+  const restore = (id: string) =>
+    Effect.runPromise(restoreRecordProgram(FIXTURE_ACTOR.id, id))
+
+  async function peopleAt(names: Array<string>) {
+    const companyId = await aCompany('Tarang')
+    const tag = randomUUID().slice(0, 8)
+    const ids: Array<string> = []
+    for (const name of names) {
+      const id = await aPerson(`${name} ${tag}`)
+      await change(id, companyId, 'link')
+      ids.push(id)
+    }
+    return { companyId, ids }
+  }
+
+  it('leaves out an archived person and brings them back on restore', async () => {
+    const {
+      companyId,
+      ids: [asha, bina],
+    } = await peopleAt(['Asha', 'Bina'])
+    expect(await listed(companyId)).toEqual([asha, bina])
+
+    await archive(asha)
+    expect(await listed(companyId)).toEqual([bina])
+
+    await restore(asha)
+    expect(await listed(companyId)).toEqual([asha, bina])
+  })
+
+  it('lists exactly the people not archived, for every subset archived', async () => {
+    const { companyId, ids } = await peopleAt(['Asha', 'Bina', 'Chandra'])
+    for (let mask = 0; mask < 1 << ids.length; mask++) {
+      const archived = ids.filter((_, i) => (mask >> i) & 1)
+      for (const id of archived) await archive(id)
+      expect(await listed(companyId), `archived mask ${mask}`).toEqual(
+        ids.filter((id) => !archived.includes(id)),
+      )
+      for (const id of archived) await restore(id)
+    }
+    expect(await listed(companyId)).toEqual(ids)
+  })
+
+  it('gives the same answer when an archived person is archived again', async () => {
+    const {
+      companyId,
+      ids: [asha, bina],
+    } = await peopleAt(['Asha', 'Bina'])
+    await archive(asha)
+    const once = await listed(companyId)
+    await archive(asha)
+    expect(await listed(companyId)).toEqual(once)
+    expect(once).toEqual([bina])
   })
 })

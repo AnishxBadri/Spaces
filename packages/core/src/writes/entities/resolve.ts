@@ -785,7 +785,7 @@ async function addIdentityAlias(
   kind: AliasIdentityKind,
   rawValue: string,
   source: ResolveSource,
-  on: Executor,
+  on: Tx,
 ): Promise<{ outcome: 'added' | 'already_own' | 'suggested_duplicate' }> {
   // Callers may hold a stale (merged-away) id — follow the redirect.
   entityId = await canonicalId(entityId, on)

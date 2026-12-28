@@ -1,5 +1,5 @@
 import { Effect, Schema } from 'effect'
-import { and, eq, ne, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { duplicateCandidate, entity, entityAlias } from '@spaces/db/schema'
@@ -58,36 +58,79 @@ export async function canonicalId(
   return row?.mergedIntoId ?? id
 }
 
-/** Ordered pair + upsert-ignore: dismissed stays dismissed forever. */
+/**
+ * Ordered pair + upsert-ignore: dismissed stays dismissed forever.
+ *
+ * Both sides are read again under a key-share lock, which waits behind a
+ * merge's row lock, and a side merged meanwhile is followed to its survivor
+ * before the pair is written in the same transaction. A pair read from a
+ * plain select could otherwise land on a record merged a moment later: an
+ * open question in Review whose Merge button can only refuse.
+ */
 export async function suggestDuplicate(
   a: string,
   b: string,
   score: number,
   reason: DuplicateReason,
-  on: Executor = db,
-) {
-  const [entityA, entityB] = a < b ? [a, b] : [b, a]
-  await on
-    .insert(duplicateCandidate)
-    .values({ entityA, entityB, score, reason })
-    .onConflictDoNothing()
+  on: Pick<typeof db, 'transaction'> = db,
+): Promise<void> {
+  await on.transaction(async (tx) => {
+    // A pair already asked, in either state, is the whole answer, and it
+    // takes no lock: a merge in flight carries that row to its survivor.
+    const [first, second] = a < b ? [a, b] : [b, a]
+    const asked = await tx
+      .select({ id: duplicateCandidate.id })
+      .from(duplicateCandidate)
+      .where(
+        and(
+          eq(duplicateCandidate.entityA, first),
+          eq(duplicateCandidate.entityB, second),
+        ),
+      )
+      .limit(1)
+    if (asked.length > 0) return
+    let ids = [a, b]
+    let settled = false
+    // Redirects are flat, so one hop settles a side; the bound covers a
+    // survivor merged on in the meantime, and an unsettled pair is skipped
+    // rather than written stale.
+    for (let hop = 0; hop < 3 && !settled; hop++) {
+      const rows = await tx
+        .select({ id: entity.id, mergedIntoId: entity.mergedIntoId })
+        .from(entity)
+        .where(inArray(entity.id, ids))
+        .orderBy(entity.id)
+        .for('key share')
+      const next = ids.map(
+        (id) => rows.find((r) => r.id === id)?.mergedIntoId ?? id,
+      )
+      settled = next.every((id, i) => id === ids[i])
+      ids = next
+    }
+    const [x, y] = ids
+    if (!settled || x === y) return
+    const [entityA, entityB] = x < y ? [x, y] : [y, x]
+    await tx
+      .insert(duplicateCandidate)
+      .values({ entityA, entityB, score, reason })
+      .onConflictDoNothing()
+  })
 }
 
 /**
- * The name aliases in `scope` whose pg_trgm similarity to `nameNorm` is at
- * least `threshold`, one row per (record, score), at most
- * `MAX_SUGGESTIONS`. Reads only; the one copy of the similarity SQL.
+ * The records in `scope` holding a name alias whose pg_trgm similarity to
+ * `nameNorm` is at least `threshold`: one row per record at its best alias's
+ * score, best first (ties by id, so the same input gives the same rows), at
+ * most `MAX_SUGGESTIONS`. Reads only; the one copy of the similarity SQL.
  */
 export function similarNames(
   nameNorm: string,
   scope: SQL,
   options: { readonly excludeId: string | null; readonly threshold: number },
 ): Promise<Array<{ otherId: string; score: number }>> {
+  const best = sql<number>`max(similarity(${entityAlias.valueNorm}, ${nameNorm}))`
   return db
-    .selectDistinct({
-      otherId: entityAlias.entityId,
-      score: sql<number>`similarity(${entityAlias.valueNorm}, ${nameNorm})`,
-    })
+    .select({ otherId: entityAlias.entityId, score: best })
     .from(entityAlias)
     .innerJoin(entity, eq(entity.id, entityAlias.entityId))
     .where(
@@ -101,6 +144,8 @@ export function similarNames(
         scope,
       ),
     )
+    .groupBy(entityAlias.entityId)
+    .orderBy(desc(best), asc(entityAlias.entityId))
     .limit(MAX_SUGGESTIONS)
 }
 
