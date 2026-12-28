@@ -12,9 +12,11 @@ const uuid = Schema.String.check(Schema.isUUID())
 export const isoDate = Schema.String.check(
   Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/, { message: 'Expected YYYY-MM-DD' }),
 )
-export const ccy = Schema.String.check(Schema.isLengthBetween(3, 3)).pipe(
-  Schema.decode(SchemaTransformation.toUpperCase()),
-)
+// Three ASCII letters is the shape Intl's currency formatting accepts, and
+// history is append-only, so a malformed code is refused before it is stored.
+export const ccy = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z]{3}$/, { message: 'Expected three letters' }),
+).pipe(Schema.decode(SchemaTransformation.toUpperCase()))
 export const money = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))
 
 export const roundInput = Schema.Struct({
