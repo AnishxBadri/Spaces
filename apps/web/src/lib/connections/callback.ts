@@ -33,10 +33,11 @@ import {
   ConnectRefused,
   ProviderUnconfigured,
   sessionUser,
+  sitePath,
   text,
 } from './start'
 import type { ConnectUnauthorized, ProviderTable } from './start'
-import { productOf } from './products'
+import { productOf, productPage } from './products'
 
 /**
  * The return leg of a connect dance: `/api/connections/$provider/callback`
@@ -168,7 +169,10 @@ export const connectCallbackProgram = Effect.fn('connectCallback')(function* (
     ),
   )
 
-  return { location: state.returnTo }
+  // The state is ours, but the redirect is checked where it is made.
+  return {
+    location: sitePath(state.returnTo) ?? productPage(provider, state.product),
+  }
 })
 
 const refusal = (error: ConnectCallbackError): Response => {

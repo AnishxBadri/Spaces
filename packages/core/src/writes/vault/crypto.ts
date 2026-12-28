@@ -40,10 +40,19 @@ export function decryptSecret(blob: Buffer, aad: string): string {
   const decipher = createDecipheriv('aes-256-gcm', loadMasterKey(), iv)
   decipher.setAAD(Buffer.from(aad, 'utf8'))
   decipher.setAuthTag(tag)
-  return Buffer.concat([
-    decipher.update(ciphertext),
-    decipher.final(),
-  ]).toString('utf8')
+  try {
+    return Buffer.concat([
+      decipher.update(ciphertext),
+      decipher.final(),
+    ]).toString('utf8')
+  } catch (cause) {
+    // The tag fails alike for a changed key, a moved row and a corrupt blob;
+    // the key comes first, since a replaced key is the one an operator can fix.
+    throw new Error(
+      `A stored secret would not decrypt (${String(cause instanceof Error ? cause.message : cause)}): the master key is not the one it was written with — MASTER_KEY or secret.key in the data directory changed or was regenerated — or the ciphertext was copied from another row or damaged`,
+      { cause },
+    )
+  }
 }
 
 /** UI display form — never return the secret itself to the client. */

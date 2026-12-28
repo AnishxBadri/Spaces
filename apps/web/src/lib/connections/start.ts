@@ -78,17 +78,28 @@ const refuse = (message: string) => new ConnectRefused({ message })
 const ACCOUNT_HINT = /^[^\s@]{1,128}@[^\s@]{1,253}$/
 
 /**
- * A same-origin path, or null: no scheme, no host, no `//` or `/\`.
- * Without one, the dance ends on the settings page that lists the product.
+ * `raw` as a normalised path on this site, or null: no scheme, no host, and
+ * nothing that reads as `//host` once dot segments collapse (`/.//evil`).
+ * The callback checks the state's return path with it again before
+ * redirecting.
  */
-function returnPath(raw: string | null, fallback: string): string | null {
-  if (raw === null || raw === '') return fallback
+export function sitePath(raw: string): string | null {
   if (!raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/\\'))
     return null
   const base = 'http://return.invalid'
+  // A tab or newline is dropped by the parser, so `/\t/@:` parses as `//@:`.
+  if (!URL.canParse(raw, base)) return null
   const url = new URL(raw, base)
   if (url.origin !== base) return null
-  return `${url.pathname}${url.search}${url.hash}`
+  const path = `${url.pathname}${url.search}${url.hash}`
+  // A browser reads a Location of `//host` as another site.
+  return path.startsWith('//') ? null : path
+}
+
+/** Without a return, the dance ends on the settings page that lists the product. */
+function returnPath(raw: string | null, fallback: string): string | null {
+  if (raw === null || raw === '') return fallback
+  return sitePath(raw)
 }
 
 function requestedScopes(raw: string | null, base: ReadonlyArray<string>) {

@@ -27,6 +27,7 @@ import {
   STATE_TTL_MS,
   newNonce,
   signState,
+  verifyState,
 } from '@spaces/core/writes/connections/state'
 import { FIXTURE_ACTOR } from '../../../vitest.seed'
 import { connectCallbackProgram, handleConnectCallback } from './callback'
@@ -212,6 +213,24 @@ describe('a successful callback', () => {
     expect(decryptBundle(all[0].tokensEnc, owner).accessToken).not.toBe(
       decryptBundle(first.tokensEnc, owner).accessToken,
     )
+  })
+
+  it('lands a state whose return path reads as another site on the product page', async () => {
+    // A signed state whose return path reads as `//host`.
+    const { back, cookie } = await toCallback('google', 'product=drive')
+    const url = new URL(back)
+    const state = await Effect.runPromise(
+      verifyState(url.searchParams.get('state') ?? '', {
+        userId: FIXTURE_ACTOR.id,
+      }),
+    )
+    url.searchParams.set(
+      'state',
+      signState({ ...state, returnTo: '//evil.example/x' }),
+    )
+    const response = await callback('google', url.toString(), cookie)
+    expect(response.status).toBe(302)
+    expect(response.headers.get('location')).toBe('/settings/files')
   })
 
   it('keeps one row per product', async () => {
