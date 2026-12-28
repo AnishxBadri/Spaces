@@ -1,5 +1,5 @@
 import { Effect, Schema } from 'effect'
-import { and, eq, inArray, isNull } from 'drizzle-orm'
+import { and, eq, exists, inArray, isNull, not, sql } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import {
   accountConnection,
@@ -9,6 +9,7 @@ import {
   interactionDocument,
   note,
 } from '@spaces/db/schema'
+import { activity } from '@spaces/db/schema/activity'
 import { deleteEntityProgram } from '@spaces/core/writes/entities/delete'
 import { removeInteractions } from '@spaces/core/writes/interactions/remove'
 import { reclaimBlobIfOrphaned } from '#/lib/documents/blob-refs'
@@ -28,9 +29,10 @@ import { PRODUCTS } from '#/lib/connections/products'
  * A synced mailbox's settings on its account page: whether its bodies are
  * shared, and its exclude list. Only the connection's owner reads or
  * saves them — not an admin — because they decide who reads the owner's mail.
- * - The toggle moves the visibility of every body already synced, and of the
- *   attachments the owner still authors; `canRead` enforces it on each read
- *   path, so nothing is copied or redacted.
+ * - Turning the toggle moves the visibility of every body already synced, and
+ *   of the attachments the owner still authors; `canRead` enforces it on each
+ *   read path, so nothing is copied or redacted. A save that keeps the toggle
+ *   moves nothing, and turning it off leaves a body a forward widened.
  * - A save whose list now names mail already synced takes that mail out: its
  *   interactions, edges and body notes. Files that arrived on it stay.
  */
@@ -130,6 +132,10 @@ export const saveMailboxSyncProgram = Effect.fn('saveMailboxSync')(function* (
             .where(eq(integration.id, bound.integrationId))
             .for('update')
         ).at(0)
+        // A config with no readable toggle reads as off, as the poll reads it.
+        const wasShared = syncedMailSettingsOf(
+          current?.config ?? {},
+        ).shareBodies
         await tx
           .update(integration)
           .set({
@@ -173,6 +179,8 @@ export const saveMailboxSyncProgram = Effect.fn('saveMailboxSync')(function* (
             : [],
         )
 
+        // Only a change of the toggle moves a body or an attachment.
+        const toggled = settings.shareBodies !== wasShared
         const visibility = settings.shareBodies ? 'shared' : 'private'
         const keptRows = held.filter((row) => !excluded.includes(row))
         const kept = keptRows.flatMap((row) =>
@@ -180,7 +188,7 @@ export const saveMailboxSyncProgram = Effect.fn('saveMailboxSync')(function* (
         )
         // An attachment another arrival shared has no author left, so it
         // stays shared.
-        if (keptRows.length > 0)
+        if (toggled && keptRows.length > 0)
           await tx
             .update(document)
             .set({ visibility })
@@ -204,8 +212,23 @@ export const saveMailboxSyncProgram = Effect.fn('saveMailboxSync')(function* (
                 ),
               ),
             )
+        // A body another lane widened (a forward's consent, logged against
+        // it) is shared by that lane, so the toggle going off leaves it.
+        const widenedElsewhere = exists(
+          tx
+            .select({ id: activity.id })
+            .from(activity)
+            .where(
+              and(
+                eq(activity.subjectEntityId, note.entityId),
+                eq(activity.verb, 'note.visibility_changed'),
+                sql`${activity.meta}->>'to' = 'shared'`,
+                sql`${activity.meta}->>'integrationId' is distinct from ${bound.integrationId}`,
+              ),
+            ),
+        )
         const revisited =
-          kept.length === 0
+          !toggled || kept.length === 0
             ? []
             : await tx
                 .update(note)
@@ -218,6 +241,7 @@ export const saveMailboxSyncProgram = Effect.fn('saveMailboxSync')(function* (
                       note.visibility,
                       settings.shareBodies ? 'private' : 'shared',
                     ),
+                    ...(settings.shareBodies ? [] : [not(widenedElsewhere)]),
                   ),
                 )
                 .returning({ id: note.entityId })

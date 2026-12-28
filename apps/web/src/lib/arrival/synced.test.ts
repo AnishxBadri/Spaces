@@ -10,6 +10,7 @@ import {
   entityAlias,
   integration,
   interaction,
+  interactionDocument,
   interactionEntity,
   note,
 } from '@spaces/db/schema'
@@ -502,39 +503,40 @@ describe('a sent copy carrying the id minted here', () => {
   })
 })
 
-describe('the forwarding mailbox and the synced one', () => {
-  const forward = async (messageId: string) => {
-    const core = (
-      await db
-        .insert(integration)
-        .values({ capabilityId: 'core.mailbox', version: '1', enabled: true })
-        .returning({ id: integration.id })
-    ).at(0)
-    if (!core) throw new Error('no core mailbox')
-    const arrival = await arrivalFromSource(
-      [
-        'From: Jane Founder <jane@acme-robotics.example>',
-        `To: ${OWNER_ADDRESS}`,
-        'Subject: Acme Robotics — Q3 update',
-        'Date: Mon, 21 Sep 2026 10:04:00 +0000',
-        `Message-ID: <${messageId}>`,
-        'MIME-Version: 1.0',
-        'Content-Type: text/plain; charset="UTF-8"',
-        '',
-        'Forwarded in.',
-        '',
-      ].join('\r\n'),
-      { mailboxAddress: 'deals@fund.example', receivedAt: new Date() },
-    )
-    if (arrival.kind !== 'message') throw new Error('refused')
-    return Effect.runPromise(
-      fileArrivalProgram(arrival.message, {
-        integrationId: core.id,
-        authorId: FIXTURE_ACTOR.id,
-      }),
-    )
-  }
+/** The same Message-ID arriving through the forwarding mailbox, a lane of its own. */
+const forward = async (messageId: string) => {
+  const core = (
+    await db
+      .insert(integration)
+      .values({ capabilityId: 'core.mailbox', version: '1', enabled: true })
+      .returning({ id: integration.id })
+  ).at(0)
+  if (!core) throw new Error('no core mailbox')
+  const arrival = await arrivalFromSource(
+    [
+      'From: Jane Founder <jane@acme-robotics.example>',
+      `To: ${OWNER_ADDRESS}`,
+      'Subject: Acme Robotics — Q3 update',
+      'Date: Mon, 21 Sep 2026 10:04:00 +0000',
+      `Message-ID: <${messageId}>`,
+      'MIME-Version: 1.0',
+      'Content-Type: text/plain; charset="UTF-8"',
+      '',
+      'Forwarded in.',
+      '',
+    ].join('\r\n'),
+    { mailboxAddress: 'deals@fund.example', receivedAt: new Date() },
+  )
+  if (arrival.kind !== 'message') throw new Error('refused')
+  return Effect.runPromise(
+    fileArrivalProgram(arrival.message, {
+      integrationId: core.id,
+      authorId: FIXTURE_ACTOR.id,
+    }),
+  )
+}
 
+describe('the forwarding mailbox and the synced one', () => {
   it('write one interaction for one Message-ID, whichever lane is first', async () => {
     const forwardedFirst = message()
     expect((await forward(forwardedFirst.messageId ?? '')).kind).toBe('written')
@@ -655,6 +657,132 @@ describe('the account page’s settings', () => {
     )
     expect(exit._tag).toBe('Failure')
   })
+})
+
+/**
+ * A body a forward widened is shared by that consent, not by the mailbox's
+ * toggle: the owner's saves never narrow it, while every other body follows
+ * the toggle and only a change of the toggle moves one.
+ */
+describe('the sharing toggle and a body a forward shared', () => {
+  // Bytes of its own per mail: one shared file would join both mails.
+  const deck = () => ({
+    filename: 'acme-deck.pdf',
+    mime: 'application/pdf',
+    content: `${FAKE_GMAIL_DECK}${randomUUID()}\n`,
+  })
+
+  const bodyOf = async (messageId: string) => {
+    const row = await rowOf(messageId)
+    return (
+      await db
+        .select({ v: note.visibility })
+        .from(note)
+        .where(eq(note.entityId, row?.noteId ?? ''))
+    ).at(0)?.v
+  }
+
+  /** The visibilities of the message's attachments the owner still authors. */
+  const ownedAttachmentsOf = async (messageId: string) =>
+    (
+      await db
+        .select({ v: document.visibility })
+        .from(document)
+        .innerJoin(
+          interactionDocument,
+          eq(interactionDocument.documentId, document.entityId),
+        )
+        .innerJoin(
+          interaction,
+          eq(interaction.id, interactionDocument.interactionId),
+        )
+        .where(
+          and(
+            eq(interaction.messageId, messageId),
+            eq(interactionDocument.role, 'attachment'),
+            eq(document.authorId, FIXTURE_ACTOR.id),
+          ),
+        )
+    ).map((r) => r.v)
+
+  /** A synced privately and then forwarded; B synced privately and never forwarded. */
+  const twoMails = async () => {
+    const a = message({ attachments: [deck()] })
+    const b = message({ attachments: [deck()] })
+    expect((await sync(a)).outcome).toBe('created')
+    expect((await sync(b)).outcome).toBe('created')
+    expect((await forward(a.messageId ?? '')).kind).toBe('duplicate')
+    expect(await bodyOf(a.messageId ?? '')).toBe('shared')
+    return { a: a.messageId ?? '', b: b.messageId ?? '' }
+  }
+
+  it('keeps a forwarded body shared through a save that leaves the toggle off', async () => {
+    const { a, b } = await twoMails()
+    const result = await save({ excludeLabels: ['Promotions', 'Receipts'] })
+    expect(result.revisited).toBe(0)
+    expect(await bodyOf(a)).toBe('shared')
+    expect(await bodyOf(b)).toBe('private')
+    expect(await ownedAttachmentsOf(b)).toEqual(['private'])
+  })
+
+  it('narrows every body but the forwarded one when the toggle goes off', async () => {
+    const { a, b } = await twoMails()
+    expect((await save({ shareBodies: true })).revisited).toBe(1)
+    expect(await bodyOf(b)).toBe('shared')
+    expect(await ownedAttachmentsOf(b)).toEqual(['shared'])
+    expect((await save({ shareBodies: false })).revisited).toBe(1)
+    expect(await bodyOf(a)).toBe('shared')
+    expect(await bodyOf(b)).toBe('private')
+    expect(await ownedAttachmentsOf(b)).toEqual(['private'])
+  })
+
+  it('moves nothing on a second save of the same toggle', async () => {
+    await twoMails()
+    expect((await save({ shareBodies: true })).revisited).toBe(1)
+    expect((await save({ shareBodies: true })).revisited).toBe(0)
+  })
+
+  it('still removes mail a save newly excludes by label', async () => {
+    const m = message()
+    await sync(m, ['Inbox', 'Receipts'])
+    const result = await save({ excludeLabels: ['Promotions', 'Receipts'] })
+    expect(result.removed).toBe(1)
+    expect(await rowOf(m.messageId ?? '')).toBeNull()
+  })
+
+  type Save = 'on' | 'off' | 'off+label'
+  const SAVES: ReadonlyArray<Save> = ['on', 'off', 'off+label']
+  const sequences = (n: number): Array<Array<Save>> =>
+    n === 0
+      ? [[]]
+      : sequences(n - 1).flatMap((s) => SAVES.map((x) => [...s, x]))
+  const ALL = [1, 2, 3].flatMap(sequences)
+
+  it(`keeps the forwarded body shared and the rest on the toggle, over all ${ALL.length} save sequences up to three long`, async () => {
+    for (const seq of ALL) {
+      // Each sequence starts from sharing off, on mail of its own.
+      await db
+        .update(integration)
+        .set({ config: {} })
+        .where(eq(integration.id, mailbox.integrationId))
+      const { a, b } = await twoMails()
+      expect(await ownedAttachmentsOf(b)).toEqual(['private'])
+      for (const [i, step] of seq.entries()) {
+        await save({
+          shareBodies: step === 'on',
+          excludeLabels:
+            step === 'off+label' ? ['Promotions', 'Receipts'] : ['Promotions'],
+        })
+        const at = `${seq.join(' → ')} (after ${i + 1})`
+        const expected = step === 'on' ? 'shared' : 'private'
+        expect(await bodyOf(a), at).toBe('shared')
+        expect(await bodyOf(b), at).toBe(expected)
+        // A's attachment left the owner's hands with the forward.
+        expect(await ownedAttachmentsOf(a), at).toEqual([])
+        expect(await ownedAttachmentsOf(b), at).toEqual([expected])
+      }
+    }
+  }, 120_000)
 })
 
 /**
