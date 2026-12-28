@@ -86,6 +86,42 @@ const emitManifest = (): VitePlugin => {
   }
 }
 
+/**
+ * The build half of the plugin fence (a plugin imports `@spaces/sdk` only):
+ * every module the bundle inlines is the plugin's own source or a
+ * third-party package under a `node_modules/`. The lint zone sees static
+ * import declarations; this sees whatever reached the bundler — a dynamic
+ * import, a `require`, a relative climb, an absolute path or a workspace
+ * package, which resolves to its real path outside any `node_modules/`.
+ */
+const ownModulesOnly = (): VitePlugin => {
+  let root = '.'
+  return {
+    name: 'spaces-plugin-fence',
+    apply: 'build',
+    configResolved(config) {
+      root = config.root
+    },
+    buildEnd(error) {
+      if (error !== undefined) return
+      const own = (id: string) => {
+        const rel = path.relative(root, id.replace(/[?#].*$/, ''))
+        return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel)
+      }
+      const foreign = [...this.getModuleIds()].filter(
+        (id) =>
+          path.isAbsolute(id) &&
+          !id.split(/[\\/]/).includes('node_modules') &&
+          !own(id),
+      )
+      if (foreign.length > 0)
+        this.error(
+          `A plugin bundles only its own modules and third-party packages — it imports @spaces/sdk, never core, db or another plugin (docs/spec-plugin-sdk.md §2). Outside ${root}: ${foreign.join(', ')}`,
+        )
+    },
+  }
+}
+
 /** Copies the package's `migrations/*.sql` into `<outDir>/migrations/`. */
 const copyMigrations = (): VitePlugin => {
   let root = '.'
@@ -128,5 +164,5 @@ export const pluginBuildConfig = (
       output: { format: 'esm', entryFileNames: 'bundle.mjs' },
     },
   },
-  plugins: [emitManifest(), copyMigrations()],
+  plugins: [ownModulesOnly(), emitManifest(), copyMigrations()],
 })
