@@ -50,6 +50,9 @@ import type { ResolvedRef } from '@spaces/core/writes/context/names'
 /** How many interactions still ahead a record's timeline reads, the next ones. */
 const AHEAD_LIMIT = 25
 
+/** How many History rows (everything but interactions) a timeline returns. */
+const HISTORY_LIMIT = 60
+
 /**
  * Merged timeline: macro activity + attribute_event bursts, condensed at
  * read time (same actor within 10 minutes). The grouping is
@@ -177,7 +180,7 @@ export const recordTimelineProgram = Effect.fn('recordTimelineProgram')(
       })),
     )
 
-    const facts = yield* macroFactsProgram(macros, capabilityOf)
+    const facts = yield* macroFactsProgram(macros, capabilityOf, viewer)
 
     const self = (yield* query(() =>
       db
@@ -531,11 +534,27 @@ export const recordTimelineProgram = Effect.fn('recordTimelineProgram')(
           voidedAt: voidedAt.get(c.id) ?? null,
           at: c.createdAt.toISOString(),
         })),
-    ].sort((a, b) => (a.at < b.at ? 1 : -1))
+    ].sort(newestFirst)
 
-    return items.slice(0, 60)
+    // Cut per tab: the page splits interactions from History, so one tab's
+    // rows must never push the other's out. Interactions are already bounded
+    // by their own two queries.
+    let history = 0
+    return items.filter(
+      (i) => i.type === 'interaction' || history++ < HISTORY_LIMIT,
+    )
   },
 )
+
+/** Newest first; one instant's rows by id, so every load orders them alike. */
+function newestFirst(
+  a: { at: string; id: string },
+  b: { at: string; id: string },
+): number {
+  if (a.at !== b.at) return a.at < b.at ? 1 : -1
+  if (a.id === b.id) return 0
+  return a.id < b.id ? -1 : 1
+}
 
 /**
  * The facts a History row's figure lane prints, read off `activity.meta`
@@ -582,6 +601,7 @@ const macroFactsProgram = Effect.fn('macroFacts')(function* (
     meta: { [k: string]: Json }
   }>,
   capabilityOf: ReadonlyMap<string, string>,
+  viewer: { id: string },
 ) {
   const objectsOf = (test: (verb: string) => boolean) => [
     ...new Set(
@@ -598,7 +618,11 @@ const macroFactsProgram = Effect.fn('macroFacts')(function* (
     docIds.length > 0
       ? yield* query(() =>
           db
-            .select({ id: document.entityId, name: document.filename })
+            .select({
+              id: document.entityId,
+              name: document.filename,
+              readable: sql<boolean>`${canReadDocumentSql(viewer.id)}`,
+            })
             .from(document)
             .where(inArray(document.entityId, docIds)),
         )
@@ -638,13 +662,14 @@ const macroFactsProgram = Effect.fn('macroFacts')(function* (
     }
     return names.length === 0 ? null : names.join(' › ')
   }
-  const docName = new Map(docs.map((d) => [d.id, d.name]))
+  const docById = new Map(docs.map((d) => [d.id, d]))
   const mergedName = new Map(merged.map((m) => [m.id, m.name]))
 
   return new Map(
     macros.map((m): [string, MacroFacts] => {
       const meta = jsonRecord(m.meta)
       const object = m.objectId
+      const doc = object === null ? undefined : docById.get(object)
       const integrationId = jsonString(meta.integrationId)
       const capability =
         integrationId === null ? undefined : capabilityOf.get(integrationId)
@@ -653,9 +678,14 @@ const macroFactsProgram = Effect.fn('macroFacts')(function* (
         {
           amount: jsonNumber(meta.amount),
           currency: jsonString(meta.currency),
+          // A file the viewer may not read names itself nowhere, its kept
+          // `meta.filename` included; a deleted file has no row to ask.
           document:
-            (object === null ? undefined : docName.get(object)) ??
-            jsonString(meta.filename),
+            doc === undefined
+              ? jsonString(meta.filename)
+              : doc.readable
+                ? (doc.name ?? jsonString(meta.filename))
+                : null,
           note: m.verb === 'note.deleted' ? jsonString(meta.title) : null,
           space:
             object !== null && m.verb.startsWith('space.')

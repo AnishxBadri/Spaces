@@ -105,16 +105,19 @@ export const canReadDocumentSql = (
           )`
 
 /**
- * canRead as a predicate over the entity aliased `e`: true unless `e` is a
- * note or a document private to someone other than `userId` and not opened
- * to them.
+ * canRead as a predicate over an entity: true unless it is a note or a
+ * document private to someone other than `userId` and not opened to them.
  * - Vacuous for every other kind, which is what lets the name lane apply it
  *   to companies and decks alike; in the note lane `e` is the note itself.
+ * - `entityId` is an expression in the outer query, the alias `e` by default.
  */
-export const canReadNoteSql = (userId: string): SQL => sql`not exists (
+export const canReadNoteSql = (
+  userId: string,
+  entityId: SQL = sql`e.id`,
+): SQL => sql`not exists (
             select 1 from note pn
-            where pn.entity_id = e.id
+            where pn.entity_id = ${entityId}
               and pn.visibility = 'private'
               and pn.author_id <> ${userId}
               and not ${noteWidenedSql(userId, 'pn')}
-          ) and ${canReadDocumentSql(userId, sql`e.id`)}`
+          ) and ${canReadDocumentSql(userId, entityId)}`

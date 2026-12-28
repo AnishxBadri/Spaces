@@ -12,10 +12,10 @@ import {
   afterCursor,
   clampLimit,
   cutPage,
-  decodeCursor,
   likeArg,
   orderByPage,
   planSort,
+  readCursor,
   sortKeyColumn,
 } from './paging'
 import type { ListPageOptions, RecordSort } from './paging'
@@ -74,7 +74,7 @@ export const listRecordsProgram = Effect.fn('listRecordsProgram')(function* (
     filter,
     q ? ilike(entity.canonicalName, likeArg(q)) : undefined,
   )
-  const cursor = options.cursor ? decodeCursor(options.cursor) : null
+  const cursor = readCursor(options.cursor, plan)
 
   const page = yield* query(() =>
     db

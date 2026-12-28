@@ -63,6 +63,51 @@ const text = (j: SQL) => sql`spaces_json_text(${j})`
  */
 const num = (j: SQL) => sql`spaces_json_number(${j})`
 
+/** A finite numeral with an exponent: the only text that can pass numeric's range. */
+const EXPONENT_FORM = '^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)[eE][+-]?[0-9]+$'
+/** Twice a text value's cap: every digit and the ±400 cut stay inside numeric's range. */
+const NUMERAL_CHARS = 4000
+/** The least magnitude a double rounds to Infinity: 2^1024 - 2^970. */
+const DOUBLE_OVERFLOW = (2n ** 1024n - 2n ** 970n).toString()
+/** The greatest magnitude a double rounds to 0: 2^-1075, which is 5^1075 / 10^1075. */
+const DOUBLE_UNDERFLOW = (() => {
+  const digits = (5n ** 1075n).toString()
+  return `0.${'0'.repeat(1075 - digits.length)}${digits}`
+})()
+
+/**
+ * `num` as the double JS `Number(v)` gives, for the filter: SQL NULL where JS
+ * gives ±Infinity or NaN, 0 where it underflows. Never throws: an exponent
+ * past numeric's range is answered from its magnitude before `num` sees it.
+ * - Text past `NUMERAL_CHARS` reads as no number: numeric holds 16383
+ *   fraction digits, and no value the validator admits is that long.
+ * - Filters only. The sort key stays `num`, which `attr_idx_*` index.
+ * - Nested CASEs, because Postgres may evaluate an AND's arms in any order
+ *   and `log(0)` throws.
+ */
+const jsNum = (j: SQL) => {
+  const t = sql`btrim(${text(j)})`
+  const mantissa = sql`substring(${t} from '^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)')::numeric`
+  const exponent = sql`substring(${t} from '[eE]([+-]?[0-9]+)$')::numeric`
+  const magnitude = sql`(${exponent} + floor(log(abs(${mantissa}))))`
+  const n = num(j)
+  const double = sql`(case
+    when abs(${n}) >= ${DOUBLE_OVERFLOW}::numeric then null
+    when abs(${n}) <= ${DOUBLE_UNDERFLOW}::numeric then 0::float8
+    else ${n}::float8
+  end)`
+  return sql`(case
+    when length(${t}) > ${NUMERAL_CHARS} then null
+    when ${t} ~ ${EXPONENT_FORM} then (case
+      when ${mantissa} = 0 then 0::float8
+      when ${magnitude} > 400 then null
+      when ${magnitude} < -400 then 0::float8
+      else ${double}
+    end)
+    else ${double}
+  end)`
+}
+
 /** The filter's `asList(v).some((x) => String(x) === lit)`. */
 const someEquals = (j: SQL, lit: string) => sql`(case
   when jsonb_typeof(${j}) = 'array' then exists (
@@ -137,7 +182,9 @@ function compileCondition(c: Condition, f: ResolvedField): SQL {
         return orEmpty(
           j,
           emptyValue(c.value),
-          Number.isFinite(b) ? sql`(${num(j)} = ${String(b)}::numeric)` : FALSE,
+          Number.isFinite(b)
+            ? sql`(${jsNum(j)} = ${String(b)}::float8)`
+            : FALSE,
         )
       }
       return orEmpty(j, emptyValue(c.value), someEquals(j, String(c.value)))
@@ -151,7 +198,7 @@ function compileCondition(c: Condition, f: ResolvedField): SQL {
           false,
           // NaN !== anything, so an unparseable target excludes nothing.
           Number.isFinite(b)
-            ? sql`(${num(j)} is distinct from ${String(b)}::numeric)`
+            ? sql`(${jsNum(j)} is distinct from ${String(b)}::float8)`
             : sql`true`,
         )
       }
@@ -170,7 +217,7 @@ function compileCondition(c: Condition, f: ResolvedField): SQL {
         return sql`((not ${empty(j)}) and ${text(j)} ${op} ${String(c.value)})`
       const b = Number(c.value)
       if (!Number.isFinite(b)) return FALSE
-      return sql`((not ${empty(j)}) and ${num(j)} ${op} ${String(b)}::numeric)`
+      return sql`((not ${empty(j)}) and ${jsNum(j)} ${op} ${String(b)}::float8)`
     }
   }
 }

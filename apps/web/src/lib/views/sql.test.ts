@@ -270,3 +270,94 @@ describe('the NULL traps', () => {
     expect(await sqlKeys(dates)).toEqual(['padded', 'upper'])
   })
 })
+
+/**
+ * Stored strings past Postgres numeric's range: a text value, or a number
+ * attribute's value from before a retype. JS reads them as ±Infinity or 0,
+ * so the list must answer as `matchesConditions` does and never throw.
+ */
+describe('a stored number past numeric’s range', () => {
+  const STORED = [
+    '1e999999',
+    '-1e999999',
+    '1e-999999',
+    '0e999999',
+    '2e308',
+    '1.7976931348623158e308',
+    '1e-400',
+    '3e-324',
+    '  7e1  ',
+    '1e400000',
+    `0.${'0'.repeat(1000)}1e1005`,
+    `1.${'0'.repeat(1990)}e-400`,
+    '1'.repeat(131073),
+    `0.${'1'.repeat(20000)}`,
+    `1.${'0'.repeat(16300)}e-100`,
+  ]
+  const PROBES: Array<Condition['value']> = [0, 5, -5, 1e308, 5e-324, 70]
+  const huge = new Map<string, string>()
+  let hugeObject = ''
+
+  beforeAll(async () => {
+    const { db } = await import('@spaces/db')
+    const { entity, objectDef } = await import('@spaces/db/schema')
+    const tag = randomUUID().slice(0, 8)
+    const [obj] = await db
+      .insert(objectDef)
+      .values({
+        slug: `huge-${tag}`,
+        singular: `Huge ${tag}`,
+        plural: `Huges ${tag}`,
+      })
+      .returning({ id: objectDef.id })
+    hugeObject = obj.id
+    const rows = await db
+      .insert(entity)
+      .values(
+        STORED.map((s, i) => ({
+          kind: 'custom' as const,
+          objectId: hugeObject,
+          canonicalName: `Huge ${i} ${tag}`,
+          values: { note: s, score: s, tags: [s] },
+        })),
+      )
+      .returning({ id: entity.id })
+    rows.forEach((r, i) => huge.set(r.id, STORED[i]))
+  })
+
+  const picked = async (c: Condition) => {
+    const { db } = await import('@spaces/db')
+    const { entity } = await import('@spaces/db/schema')
+    const { and, eq } = await import('drizzle-orm')
+    const rows = await db
+      .select({ id: entity.id })
+      .from(entity)
+      .where(
+        and(eq(entity.objectId, hugeObject), compileConditions([c], resolve)),
+      )
+    return rows.map((r) => huge.get(r.id)).sort()
+  }
+
+  // Past the filter's 4000-character cap a numeral reads as no number, as
+  // junk text does; below it, exactly as JS reads it.
+  const asRead = (s: string) => (s.length > 4000 ? 'n/a' : s)
+  const reference = (c: Condition) =>
+    STORED.filter((s) =>
+      matchesConditions(
+        { note: asRead(s), score: asRead(s), tags: [asRead(s)] },
+        [c],
+        fixtureTypeOf,
+      ),
+    ).sort()
+
+  for (const slug of ['note', 'score', 'tags'])
+    for (const op of ['gt', 'lt', 'is', 'is_not'] as const)
+      it(`${slug} ${op}`, async () => {
+        for (const value of PROBES) {
+          const c: Condition = { slug, op, value }
+          expect(await picked(c), `${slug} ${op} ${value}`).toEqual(
+            reference(c),
+          )
+        }
+      })
+})
