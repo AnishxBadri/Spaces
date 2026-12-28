@@ -123,6 +123,14 @@ const withClient = <TValue, TError>(
     (client, exit) => Effect.sync(() => client.release(Exit.isFailure(exit))),
   )
 
+/**
+ * A statement that begins or ends a transaction. Run inside a migration it
+ * would commit the statements before it, unjournaled, and run the rest
+ * outside the transaction and the role.
+ */
+const TRANSACTION_CONTROL =
+  /^(begin|start\s+transaction|commit|end|abort|rollback(?!\s+to\b)|prepare\s+transaction)\b/i
+
 const inTransaction = <TValue, TError>(
   client: PoolClient,
   body: Effect.Effect<TValue, TError>,
@@ -356,10 +364,19 @@ export const migratePlugin = Effect.fn('migratePlugin')(function* (
       }
 
       const done = new Set(recorded.rows.map((row) => row.name))
+      const pending = files
+        .filter((file) => !done.has(file.name))
+        .map((file) => ({ file, statements: splitStatements(file.text) }))
+      for (const { file, statements } of pending) {
+        const control = statements.find((s) => TRANSACTION_CONTROL.test(s))
+        if (control !== undefined)
+          return yield* new PluginDbRefused({
+            reason: `migration ${file.name} controls the transaction at \`${oneLine(control)}\`; the loader runs every migration in one`,
+          })
+      }
       const applied: Array<string> = []
-      for (const file of files) {
-        if (done.has(file.name)) continue
-        for (const statement of splitStatements(file.text)) {
+      for (const { file, statements } of pending) {
+        for (const statement of statements) {
           const at = `migration ${file.name} failed at \`${oneLine(statement)}\``
           yield* queryOne(client, statement, []).pipe(
             Effect.mapError(refuse(at)),
