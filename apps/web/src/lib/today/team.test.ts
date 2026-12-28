@@ -8,6 +8,9 @@ const entry = (over: Partial<TeamEntry>): TeamEntry => ({
   at: '2026-10-15T11:02:00.000Z',
   actorName: 'Anika Rao',
   subjectName: 'Exponent',
+  subjectKind: 'company',
+  objectEntityName: null,
+  objectKind: null,
   objectName: null,
   ...over,
 })

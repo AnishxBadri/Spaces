@@ -9,7 +9,12 @@ export type TeamEntry = {
   verb: string
   at: string
   actorName: string
+  /** Null when the reader may not read the subject, or it is gone. */
   subjectName: string | null
+  subjectKind: string | null
+  /** The entity the verb acted on, e.g. the space a record went into. */
+  objectEntityName: string | null
+  objectKind: string | null
   /** What the verb acted on when it is not a record: a file's name, a deleted note's title. */
   objectName: string | null
 }
@@ -27,8 +32,6 @@ const PHRASES: Record<string, string> = {
   'round.added': 'recorded a round for',
   'holding.created': 'opened a holding in',
   'space.created': 'made the space',
-  'space.tagged': 'added a record to',
-  'space.untagged': 'took a record out of',
   'space.moved': 'moved',
   'space.archived': 'archived',
   'space.restored': 'restored',
@@ -48,7 +51,20 @@ const PHRASES: Record<string, string> = {
 
 /** `filed Q3 board deck.pdf on Exponent`: what the actor did, to what. */
 function phraseOf(e: TeamEntry): string {
-  const subject = e.subjectName ?? 'a record'
+  const subject =
+    e.subjectName ??
+    (e.subjectKind === 'note'
+      ? 'a note'
+      : e.subjectKind === 'document'
+        ? 'a file'
+        : 'a record')
+  if (e.verb === 'space.tagged')
+    return `added ${subject} to ${e.objectEntityName ?? 'a space'}`
+  if (e.verb === 'space.untagged')
+    return `took ${subject} out of ${e.objectEntityName ?? 'a space'}`
+  // A note filed under nothing is its own line's subject.
+  if (e.verb === 'note.created' && e.subjectKind === 'note')
+    return `wrote ${subject}`
   if (e.verb === 'document.filed' || e.verb === 'document.refiled')
     return `filed ${e.objectName ?? 'a file'} under ${subject}`
   // The record stays; only the file went.
