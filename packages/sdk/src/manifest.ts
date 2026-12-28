@@ -87,7 +87,7 @@ type CronField = {
   readonly min: number
   readonly max: number
   readonly names?: ReadonlyArray<string>
-  /** `?`, `L`, `W`, `#` forms the scheduler's parser takes in this field. */
+  /** The `?`, `L` and `#` forms the scheduler's parser takes in this field. */
   readonly extra?: (item: string) => boolean
 }
 
@@ -186,7 +186,8 @@ export const cronProblem = (expression: string): string | null => {
   const days = values.at(2)
   const months = values.at(3)
   const weekdays = values.at(4)
-  const anyWeekday = weekdays === null || weekdays?.size === 8
+  // `5L` or `fri#2` names a weekday too; only `?` or every day is none.
+  const anyWeekday = parts.at(4) === '?' || weekdays?.size === 8
   if (days && months && anyWeekday && days.size < 31) {
     const longest = Math.max(
       ...[...months].map((m) => MONTH_DAYS.at(m - 1) ?? 31),

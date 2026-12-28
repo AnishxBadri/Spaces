@@ -302,6 +302,8 @@ describe('manifestSchema', () => {
       '0 0 29 feb *',
       '0 0 31 jan,feb *',
       '0 0 30 feb mon',
+      '0 0 31 apr 5L',
+      '0 0 30 feb fri#2',
       '0 0 * * MON#2',
       '0 0 * * friL',
       '*/05 * * * *',
@@ -323,6 +325,7 @@ describe('manifestSchema', () => {
       ['0 0 * * sat,6', /day of week "sat,6" names 6 twice/],
       ['0 0 ?,5 * *', /day of month "\?,5" puts \? in a list/],
       ['0 0 30 feb *', /day of month "30" never falls in month "feb"/],
+      ['0 0 30 feb ?', /day of month "30" never falls in month "feb"/],
       ['0 0 l * *', /day of month "l" is not 1–31/],
       ['0 0 * * 5l', /day of week "5l" is not 0–7 or a name/],
     ])('refuses the schedule %j where it is declared', (schedule, why) => {
