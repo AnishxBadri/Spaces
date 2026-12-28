@@ -269,6 +269,30 @@ async function widenBody(
     })
 }
 
+/**
+ * The minted id on the email a Message-ID already holds, set as one key so
+ * no other key is written from this read; a row that names one keeps it.
+ */
+async function stampSentAs(
+  tx: Tx,
+  messageId: string,
+  sentAs: string,
+): Promise<void> {
+  await tx
+    .update(interaction)
+    .set({
+      meta: sql`jsonb_set(${interaction.meta}, '{sent_as}', to_jsonb(${sentAs}::text))`,
+    })
+    .where(
+      and(
+        eq(interaction.messageId, messageId),
+        eq(interaction.kind, 'email'),
+        sql`${interaction.meta}->>'kind' = 'email'`,
+        sql`${interaction.meta}->'sent_as' is null`,
+      ),
+    )
+}
+
 /** The live people and companies among an edge list: where attachments file. */
 async function filingRecordsOf(
   tx: Tx,
@@ -408,6 +432,10 @@ export const fileArrivalProgram = Effect.fn('fileArrival')(function* (
           // nothing — two private copies of one thread is mailbox #2's.
           if (options.visibility === 'shared')
             await widenBody(tx, message.messageId, ctx.integrationId)
+          // The send finds its row by the minted id alone, since Gmail
+          // replaced the Message-ID; another lane may have filed it first.
+          if (options.sentAs !== undefined)
+            await stampSentAs(tx, message.messageId, options.sentAs)
           return wrote
         }
         if (wrote.noteId === null)
