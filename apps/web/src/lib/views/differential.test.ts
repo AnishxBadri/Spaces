@@ -105,9 +105,18 @@ function numberKey(v: Cell): number | null {
   return NUMERIC.test(s) ? Number(s) : null
 }
 
-/** Byte order, which is how the test database's collation orders text. */
+/** Byte order, which is how Postgres orders one uuid against another. */
 const byBytes = (a: string, b: string) =>
   Buffer.compare(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'))
+
+/**
+ * Where the database puts each text a sort can meet. The reference asks the
+ * database, since the order of `x1`, `X1` and `x_2` depends on the collation
+ * the test database was made with.
+ */
+let textRank = new Map<string, number>()
+const byText = (a: string, b: string) =>
+  (textRank.get(a) ?? -1) - (textRank.get(b) ?? -1)
 
 function keyOf(row: Row, sort: RecordSort): string | number | null {
   if (sort.id === 'name') return row.name
@@ -130,7 +139,7 @@ function referenceOrder(rows: Array<Row>, sort: RecordSort): Array<Row> {
       const c =
         typeof a === 'number' && typeof b === 'number'
           ? a - b
-          : byBytes(String(a), String(b))
+          : byText(String(a), String(b))
       if (c !== 0) return dir * c
     }
     return dir * byBytes(x.id, y.id)
@@ -208,6 +217,23 @@ beforeAll(async () => {
     )
     .returning({ id: entity.id })
   rows = drawn.map((r, i) => ({ ...r, id: inserted[i].id }))
+
+  const { sql } = await import('drizzle-orm')
+  const texts = new Set<string>()
+  for (const r of rows) {
+    texts.add(r.name)
+    for (const v of Object.values(r.values)) {
+      const key = textKey(v)
+      if (key !== null) texts.add(key)
+    }
+  }
+  const ranked = await db.execute<{ t: string }>(
+    sql`select t from (values ${sql.join(
+      [...texts].map((t) => sql`(${t}::text)`),
+      sql`, `,
+    )}) as v(t) order by t`,
+  )
+  textRank = new Map(ranked.rows.map((r, i) => [r.t, i]))
 })
 
 describe('the list page agrees with an in-memory reference', () => {
