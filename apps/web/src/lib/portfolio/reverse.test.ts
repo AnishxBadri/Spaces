@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
+import type { db as Db } from '@spaces/db'
+
+type Tx = Parameters<Parameters<typeof Db.transaction>[0]>[0]
 
 /**
  * The void flow against the test database. Asserted: the original is neither updated
@@ -27,6 +30,48 @@ function pgErrorOf(
     cursor = cursor.cause
   }
   return undefined
+}
+
+/**
+ * Lose a race on purpose: `plant` writes a reversal inside a transaction that
+ * stays open until `contender` — started inside it, not awaited — is parked
+ * on that transaction's lock, then commits. The contender passed its own
+ * read before the planted row was visible, so only the unique index can
+ * refuse it. Resolves to the contender's typed failure, or 'resolved'.
+ */
+async function loseRaceTo(
+  plant: (tx: Tx) => Promise<unknown>,
+  contender: () => Effect.Effect<unknown, unknown>,
+): Promise<unknown> {
+  const { db } = await import('@spaces/db')
+  const { sql } = await import('drizzle-orm')
+  let outcome: Promise<unknown> = Promise.resolve('not started')
+  await db.transaction(async (tx) => {
+    await plant(tx)
+    const contest = { settled: false }
+    outcome = Effect.runPromise(
+      Effect.match(contender(), {
+        onFailure: (e): unknown => e,
+        onSuccess: (): unknown => 'resolved',
+      }),
+    ).finally(() => {
+      contest.settled = true
+    })
+    // Poll for the condition, not a guessed delay: another backend waiting
+    // on this transaction's id is the contender blocked on the index entry.
+    // A contender that settled without parking never will; its outcome is
+    // the answer, and the open transaction must not outlive the test.
+    while (!contest.settled) {
+      const waiting = await tx.execute<{ n: number }>(
+        sql`select count(*)::int as n from pg_locks
+            where not granted and locktype = 'transactionid'
+              and transactionid = pg_current_xact_id()::xid`,
+      )
+      if ((waiting.rows.at(0)?.n ?? 0) > 0) break
+      await new Promise((r) => setTimeout(r, 5))
+    }
+  })
+  return outcome
 }
 
 async function actorId(): Promise<string> {
@@ -289,6 +334,45 @@ describe('voidLedgerEventProgram', () => {
       .where(and(eq(mark.holdingId, built.holdingId), isNull(mark.reversesId)))
     expect(live.length).toBe(3)
   })
+
+  it('a void that loses a race to another is refused as already voided', async () => {
+    const { db } = await import('@spaces/db')
+    const { mark } = await import('@spaces/db/schema/portfolio')
+    const { eq } = await import('drizzle-orm')
+    const { voidLedgerEventProgram, AlreadyReversed, ledgerVoidMessage } =
+      await import('./reverse')
+
+    const built = await buildHolding(randomUUID().slice(0, 8))
+    const original = await addMarkRow(
+      built.holdingId,
+      built.actor,
+      '100.0000',
+      '2024-01-01',
+    )
+    const failure = await loseRaceTo(
+      (tx) =>
+        tx.insert(mark).values({
+          holdingId: built.holdingId,
+          date: '2024-01-01',
+          fairValue: '-100.0000',
+          currency: 'USD',
+          basis: 'manual',
+          reversesId: original.id,
+          createdBy: built.actor,
+        }),
+      () =>
+        voidLedgerEventProgram(built.actor, { table: 'mark', id: original.id }),
+    )
+    expect(failure).toBeInstanceOf(AlreadyReversed)
+    if (!(failure instanceof AlreadyReversed)) return
+    expect(ledgerVoidMessage(failure)).toBe('This mark has already been voided')
+
+    const reversals = await db
+      .select({ id: mark.id })
+      .from(mark)
+      .where(eq(mark.reversesId, original.id))
+    expect(reversals).toHaveLength(1)
+  })
 })
 
 describe('voidLedgerBatchProgram', () => {
@@ -370,6 +454,59 @@ describe('voidLedgerBatchProgram', () => {
       .where(eq(mark.holdingId, built.holdingId))
     // Not one new row: partial is not an outcome.
     expect(rowsAfter.length).toBe(rowsBefore.length)
+  })
+
+  it('a batch that loses a race to one member’s void is refused whole', async () => {
+    const { db } = await import('@spaces/db')
+    const { mark } = await import('@spaces/db/schema/portfolio')
+    const { eq } = await import('drizzle-orm')
+    const { voidLedgerBatchProgram, AlreadyReversed } =
+      await import('./reverse')
+
+    const built = await buildHolding(randomUUID().slice(0, 8))
+    const batchId = randomUUID()
+    // The raced member is written second, so the batch has already
+    // appended the other's reversal when the index refuses it.
+    const other = await addMarkRow(
+      built.holdingId,
+      built.actor,
+      '10.0000',
+      '2024-01-01',
+      batchId,
+    )
+    const raced = await addMarkRow(
+      built.holdingId,
+      built.actor,
+      '20.0000',
+      '2024-02-01',
+      batchId,
+    )
+    const failure = await loseRaceTo(
+      (tx) =>
+        tx.insert(mark).values({
+          holdingId: built.holdingId,
+          date: '2024-02-01',
+          fairValue: '-20.0000',
+          currency: 'USD',
+          basis: 'manual',
+          reversesId: raced.id,
+          createdBy: built.actor,
+        }),
+      () => voidLedgerBatchProgram(built.actor, batchId),
+    )
+    expect(failure).toBeInstanceOf(AlreadyReversed)
+
+    // The other member's reversal was written before the refusal: rolled back.
+    const otherReversals = await db
+      .select({ id: mark.id })
+      .from(mark)
+      .where(eq(mark.reversesId, other.id))
+    expect(otherReversals).toHaveLength(0)
+    const racedReversals = await db
+      .select({ id: mark.id })
+      .from(mark)
+      .where(eq(mark.reversesId, raced.id))
+    expect(racedReversals).toHaveLength(1)
   })
 
   it('refuses an empty batch by name', async () => {
@@ -601,6 +738,106 @@ describe('the loader contract', () => {
     ).toEqual(asOfThen.ownership)
   })
 
+  /**
+   * Two marks on one day with explicit recording instants, inserted in the
+   * given physical order. Writing the later-recorded one first is what puts
+   * the older mark last in an unordered read.
+   */
+  async function sameDayMarks(order: 'later first' | 'earlier first') {
+    const { db } = await import('@spaces/db')
+    const { investment, mark } = await import('@spaces/db/schema/portfolio')
+    const built = await buildHolding(randomUUID().slice(0, 8))
+    await db.insert(investment).values({
+      holdingId: built.holdingId,
+      date: '2022-01-01',
+      amount: '100',
+      currency: 'USD',
+      instrument: 'priced',
+      createdBy: built.actor,
+    })
+    const write = async (fairValue: string, createdAt: string) =>
+      (
+        await db
+          .insert(mark)
+          .values({
+            holdingId: built.holdingId,
+            date: '2024-01-01',
+            fairValue,
+            currency: 'USD',
+            basis: 'manual',
+            createdBy: built.actor,
+            createdAt: new Date(createdAt),
+          })
+          .returning()
+      ).at(0)
+    const writeEarlier = () => write('200', '2024-03-01T10:00:00Z')
+    const writeLater = () => write('300', '2024-03-02T10:00:00Z')
+    const laterRow = order === 'later first' ? await writeLater() : undefined
+    const earlierRow = await writeEarlier()
+    const later = laterRow ?? (await writeLater())
+    if (!earlierRow || !later) throw new Error('marks not written')
+    return { ...built, earlier: earlierRow, later }
+  }
+
+  async function unrealizedBoth(holdingId: string) {
+    const { loadHoldingDetail, loadPortfolio } = await import('./detail')
+    const detail = await loadHoldingDetail(holdingId)
+    const row = (await loadPortfolio()).holdings.find((h) => h.id === holdingId)
+    return {
+      detail: detail.metrics.ok ? detail.metrics.metrics.unrealized : null,
+      book: row?.metrics.ok ? row.metrics.metrics.unrealized : null,
+    }
+  }
+
+  it('of two marks on one day, the one recorded last is the value', async () => {
+    const built = await sameDayMarks('later first')
+    expect(await unrealizedBoth(built.holdingId)).toEqual({
+      detail: 300,
+      book: 300,
+    })
+  })
+
+  it('the same-day answer does not depend on physical insertion order', async () => {
+    const answers = []
+    const orders: Array<'later first' | 'earlier first'> = [
+      'later first',
+      'earlier first',
+    ]
+    for (const order of orders) {
+      const built = await sameDayMarks(order)
+      answers.push(await unrealizedBoth(built.holdingId))
+    }
+    expect(answers).toEqual([
+      { detail: 300, book: 300 },
+      { detail: 300, book: 300 },
+    ])
+  })
+
+  it('the timeline lists same-day marks in recording order', async () => {
+    const { loadHoldingDetail } = await import('./detail')
+    const built = await sameDayMarks('later first')
+    const detail = await loadHoldingDetail(built.holdingId)
+    expect(detail.marks.map((m) => m.id)).toEqual([
+      built.earlier.id,
+      built.later.id,
+    ])
+  })
+
+  it('voiding the later of two same-day marks hands the value back', async () => {
+    const { voidLedgerEventProgram } = await import('./reverse')
+    const built = await sameDayMarks('earlier first')
+    await Effect.runPromise(
+      voidLedgerEventProgram(built.actor, {
+        table: 'mark',
+        id: built.later.id,
+      }),
+    )
+    expect(await unrealizedBoth(built.holdingId)).toEqual({
+      detail: 200,
+      book: 200,
+    })
+  })
+
   it('an as-of date before the void still sees the original', async () => {
     const { loadHoldingDetail } = await import('./detail')
     const { db } = await import('@spaces/db')
@@ -637,5 +874,147 @@ describe('the loader contract', () => {
     expect(after.metrics.ok).toBe(true)
     if (!after.metrics.ok) return
     expect(after.metrics.metrics.lastMarkDate).toBe('2023-01-01')
+  })
+})
+
+describe('the ledger against a raw SUM, in every order', () => {
+  type Op = 'check' | 'payout' | 'voidCheck' | 'voidPayout'
+
+  /** Every order of the four writes in which a void follows its entry. */
+  function orders(): Array<Array<Op>> {
+    const all: Array<Op> = ['check', 'payout', 'voidCheck', 'voidPayout']
+    const out: Array<Array<Op>> = []
+    const walk = (done: Array<Op>, left: Array<Op>) => {
+      if (left.length === 0) out.push(done)
+      for (const op of left) {
+        if (op === 'voidCheck' && !done.includes('check')) continue
+        if (op === 'voidPayout' && !done.includes('payout')) continue
+        walk(
+          [...done, op],
+          left.filter((o) => o !== op),
+        )
+      }
+    }
+    walk([], all)
+    return out
+  }
+
+  it('cost basis and realized equal the table sums after every step, and a second void changes nothing', async () => {
+    const { db } = await import('@spaces/db')
+    const { distribution, investment } =
+      await import('@spaces/db/schema/portfolio')
+    const { eq, sql } = await import('drizzle-orm')
+    const { loadHoldingDetail } = await import('./detail')
+    const { addDistributionProgram, addInvestmentProgram } =
+      await import('./write')
+    const { voidLedgerEventProgram, AlreadyReversed } =
+      await import('./reverse')
+
+    const sums = async (holdingId: string) => {
+      const inv = await db
+        .select({ total: sql<string>`coalesce(sum(${investment.amount}), 0)` })
+        .from(investment)
+        .where(eq(investment.holdingId, holdingId))
+      const dist = await db
+        .select({
+          total: sql<string>`coalesce(sum(${distribution.amount}), 0)`,
+        })
+        .from(distribution)
+        .where(eq(distribution.holdingId, holdingId))
+      return {
+        costBasis: Number(inv.at(0)?.total),
+        realized: Number(dist.at(0)?.total),
+      }
+    }
+    const read = async (holdingId: string) => {
+      const d = await loadHoldingDetail(holdingId)
+      if (!d.metrics.ok) throw new Error('the holding did not price')
+      return {
+        costBasis: d.metrics.metrics.costBasis,
+        realized: d.metrics.metrics.realized,
+      }
+    }
+
+    const all = orders()
+    expect(all).toHaveLength(6)
+    for (const order of all) {
+      const built = await buildHolding(randomUUID().slice(0, 8))
+      // A standing cheque keeps the holding priced through every step.
+      await Effect.runPromise(
+        addInvestmentProgram({
+          companyId: built.companyId,
+          date: '2023-01-01',
+          amount: 1000.5,
+          currency: 'USD',
+          instrument: 'priced',
+          actorId: built.actor,
+        }),
+      )
+      const ids = { check: '', payout: '' }
+      for (const op of order) {
+        if (op === 'check')
+          ids.check = (
+            await Effect.runPromise(
+              addInvestmentProgram({
+                companyId: built.companyId,
+                date: '2023-06-01',
+                amount: 250.25,
+                currency: 'USD',
+                instrument: 'priced',
+                actorId: built.actor,
+              }),
+            )
+          ).id
+        if (op === 'payout')
+          ids.payout = (
+            await Effect.runPromise(
+              addDistributionProgram({
+                holdingId: built.holdingId,
+                date: '2024-01-01',
+                amount: 75.75,
+                currency: 'USD',
+                kind: 'dividend',
+                actorId: built.actor,
+              }),
+            )
+          ).id
+        if (op === 'voidCheck')
+          await Effect.runPromise(
+            voidLedgerEventProgram(built.actor, {
+              table: 'investment',
+              id: ids.check,
+            }),
+          )
+        if (op === 'voidPayout')
+          await Effect.runPromise(
+            voidLedgerEventProgram(built.actor, {
+              table: 'distribution',
+              id: ids.payout,
+            }),
+          )
+        expect(await read(built.holdingId), order.join(' → ')).toEqual(
+          await sums(built.holdingId),
+        )
+      }
+      // Every order ends where it began: the standing cheque alone.
+      expect(await read(built.holdingId)).toEqual({
+        costBasis: 1000.5,
+        realized: 0,
+      })
+      const voided: Array<['investment' | 'distribution', string]> = [
+        ['investment', ids.check],
+        ['distribution', ids.payout],
+      ]
+      for (const [table, id] of voided) {
+        const again = await Effect.runPromise(
+          Effect.flip(voidLedgerEventProgram(built.actor, { table, id })),
+        )
+        expect(again).toBeInstanceOf(AlreadyReversed)
+      }
+      expect(await sums(built.holdingId)).toEqual({
+        costBasis: 1000.5,
+        realized: 0,
+      })
+    }
   })
 })

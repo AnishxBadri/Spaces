@@ -1,5 +1,6 @@
 import { Effect, Schema } from 'effect'
 import { asc, eq, inArray } from 'drizzle-orm'
+import type { AnyColumn, SQL } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { entity, workspace } from '@spaces/db/schema'
 import {
@@ -179,6 +180,20 @@ export function withReversalsBeneath<
   })
 }
 
+/**
+ * The order every ledger read hands on: by day, then the order the rows were
+ * recorded in, then id. The pure libs take the last of a day's marks as the
+ * latest, so within a day the array must be recording order and must not
+ * depend on where Postgres happens to keep the rows.
+ */
+function ledgerOrder(table: {
+  date: AnyColumn
+  createdAt: AnyColumn
+  id: AnyColumn
+}): [SQL, SQL, SQL] {
+  return [asc(table.date), asc(table.createdAt), asc(table.id)]
+}
+
 export type LoadedHolding = {
   events: HoldingEvents
   ownershipInputs: Array<{
@@ -210,21 +225,21 @@ export const loadHoldingEventsProgram = Effect.fn('loadHoldingEvents')(
             .select()
             .from(investment)
             .where(inArray(investment.holdingId, holdingIds))
-            .orderBy(asc(investment.date)),
+            .orderBy(...ledgerOrder(investment)),
         ),
         portfolioQuery(() =>
           db
             .select()
             .from(mark)
             .where(inArray(mark.holdingId, holdingIds))
-            .orderBy(asc(mark.date)),
+            .orderBy(...ledgerOrder(mark)),
         ),
         portfolioQuery(() =>
           db
             .select()
             .from(distribution)
             .where(inArray(distribution.holdingId, holdingIds))
-            .orderBy(asc(distribution.date)),
+            .orderBy(...ledgerOrder(distribution)),
         ),
       ],
       { concurrency: 'unbounded' },
@@ -431,21 +446,21 @@ export const loadHoldingDetailProgram = Effect.fn('loadHoldingDetail')(
               .select()
               .from(investment)
               .where(eq(investment.holdingId, row.id))
-              .orderBy(asc(investment.date)),
+              .orderBy(...ledgerOrder(investment)),
           ),
           portfolioQuery(() =>
             db
               .select()
               .from(mark)
               .where(eq(mark.holdingId, row.id))
-              .orderBy(asc(mark.date)),
+              .orderBy(...ledgerOrder(mark)),
           ),
           portfolioQuery(() =>
             db
               .select()
               .from(distribution)
               .where(eq(distribution.holdingId, row.id))
-              .orderBy(asc(distribution.date)),
+              .orderBy(...ledgerOrder(distribution)),
           ),
           portfolioQuery(() =>
             db

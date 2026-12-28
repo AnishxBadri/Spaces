@@ -134,13 +134,22 @@ function negate(value: string | null): string | null {
  * Postgres refused the second void through the partial unique index —
  * `<table>_reverses_unique`, which is the backstop behind `assertLive` for
  * two voids racing in separate transactions. The constraint names the table.
+ * drizzle wraps the driver error, so the SQLSTATE sits somewhere down the
+ * `cause` chain; the walk is bounded so a cyclic chain cannot hang it.
  */
 function reversesUniqueViolation(cause: unknown): LedgerTable | null {
-  if (typeof cause !== 'object' || cause === null) return null
-  const e: { code?: unknown; constraint?: unknown } = cause
-  if (e.code !== '23505' || typeof e.constraint !== 'string') return null
-  const name = e.constraint
-  return LEDGER_TABLES.find((t) => name === `${t}_reverses_unique`) ?? null
+  let e: unknown = cause
+  for (let depth = 0; depth < 5; depth++) {
+    if (typeof e !== 'object' || e === null) return null
+    const pg: { code?: unknown; constraint?: unknown } = e
+    if (pg.code === '23505' && typeof pg.constraint === 'string') {
+      const name = pg.constraint
+      const table = LEDGER_TABLES.find((t) => name === `${t}_reverses_unique`)
+      if (table !== undefined) return table
+    }
+    e = 'cause' in e ? e.cause : null
+  }
+  return null
 }
 
 type Voided = { table: LedgerTable; id: string; holdingId: string }

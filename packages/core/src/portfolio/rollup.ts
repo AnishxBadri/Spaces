@@ -27,7 +27,8 @@ export type PortfolioRollup = {
   /**
    * Gross XIRR of the book: every included holding's base cash flows pooled,
    * with what is still held as one flow at `asOf` (else the latest holding
-   * date). -1 on a total loss, as `holdingMetrics` reads it.
+   * `terminalDate`: an event, or the rate day a mark converted at). -1 on a
+   * total loss, as `holdingMetrics` reads it.
    */
   grossXirr: number | null
   /** holding ids left out of the sums because a rate is missing */
