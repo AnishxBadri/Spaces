@@ -7,7 +7,7 @@ import {
   useReactTable,
 } from '@tanstack/react-table'
 import type { ColumnDef, VisibilityState } from '@tanstack/react-table'
-import { Partnership } from '#/components/icons'
+import { Checkmark, Partnership } from '#/components/icons'
 import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { DEAL_LEAD_COLUMNS } from '#/lib/records/relation-columns'
@@ -621,6 +621,10 @@ function StageChip({
           on ? 'bg-selected' : 'hover:bg-bone',
         )}
       >
+        {/* The menus' lead lane: the check on the current pick, else empty. */}
+        <span aria-hidden className="flex size-4 shrink-0 items-center">
+          {on ? <Checkmark className="size-4 text-graphite" /> : null}
+        </span>
         <span className="min-w-0 flex-1 truncate">{text}</span>
         <span className="tabular mono text-micro text-graphite">{n}</span>
       </button>
