@@ -1,14 +1,17 @@
 import { randomUUID } from 'node:crypto'
 import { Effect } from 'effect'
-import { and, count, eq } from 'drizzle-orm'
+import { and, count, eq, inArray, sql } from 'drizzle-orm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@spaces/db'
 import {
+  enrichmentRecord,
   entity,
   entityAlias,
   integration,
   interaction,
+  interactionDocument,
   interactionEntity,
+  interactionNote,
   note,
   suggestion,
 } from '@spaces/db/schema'
@@ -23,7 +26,17 @@ import { truncateAndReseed } from '#/test/reseed'
 import { FIXTURE_ACTOR } from '../../../vitest.seed'
 import { insertTaskInTx } from '#/lib/tasks/create'
 import { removeMeetingProgram } from '#/lib/interactions/meeting-remove'
-import { logMeetingProgram } from './meeting'
+import { writeIntegrationInteraction } from '@spaces/core/writes/interactions/write'
+import {
+  recorderKey,
+  removeRecordedNotesProgram,
+  writeRecordedNote,
+} from '@spaces/core/writes/interactions/recorded-note'
+import type {
+  RecordedNoteInput,
+  RecordedNoteOwner,
+} from '@spaces/core/writes/interactions/recorded-note'
+import { logMeetingProgram, resolveAttendeesProgram } from './meeting'
 
 vi.mock('#/lib/queue', () => import('#/test/queue-stub'))
 
@@ -448,5 +461,569 @@ describe('Remove from Spaces', () => {
       .where(eq(task.id, made.id))
     expect(stillTask).toEqual([{ content: 'Send the data room' }])
     expect(await log(ctx, meeting())).toMatchObject({ outcome: 'refused' })
+  })
+})
+
+describe('a recorder note that arrives before its calendar event', () => {
+  const UID = 'acme-catchup@google.com'
+  const START = new Date('2026-10-12T10:00:00.000Z')
+
+  /** A recorder installed beside the calendars, as Granola is. */
+  const aRecorder = async (): Promise<RecordedNoteOwner> => {
+    const row = (
+      await db
+        .insert(integration)
+        .values({
+          capabilityId: 'granola',
+          version: '0.1.0',
+          enabled: true,
+          manifest: { name: 'Granola' },
+        })
+        .returning({ id: integration.id })
+    ).at(0)
+    if (!row) throw new Error('no recorder row')
+    return {
+      integrationId: row.id,
+      connectionId: null,
+      authorId: FIXTURE_ACTOR.id,
+    }
+  }
+
+  const aNote = (
+    overrides: Partial<RecordedNoteInput> = {},
+  ): RecordedNoteInput => ({
+    providerNoteId: 'not_acme',
+    title: 'Acme catch-up',
+    startedAt: START,
+    durationSeconds: 3000,
+    emails: ['anish@fund.example', 'jane@acme-robotics.example'],
+    calendarEventId: null,
+    icalUid: null,
+    summary: '## Acme\n- Raising a seed',
+    typedNotes: null,
+    transcript: null,
+    webUrl: 'https://notes.granola.ai/d/not_acme',
+    recordingUrl: 'https://notes.granola.ai/r/not_acme',
+    raw: { id: 'not_acme' },
+    ...overrides,
+  })
+
+  /** The note written the way `Content.logRecordedNote` writes it. */
+  const record = async (owner: RecordedNoteOwner, input = aNote()) => {
+    const edges = await Effect.runPromise(
+      resolveAttendeesProgram(
+        { integrationId: owner.integrationId, authorId: owner.authorId },
+        input.emails.map((email) => ({ email, name: null })),
+      ),
+    )
+    return writeRecordedNote(owner, input, edges)
+  }
+
+  const keyOf = (owner: RecordedNoteOwner, providerNoteId = 'not_acme') =>
+    recorderKey(owner.integrationId, owner.connectionId, providerNoteId)
+
+  /** Every meeting or call row, oldest first. */
+  const conversations = () =>
+    db
+      .select()
+      .from(interaction)
+      .where(inArray(interaction.kind, ['meeting', 'call']))
+      .orderBy(interaction.createdAt)
+
+  const receipts = async () =>
+    (await db.select({ n: count() }).from(enrichmentRecord)).at(0)?.n ?? 0
+
+  it('is one meeting row: the calendar event adopts the call the note was born as', async () => {
+    const recorder = await aRecorder()
+    const calendar = await anIntegration()
+    const noted = await record(recorder)
+    expect(noted.outcome).toBe('born')
+    const writeUp = (await rowOf(keyOf(recorder))).noteId
+    expect(writeUp).not.toBeNull()
+
+    const out = await log(calendar, meeting())
+    const rows = await conversations()
+    expect(rows).toHaveLength(1)
+    const row = await rowOf(UID)
+    expect(out).toEqual({ outcome: 'created', interactionId: row.id })
+    expect(row.id).toBe(noted.interactionId)
+    expect(row).toMatchObject({
+      kind: 'meeting',
+      sourceRef: calendar.integrationId,
+      subject: 'Acme catch-up',
+      noteId: writeUp,
+    })
+    expect(row.meta).toMatchObject({
+      kind: 'meeting',
+      status: 'scheduled',
+      calendar_event_id: 'acme-catchup',
+      recorder_events: [
+        {
+          provider_event_id: keyOf(recorder),
+          web_url: 'https://notes.granola.ai/d/not_acme',
+        },
+      ],
+    })
+    const jane = await holderOf('email', 'jane@acme-robotics.example')
+    const acme = await holderOf('domain', 'acme-robotics.example')
+    expect(await edgesOf(row.id)).toEqual([acme, jane].sort())
+  })
+
+  /** What an entity is known by, since ids differ between runs. */
+  const aliasesOf = async (entityId: string) =>
+    (
+      await db
+        .select({ kind: entityAlias.kind, value: entityAlias.valueNorm })
+        .from(entityAlias)
+        .where(eq(entityAlias.entityId, entityId))
+    )
+      .map((a) => `${a.kind}:${a.value}`)
+      .sort()
+      .join(',')
+
+  /**
+   * The end state, free of run-specific ids: every meeting or call row with
+   * its key, status, edges, recorder events, notes and artifacts.
+   */
+  const normalForm = async (recorder: RecordedNoteOwner) => {
+    const rows = await conversations()
+    return Promise.all(
+      rows.map(async (row) => {
+        const meta = row.meta
+        const notes = await db
+          .select({ role: interactionNote.role, n: count() })
+          .from(interactionNote)
+          .where(eq(interactionNote.interactionId, row.id))
+          .groupBy(interactionNote.role)
+          .orderBy(interactionNote.role)
+        const documents = await db
+          .select({ role: interactionDocument.role, n: count() })
+          .from(interactionDocument)
+          .where(eq(interactionDocument.interactionId, row.id))
+          .groupBy(interactionDocument.role)
+          .orderBy(interactionDocument.role)
+        return {
+          kind: row.kind,
+          messageId: row.messageId?.replace(recorder.integrationId, 'REC'),
+          status: meta?.kind === 'meeting' ? meta.status : null,
+          edges: (
+            await Promise.all((await edgesOf(row.id)).map(aliasesOf))
+          ).sort(),
+          recorderEvents:
+            meta?.kind === 'meeting'
+              ? (meta.recorder_events ?? []).map((e) => ({
+                  key: e.provider_event_id.replace(
+                    recorder.integrationId,
+                    'REC',
+                  ),
+                  webUrl: e.web_url ?? null,
+                }))
+              : [],
+          writeUp: row.noteId !== null,
+          notes,
+          documents,
+        }
+      }),
+    )
+  }
+
+  type Op = 'calendar A' | 'calendar B' | 'note'
+
+  const permutations = <T>(xs: ReadonlyArray<T>): Array<Array<T>> =>
+    xs.length === 0
+      ? [[]]
+      : xs.flatMap((x, i) =>
+          permutations([...xs.slice(0, i), ...xs.slice(i + 1)]).map((rest) => [
+            x,
+            ...rest,
+          ]),
+        )
+
+  /** One run from an empty workspace: the operations in order, then the end state. */
+  const run = async (ops: ReadonlyArray<Op>) => {
+    await truncateAndReseed()
+    await aMember('anish@fund.example')
+    const a = await anIntegration()
+    const b = await anIntegration()
+    const recorder = await aRecorder()
+    for (const op of ops) {
+      if (op === 'calendar A') await log(a, meeting())
+      else if (op === 'calendar B')
+        await log(b, meeting({ eventId: 'partner-copy' }))
+      else await record(recorder)
+    }
+    return normalForm(recorder)
+  }
+
+  const ALL: ReadonlyArray<Op> = ['calendar A', 'calendar B', 'note']
+
+  it('ends in the same state whatever order the calendars and the note arrive in', async () => {
+    const orders = permutations(ALL)
+    expect(orders).toHaveLength(6)
+    const first = await run(orders[0] ?? [])
+    expect(first).toHaveLength(1)
+    expect(first.at(0)).toMatchObject({
+      kind: 'meeting',
+      messageId: UID,
+      status: 'scheduled',
+      recorderEvents: [{ key: 'rec:REC:workspace:not_acme' }],
+      writeUp: true,
+      documents: [{ role: 'recording_link', n: 1 }],
+    })
+    for (const order of orders.slice(1))
+      expect({ order, state: await run(order) }).toEqual({
+        order,
+        state: first,
+      })
+  })
+
+  it('changes nothing when every arrival is delivered twice', async () => {
+    for (const order of permutations(ALL)) {
+      const once = await run(order)
+      const twice = await run(order.flatMap((op) => [op, op]))
+      expect({ order, state: twice }).toEqual({ order, state: once })
+      expect({ order, rows: once.length }).toEqual({ order, rows: 1 })
+    }
+  })
+
+  it('answers duplicate on the adopted row when the note is delivered again', async () => {
+    const recorder = await aRecorder()
+    const calendar = await anIntegration()
+    await record(recorder)
+    const born = await log(calendar, meeting())
+    if (born.outcome !== 'created') throw new Error('not adopted')
+    const before = await receipts()
+    const again = await record(recorder)
+    expect(again).toMatchObject({
+      outcome: 'duplicate',
+      interactionId: born.interactionId,
+    })
+    expect(await receipts()).toBe(before)
+    expect(await conversations()).toHaveLength(1)
+  })
+
+  it('takes the note off the adopted meeting and leaves the meeting when the note is removed', async () => {
+    const recorder = await aRecorder()
+    const calendar = await anIntegration()
+    await record(recorder)
+    const born = await log(calendar, meeting())
+    if (born.outcome !== 'created') throw new Error('not adopted')
+    expect(
+      await Effect.runPromise(
+        removeRecordedNotesProgram(recorder, [keyOf(recorder)]),
+      ),
+    ).toEqual([born.interactionId])
+    const adoptedThenRemoved = await normalForm(recorder)
+    expect(adoptedThenRemoved).toMatchObject([
+      {
+        kind: 'meeting',
+        messageId: UID,
+        recorderEvents: [],
+        writeUp: false,
+        notes: [],
+      },
+    ])
+    expect(await receipts()).toBe(0)
+
+    // The same as a note that attached to a meeting already there, then left.
+    await truncateAndReseed()
+    await aMember('anish@fund.example')
+    const recorder2 = await aRecorder()
+    await log(await anIntegration(), meeting())
+    await record(recorder2)
+    await Effect.runPromise(
+      removeRecordedNotesProgram(recorder2, [keyOf(recorder2)]),
+    )
+    expect(await normalForm(recorder2)).toEqual(adoptedThenRemoved)
+  })
+
+  describe('a call that is not this meeting stays a call', () => {
+    /** The calendar event logged after `before`: its own meeting, the call untouched. */
+    const untouched = async (before: () => Promise<string>) => {
+      const callId = await before()
+      const call = (
+        await db.select().from(interaction).where(eq(interaction.id, callId))
+      ).at(0)
+      const callEdges = await edgesOf(callId)
+      const out = await log(await anIntegration(), meeting())
+      const row = await rowOf(UID)
+      expect(out).toEqual({ outcome: 'created', interactionId: row.id })
+      expect(row.id).not.toBe(callId)
+      expect(row.kind).toBe('meeting')
+      expect(row.meta).not.toHaveProperty('recorder_events')
+      expect(
+        (
+          await db.select().from(interaction).where(eq(interaction.id, callId))
+        ).at(0),
+      ).toEqual(call)
+      expect(await edgesOf(callId)).toEqual(callEdges)
+      expect(await conversations()).toHaveLength(2)
+    }
+
+    it('a note naming someone who is not on the invite', async () => {
+      await untouched(async () => {
+        const out = await record(
+          await aRecorder(),
+          aNote({
+            emails: [
+              'anish@fund.example',
+              'jane@acme-robotics.example',
+              'bob@elsewhere.example',
+            ],
+          }),
+        )
+        expect(out.outcome).toBe('born')
+        return out.interactionId
+      })
+    })
+
+    it('a note taken two hours from the event', async () => {
+      await untouched(async () => {
+        const out = await record(
+          await aRecorder(),
+          aNote({ startedAt: new Date(START.getTime() + 2 * 60 * 60 * 1000) }),
+        )
+        expect(out.outcome).toBe('born')
+        return out.interactionId
+      })
+    })
+
+    it('a note taken forty minutes from the event, just outside the window', async () => {
+      await untouched(async () => {
+        const out = await record(
+          await aRecorder(),
+          aNote({ startedAt: new Date(START.getTime() + 40 * 60 * 1000) }),
+        )
+        expect(out.outcome).toBe('born')
+        return out.interactionId
+      })
+    })
+
+    it('a note naming nobody outside the workspace, so no person is on the call', async () => {
+      await untouched(async () => {
+        const out = await record(
+          await aRecorder(),
+          aNote({ emails: ['anish@fund.example'] }),
+        )
+        expect(out.outcome).toBe('born')
+        expect(await edgesOf(out.interactionId)).toEqual([])
+        return out.interactionId
+      })
+    })
+
+    it('a call logged by hand at the same time with the same person', async () => {
+      await untouched(async () => {
+        const people = await Effect.runPromise(
+          resolveAttendeesProgram(await anIntegration(), [
+            { email: 'jane@acme-robotics.example', name: null },
+          ]),
+        )
+        const row = (
+          await db
+            .insert(interaction)
+            .values({ kind: 'call', subject: 'Call Jane', occurredAt: START })
+            .returning({ id: interaction.id })
+        ).at(0)
+        if (!row) throw new Error('no call')
+        await db
+          .insert(interactionEntity)
+          .values(
+            people.map((entityId) => ({ interactionId: row.id, entityId })),
+          )
+        return row.id
+      })
+    })
+
+    it('a call an integration logged with no recorder receipt', async () => {
+      await untouched(async () => {
+        const dialer = await anIntegration()
+        const people = await Effect.runPromise(
+          resolveAttendeesProgram(dialer, [
+            { email: 'jane@acme-robotics.example', name: null },
+          ]),
+        )
+        const written = await db.transaction((tx) =>
+          writeIntegrationInteraction(tx, {
+            integrationId: dialer.integrationId,
+            kind: 'call',
+            messageId: 'dialer-call-1',
+            threadId: null,
+            subject: 'Call Jane',
+            occurredAt: START,
+            meta: {
+              kind: 'call',
+              provider_event_id: 'dialer-call-1',
+              duration_seconds: 600,
+            },
+            body: null,
+            edges: people,
+          }),
+        )
+        if (written.kind !== 'written') throw new Error('no call')
+        return written.interactionId
+      })
+    })
+  })
+
+  it('adopts only the nearest of two members’ calls and leaves the other', async () => {
+    const first = await aRecorder()
+    const second = await aRecorder()
+    const near = await record(
+      first,
+      aNote({ startedAt: new Date(START.getTime() + 2 * 60 * 1000) }),
+    )
+    const far = await record(
+      second,
+      aNote({ startedAt: new Date(START.getTime() + 10 * 60 * 1000) }),
+    )
+    const out = await log(await anIntegration(), meeting())
+    expect(out).toEqual({
+      outcome: 'created',
+      interactionId: near.interactionId,
+    })
+    const left = (
+      await db
+        .select({ kind: interaction.kind })
+        .from(interaction)
+        .where(eq(interaction.id, far.interactionId))
+    ).at(0)
+    expect(left).toEqual({ kind: 'call' })
+  })
+
+  it.each([
+    {
+      refusal: 'cancelled',
+      event: meeting({ status: 'cancelled' }),
+      reason: 'cancelled before it was synced',
+    },
+    {
+      refusal: 'declined by the calendar owner',
+      event: meeting({
+        attendees: [
+          {
+            email: 'anish@fund.example',
+            name: null,
+            rsvp: 'declined',
+            self: true,
+          },
+          {
+            email: 'jane@acme-robotics.example',
+            name: 'Jane Founder',
+            rsvp: 'accepted',
+            self: false,
+          },
+        ],
+      }),
+      reason: 'declined by the calendar owner',
+    },
+  ])('adopts nothing for an event refused as $refusal', async (c) => {
+    const recorder = await aRecorder()
+    const out = await record(recorder)
+    const before = await normalForm(recorder)
+    const call = async () =>
+      (
+        await db
+          .select()
+          .from(interaction)
+          .where(eq(interaction.id, out.interactionId))
+      ).at(0)
+    const held = await call()
+    expect(await log(await anIntegration(), c.event)).toEqual({
+      outcome: 'refused',
+      reason: c.reason,
+    })
+    expect(await call()).toEqual(held)
+    expect(held).toMatchObject({
+      kind: 'call',
+      messageId: expect.stringMatching(/^rec:/),
+    })
+    expect(await normalForm(recorder)).toEqual(before)
+  })
+})
+
+describe('a bare cancellation', () => {
+  const cancel: MeetingInput = {
+    _tag: 'meeting-cancelled',
+    eventId: 'acme-catchup',
+    uid: null,
+  }
+
+  const marked = {
+    nothing_to_note: true as const,
+    recorder_events: [
+      {
+        provider_event_id: 'rec-quillwort-1',
+        receipt_id: randomUUID(),
+        web_url: 'https://notes.example/d/quillwort',
+      },
+    ],
+  }
+
+  /** The meeting's meta with another writer's marks added. */
+  const markIn = async (
+    tx: Pick<typeof db, 'select' | 'update'>,
+    id: string,
+  ) => {
+    const held = (
+      await tx
+        .select({ meta: interaction.meta })
+        .from(interaction)
+        .where(eq(interaction.id, id))
+        .for('update')
+    ).at(0)
+    if (held?.meta?.kind !== 'meeting') throw new Error('no meeting meta')
+    await tx
+      .update(interaction)
+      .set({ meta: { ...held.meta, ...marked } })
+      .where(eq(interaction.id, id))
+  }
+
+  it('sets only the status, keeping every other writer’s marks, and is the same the second time', async () => {
+    const ctx = await anIntegration()
+    const born = await log(ctx, meeting())
+    if (born.outcome !== 'created') throw new Error('not born')
+    await db.transaction((tx) => markIn(tx, born.interactionId))
+
+    expect(await log(ctx, cancel)).toEqual({
+      outcome: 'updated',
+      interactionId: born.interactionId,
+    })
+    const once = await rowOf('acme-catchup@google.com')
+    expect(once.meta).toMatchObject({ status: 'cancelled', ...marked })
+
+    await log(ctx, cancel)
+    const twice = await rowOf('acme-catchup@google.com')
+    expect(twice.meta).toEqual(once.meta)
+  })
+
+  it('does not undo a write that commits while it waits for the row', async () => {
+    const ctx = await anIntegration()
+    const born = await log(ctx, meeting())
+    if (born.outcome !== 'created') throw new Error('not born')
+
+    // Hold the row locked with the marks written but not committed, start
+    // the cancellation, and commit only once Postgres shows it waiting on a
+    // lock: whatever it read before blocking is what it writes back.
+    let cancelled: Promise<unknown> = Promise.resolve()
+    await db.transaction(async (tx) => {
+      await markIn(tx, born.interactionId)
+      cancelled = log(ctx, cancel)
+      const giveUp = Date.now() + 10_000
+      for (;;) {
+        if (Date.now() > giveUp)
+          throw new Error('the cancellation never waited')
+        const waiting = await db.execute<{ n: number }>(sql`
+          select count(*)::int as n from pg_stat_activity
+          where datname = current_database() and wait_event_type = 'Lock'
+        `)
+        if ((waiting.rows.at(0)?.n ?? 0) > 0) break
+      }
+    })
+    await cancelled
+
+    expect((await rowOf('acme-catchup@google.com')).meta).toMatchObject({
+      status: 'cancelled',
+      ...marked,
+    })
   })
 })

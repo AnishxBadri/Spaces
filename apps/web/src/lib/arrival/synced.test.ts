@@ -24,6 +24,7 @@ import { SimilarLaneLive } from '#/lib/ai/similar'
 import { searchRecordsProgram } from '#/lib/mcp/tools-read'
 import { searchAllProgram } from '#/lib/search/query'
 import { recordTimelineProgram } from '#/lib/timeline/record'
+import { forwardQuote } from '#/lib/interactions/email-draft-prefill'
 import { FIXTURE_ACTOR } from '../../../vitest.seed'
 import { fileArrivalProgram } from './file'
 import { saveMailboxSyncProgram } from './mailbox-sync'
@@ -96,7 +97,11 @@ beforeEach(async () => {
   mailbox = { integrationId: row.id, connectionId: connection.id }
 })
 
-const sync = (m: FakeGmailMessage, labels: ReadonlyArray<string> = ['Inbox']) =>
+const sync = (
+  m: FakeGmailMessage,
+  labels: ReadonlyArray<string> = ['Inbox'],
+  snippet?: string,
+) =>
   Effect.runPromise(
     logSyncedEmailProgram(
       { integrationId: mailbox.integrationId },
@@ -105,6 +110,7 @@ const sync = (m: FakeGmailMessage, labels: ReadonlyArray<string> = ['Inbox']) =>
         raw: Buffer.from(renderMessage(m)),
         receivedAt: new Date(m.receivedAt),
         labels,
+        ...(snippet === undefined ? {} : { snippet }),
       },
     ),
   )
@@ -244,6 +250,25 @@ describe('a synced message', () => {
     expect(await companyOf('new.example')).toBeNull()
   })
 
+  it('is filed when its preview was cut through an emoji, keeping the text before it', async () => {
+    const m = message()
+    const cut = ('x'.repeat(79) + '😀').slice(0, 80)
+    const result = await sync(m, ['Inbox'], cut)
+    expect(result.outcome).toBe('created')
+    const row = await rowOf(m.messageId ?? '')
+    expect(row).not.toBeNull()
+    expect(row?.meta).toMatchObject({ kind: 'email', snippet: 'x'.repeat(79) })
+  })
+
+  it('keeps a whole emoji in its preview and drops a NUL', async () => {
+    const m = message()
+    expect((await sync(m, ['Inbox'], 'Q3 😀 closed\u0000 ahead')).outcome).toBe(
+      'created',
+    )
+    const row = await rowOf(m.messageId ?? '')
+    expect(row?.meta).toMatchObject({ snippet: 'Q3 😀 closed ahead' })
+  })
+
   it('is refused when it was received before the mailbox was connected', async () => {
     const m = message({ receivedAt: Date.now() - 30 * 24 * HOUR })
     expect(await sync(m)).toEqual({
@@ -346,6 +371,134 @@ describe('a synced message with nobody outside the workspace', () => {
       ].join('\n'),
     })
     expect((await sync(m)).outcome).toBe('created')
+  })
+})
+
+/**
+ * The copy of a mail sent from this workspace, as Gmail hands it back: its
+ * own Message-ID, the minted one repeated under `X-Spaces-Message-Id`.
+ */
+describe('a sent copy carrying the id minted here', () => {
+  const LP = 'Lee Partner <lp@harbor-lp.example>'
+  const MINTED = 'spaces-3f2a9c1e-all@fund.example'
+  const quote = forwardQuote({
+    from: 'jane@acme-robotics.example',
+    to: [OWNER_ADDRESS],
+    cc: [],
+    date: '2026-09-21T10:04:00.000Z',
+    subject: 'Seed round',
+    body: 'We are raising a seed round; deck attached.',
+  })
+  const sentCopy = (over: Partial<FakeGmailMessage> = {}) =>
+    message({
+      labelIds: ['SENT'],
+      messageId: `gm-${randomUUID().slice(0, 8)}@mail.gmail.com`,
+      from: `Anish <${OWNER_ADDRESS}>`,
+      to: [LP],
+      cc: [],
+      subject: 'Fwd: Seed round',
+      body: `Lee, worth a look.\n\n${quote}`,
+      headers: { 'X-Spaces-Message-Id': `<${MINTED}>` },
+      ...over,
+    })
+
+  it('is filed as the forward the member sent: its own headers, keyed for the send to find', async () => {
+    const m = sentCopy()
+    expect((await sync(m, ['Sent'])).outcome).toBe('created')
+    const row = await rowOf(m.messageId ?? '')
+    expect(row).toMatchObject({
+      subject: 'Fwd: Seed round',
+      occurredAt: new Date(new Date(m.receivedAt).toUTCString()),
+      meta: {
+        kind: 'email',
+        from: OWNER_ADDRESS,
+        to: ['lp@harbor-lp.example'],
+        cc: [],
+        sent_as: MINTED,
+      },
+    })
+    const body = (
+      await db
+        .select({ md: note.bodyMd })
+        .from(note)
+        .where(eq(note.entityId, row?.noteId ?? ''))
+    ).at(0)
+    expect(body?.md).toContain('---------- Forwarded message ----------')
+    const edged = await db
+      .select({ id: interactionEntity.entityId })
+      .from(interactionEntity)
+      .where(eq(interactionEntity.interactionId, row?.id ?? ''))
+    const harbor = await companyOf('harbor-lp.example')
+    expect(harbor).not.toBeNull()
+    expect(edged.map((e) => e.id)).toContain(harbor)
+    // The quoted original's sender is not on the mail the member sent.
+    expect(await companyOf('acme-robotics.example')).toBeNull()
+  })
+
+  it('is filed under an auto-reply subject, since the member wrote it here', async () => {
+    const m = sentCopy({
+      subject: 'Out of office next week',
+      body: 'Back on the 5th.',
+    })
+    expect((await sync(m, ['Sent'])).outcome).toBe('created')
+    expect((await rowOf(m.messageId ?? ''))?.meta).toMatchObject({
+      from: OWNER_ADDRESS,
+      sent_as: MINTED,
+    })
+  })
+
+  it('is still refused without a Message-ID of its own', async () => {
+    const m = sentCopy()
+    const { messageId: _drop, ...rest } = m
+    expect(await sync(rest, ['Sent'])).toEqual({
+      outcome: 'refused',
+      reason: 'no-message-id: no Message-ID header',
+    })
+  })
+
+  it('is synced once: a second sync of the same copy is a duplicate', async () => {
+    const m = sentCopy()
+    expect((await sync(m, ['Sent'])).outcome).toBe('created')
+    expect(await sync(m, ['Sent'])).toEqual({ outcome: 'duplicate' })
+    expect(
+      await db
+        .select({ id: interaction.id })
+        .from(interaction)
+        .where(eq(interaction.kind, 'email')),
+    ).toHaveLength(1)
+  })
+
+  it('is read as a forward when it carries no minted id', async () => {
+    const m = sentCopy({ headers: {} })
+    expect((await sync(m, ['Sent'])).outcome).toBe('created')
+    expect(await rowOf(m.messageId ?? '')).toBeNull()
+    const rows = await db
+      .select({ messageId: interaction.messageId, meta: interaction.meta })
+      .from(interaction)
+    expect(rows).toHaveLength(1)
+    expect(rows.at(0)?.messageId).toMatch(/@forwarded\.invalid$/)
+    expect(rows.at(0)?.meta).toMatchObject({
+      from: 'jane@acme-robotics.example',
+    })
+    expect(rows.at(0)?.meta).not.toHaveProperty('sent_as')
+  })
+
+  it('is not believed from anyone but the mailbox', async () => {
+    const m = sentCopy({ from: 'Jane Founder <jane@acme-robotics.example>' })
+    expect((await sync(m)).outcome).toBe('created')
+    expect(await rowOf(m.messageId ?? '')).toBeNull()
+    const row = (
+      await db.select({ meta: interaction.meta }).from(interaction)
+    ).at(0)
+    expect(row?.meta).toMatchObject({ from: 'jane@acme-robotics.example' })
+    expect(row?.meta).not.toHaveProperty('sent_as')
+    // Nor is an outsider's auto-reply filed because it carries the header.
+    const ooo = sentCopy({
+      from: 'Jane Founder <jane@acme-robotics.example>',
+      subject: 'Out of office next week',
+      body: 'Back on the 5th.',
+    })
+    expect((await sync(ooo)).outcome).toBe('refused')
   })
 })
 

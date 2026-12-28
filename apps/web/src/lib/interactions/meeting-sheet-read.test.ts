@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 import { db } from '@spaces/db'
@@ -7,14 +8,17 @@ import {
   entityAlias,
   interaction,
   interactionEntity,
+  link,
+  note,
   person,
 } from '@spaces/db/schema'
+import { user } from '@spaces/db/schema/auth'
 import type {
   InteractionKind,
   MeetingMeta,
 } from '@spaces/db/schema/interactions'
 import { FIXTURE_ACTOR } from '../../../vitest.seed'
-import { meetingSheetProgram } from './meeting-sheet-read'
+import { RECENT_ROWS, meetingSheetProgram } from './meeting-sheet-read'
 
 /**
  * The sheet's `FIRST MEETING` and `NEW` are decided by what was stored
@@ -213,5 +217,216 @@ describe('meetingSheetProgram: NEW', () => {
     })
     expect(people.find((p) => p.email === FIXTURE_ACTOR.email)?.you).toBe(true)
     expect(people.find((p) => p.email === 'ana@flent.io')?.host).toBe(true)
+  })
+})
+
+type Visibility = 'private' | 'shared'
+
+async function aMember(name: string): Promise<string> {
+  const row = (
+    await db
+      .insert(user)
+      .values({
+        id: `member-${randomUUID().slice(0, 8)}`,
+        name,
+        email: `${randomUUID().slice(0, 8)}@fund.example`,
+      })
+      .returning({ id: user.id })
+  ).at(0)
+  if (row === undefined) throw new Error('member insert returned nothing')
+  return row.id
+}
+
+/** A note entity; `createdAt` orders it among the sheet's notes. */
+async function aNote(input: {
+  authorId: string
+  visibility: Visibility
+  title: string
+  createdAt?: string
+}): Promise<string> {
+  const ent = (
+    await db
+      .insert(entity)
+      .values({
+        kind: 'note',
+        canonicalName: input.title,
+        ...(input.createdAt === undefined
+          ? {}
+          : { createdAt: new Date(input.createdAt) }),
+      })
+      .returning({ id: entity.id })
+  ).at(0)
+  if (ent === undefined) throw new Error('note insert returned nothing')
+  await db.insert(note).values({
+    entityId: ent.id,
+    title: input.title,
+    bodyMd: `${input.title} body`,
+    authorId: input.authorId,
+    visibility: input.visibility,
+  })
+  return ent.id
+}
+
+/**
+ * Interactions on `recordId`, each with a body note by `authorId` at its
+ * visibility, written in one batch so a test can lay down many cheaply.
+ */
+async function interactionsWithBodies(
+  recordId: string,
+  rows: ReadonlyArray<{
+    kind: InteractionKind
+    at: string
+    authorId: string
+    visibility: Visibility
+  }>,
+): Promise<Array<string>> {
+  const ents = await db
+    .insert(entity)
+    .values(rows.map((r) => ({ kind: 'note' as const, canonicalName: r.at })))
+    .returning({ id: entity.id })
+  await db.insert(note).values(
+    rows.map((r, i) => ({
+      entityId: ents[i].id,
+      title: r.at,
+      bodyMd: `body of ${r.kind} at ${r.at}`,
+      authorId: r.authorId,
+      visibility: r.visibility,
+    })),
+  )
+  const made = await db
+    .insert(interaction)
+    .values(
+      rows.map((r, i) => ({
+        kind: r.kind,
+        subject: `${r.kind} at ${r.at}`,
+        occurredAt: new Date(r.at),
+        noteId: ents[i].id,
+      })),
+    )
+    .returning({ id: interaction.id })
+  await db
+    .insert(interactionEntity)
+    .values(made.map((m) => ({ interactionId: m.id, entityId: recordId })))
+  return made.map((m) => m.id)
+}
+
+/** A meeting on `recordId`, after every row the tests lay down before it. */
+const aMeetingOn = (recordId: string) =>
+  anInteraction({
+    kind: 'meeting',
+    at: AT,
+    records: [recordId],
+    meta: meta(AT, {}),
+  })
+
+const recentIds = async (readerId: string, meetingId: string) =>
+  (
+    await Effect.runPromise(meetingSheetProgram({ id: readerId }, meetingId))
+  ).recent.rows.map((r) => r.id)
+
+/** `2026-09-01T00:00Z` plus `n` hours: past, distinct, ordered by `n`. */
+const hour = (n: number) =>
+  new Date(Date.parse('2026-09-01T00:00:00.000Z') + n * 3_600_000).toISOString()
+
+describe('meetingSheetProgram: Recent counts only what the reader may read', () => {
+  it("finds an older readable call under a page of another member's private emails", async () => {
+    const owner = await aMember('Mailbox Owner')
+    const flent = await aCompany('Flent')
+    const [call] = await interactionsWithBodies(flent, [
+      { kind: 'call', at: hour(0), authorId: reader.id, visibility: 'shared' },
+    ])
+    const emails = await interactionsWithBodies(
+      flent,
+      Array.from({ length: 20 }, (_, n) => ({
+        kind: 'email' as const,
+        at: hour(1 + n),
+        authorId: owner,
+        visibility: 'private' as const,
+      })),
+    )
+    const id = await aMeetingOn(flent)
+
+    expect(await recentIds(reader.id, id)).toEqual([call])
+    // The owner reads their own mail, newest first.
+    expect(await recentIds(owner, id)).toEqual(
+      emails.slice(-RECENT_ROWS).reverse(),
+    )
+  })
+
+  it('keeps an interaction with no body note', async () => {
+    const flent = await aCompany('Flent')
+    const bare = await anInteraction({
+      kind: 'call',
+      at: hour(0),
+      records: [flent],
+    })
+    const id = await aMeetingOn(flent)
+    expect(await recentIds(reader.id, id)).toEqual([bare])
+  })
+
+  it('finds an older shared note under newer notes private to another member', async () => {
+    const other = await aMember('Other Partner')
+    const flent = await aCompany('Flent')
+    const shared = await aNote({
+      authorId: other,
+      visibility: 'shared',
+      title: 'Shared take',
+      createdAt: hour(0),
+    })
+    const privates = []
+    for (let n = 1; n <= RECENT_ROWS; n++)
+      privates.push(
+        await aNote({
+          authorId: other,
+          visibility: 'private',
+          title: `Private ${n}`,
+          createdAt: hour(n),
+        }),
+      )
+    await db.insert(link).values(
+      [shared, ...privates].map((fromEntityId) => ({
+        fromEntityId,
+        toEntityId: flent,
+        relation: 'tagged_in' as const,
+      })),
+    )
+    const id = await aMeetingOn(flent)
+
+    expect(await recentIds(reader.id, id)).toEqual([shared])
+    expect(await recentIds(other, id)).toEqual(privates.slice().reverse())
+  })
+
+  it('returns exactly the readable rows, newest first, cut at the limit, for every privacy assignment', async () => {
+    const other = await aMember('Other Partner')
+    // A newer page of unreadable rows that, cut first, would leave the
+    // assignment under test only two slots of the read.
+    const FILLER = 18
+    for (let mask = 0; mask < 32; mask++) {
+      const record = await aCompany(`Case ${mask}`)
+      const visibilities = Array.from({ length: 5 }, (_, n): Visibility =>
+        (mask >> n) & 1 ? 'private' : 'shared',
+      )
+      const ids = await interactionsWithBodies(record, [
+        ...visibilities.map((visibility, n) => ({
+          kind: 'call' as const,
+          at: hour(n),
+          authorId: other,
+          visibility,
+        })),
+        ...Array.from({ length: FILLER }, (_, n) => ({
+          kind: 'email' as const,
+          at: hour(10 + n),
+          authorId: other,
+          visibility: 'private' as const,
+        })),
+      ])
+      const expected = ids
+        .slice(0, 5)
+        .filter((_, n) => visibilities[n] === 'shared')
+        .reverse()
+        .slice(0, RECENT_ROWS)
+      const id = await aMeetingOn(record)
+      expect(await recentIds(reader.id, id), `mask ${mask}`).toEqual(expected)
+    }
   })
 })

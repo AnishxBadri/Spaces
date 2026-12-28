@@ -13,6 +13,7 @@ import type { Refusal } from './noise'
 import { referencedCids, sortAttachments } from './attachments'
 import type { SortedAttachments } from './attachments'
 import { stripAttachmentBodies } from './strip-mime'
+import { storableText } from './storable-text'
 
 /**
  * One fetched message → what the poll writes, or why it writes nothing.
@@ -78,7 +79,12 @@ export type ArrivalMessage = {
 }
 
 export type Arrival =
-  | { kind: 'message'; message: ArrivalMessage }
+  | {
+      kind: 'message'
+      message: ArrivalMessage
+      /** The id this workspace minted for it, on a copy of mail sent here. */
+      sentAs: string | null
+    }
   | { kind: 'refused'; refusal: Refusal; messageId: string | null }
 
 export type ArrivalOptions = {
@@ -86,6 +92,12 @@ export type ArrivalOptions = {
   mailboxAddress: string
   /** When the message has no readable date at all. */
   receivedAt: Date
+  /**
+   * The mailbox is the member's own, so its mail carrying the id minted here
+   * (`mintedIdOf`) is a copy of what they sent from this workspace: read on
+   * its own headers, never as a forward or as noise.
+   */
+  trustMintedId?: true
 }
 
 const FORWARD_SUBJECT = /^\s*(?:fwd?|fw)\s*:/i
@@ -107,7 +119,67 @@ export async function arrivalFromSource(
   )
 }
 
+/**
+ * The one door every message leaves by: each string is the sender's and
+ * lands in a `text` or `jsonb` column, so each passes `storableText`.
+ */
 export function toArrival(
+  parsed: ParsedMail,
+  opts: ArrivalOptions,
+  mime: Buffer,
+): Arrival {
+  const arrival = judgeArrival(parsed, opts, mime)
+  return arrival.kind === 'message'
+    ? {
+        kind: 'message',
+        message: storableMessage(arrival.message),
+        sentAs: arrival.sentAs,
+      }
+    : arrival
+}
+
+/**
+ * Every field spelled out, no spread, so a field added to `ArrivalMessage`
+ * fails to compile here until it is cleaned or said to need nothing.
+ */
+function storableMessage(m: ArrivalMessage): ArrivalMessage {
+  return {
+    messageId: storableText(m.messageId),
+    threadId: storableText(m.threadId),
+    subject: m.subject === null ? null : storableText(m.subject),
+    occurredAt: m.occurredAt,
+    from: m.from === null ? null : storableAddress(m.from),
+    forwarder: m.forwarder === null ? null : storableAddress(m.forwarder),
+    participants: m.participants.map(storableAddress),
+    to: m.to.map(storableAddress),
+    cc: m.cc.map(storableAddress),
+    bcc: m.bcc.map(storableAddress),
+    body: storableText(m.body),
+    forwarded: m.forwarded,
+    attachments: {
+      file: m.attachments.file.map((f) => ({
+        filename: storableText(f.filename),
+        mime: f.mime === null ? null : storableText(f.mime),
+        content: f.content,
+      })),
+      skipped: m.attachments.skipped.map((s) => ({
+        filename: storableText(s.filename),
+        reason: s.reason,
+      })),
+    },
+    mime: m.mime,
+  }
+}
+
+function storableAddress(a: Address): Address {
+  return {
+    email: storableText(a.email),
+    name: a.name === null ? null : storableText(a.name),
+  }
+}
+
+/** The judgement on the parsed mail, before its text is made storable. */
+function judgeArrival(
   parsed: ParsedMail,
   opts: ArrivalOptions,
   mime: Buffer,
@@ -121,9 +193,16 @@ export function toArrival(
   )
   const text = parsed.text ?? ''
   const outerFrom = addresses(parsed.from).at(0) ?? null
+  // Decided on the outer headers first: the member's own mail quotes
+  // whatever it forwards, and says nothing about who wrote it.
+  const sentAs =
+    opts.trustMintedId === true
+      ? mintedIdOf(mime, outerFrom?.email ?? null, opts.mailboxAddress)
+      : null
 
   const block = parseForwarded(text)
   const isForward =
+    sentAs === null &&
     block !== null &&
     ((references.length === 0 && inReplyTo === null) ||
       FORWARD_SUBJECT.test(parsed.subject ?? ''))
@@ -136,17 +215,21 @@ export function toArrival(
       ? (parsed.subject ?? null)
       : (parsed.subject?.replace(FORWARD_SUBJECT, '').trim() ?? null))
 
-  const refused = refusal({
-    messageId: ownId,
-    autoSubmitted: rawHeader(parsed, 'auto-submitted'),
-    xAutoreply:
-      rawHeader(parsed, 'x-autoreply') !== null ||
-      rawHeader(parsed, 'x-autorespond') !== null,
-    listUnsubscribe: rawHeader(parsed, 'list-unsubscribe') !== null,
-    precedence: rawHeader(parsed, 'precedence'),
-    sender: sender?.email ?? null,
-    subject,
-  })
+  // A copy of mail sent here is never noise; a missing id still refuses below.
+  const refused =
+    sentAs !== null
+      ? null
+      : refusal({
+          messageId: ownId,
+          autoSubmitted: rawHeader(parsed, 'auto-submitted'),
+          xAutoreply:
+            rawHeader(parsed, 'x-autoreply') !== null ||
+            rawHeader(parsed, 'x-autorespond') !== null,
+          listUnsubscribe: rawHeader(parsed, 'list-unsubscribe') !== null,
+          precedence: rawHeader(parsed, 'precedence'),
+          sender: sender?.email ?? null,
+          subject,
+        })
   if (refused !== null)
     return { kind: 'refused', refusal: refused, messageId: ownId }
   // `refusal` already said no to a missing id; this narrows it for the type.
@@ -167,6 +250,7 @@ export function toArrival(
   const cc = (original !== null ? original.cc : addresses(parsed.cc)).filter(
     notMailbox,
   )
+  const headerDate = dateHeaderOf(parsed)
   const participants = dedupe(
     original !== null
       ? [original.from, ...original.to, ...original.cc]
@@ -180,7 +264,7 @@ export function toArrival(
         messageId: ownId,
         threadId: threadRoot({ references, inReplyTo, messageId: ownId }),
         subject,
-        occurredAt: parsed.date ?? opts.receivedAt,
+        occurredAt: headerDate ?? opts.receivedAt,
         from: outerFrom,
         forwarder: null,
         participants,
@@ -192,6 +276,7 @@ export function toArrival(
         attachments,
         mime: stored,
       },
+      sentAs,
     }
   }
 
@@ -207,7 +292,7 @@ export function toArrival(
         messageId,
       }),
       subject,
-      occurredAt: original.date ?? parsed.date ?? opts.receivedAt,
+      occurredAt: original.date ?? headerDate ?? opts.receivedAt,
       from: original.from,
       forwarder: outerFrom,
       participants,
@@ -219,7 +304,38 @@ export function toArrival(
       attachments,
       mime: stored,
     },
+    sentAs: null,
   }
+}
+
+/** The header the Gmail plugin repeats the host's Message-ID under. */
+const SPACES_ID =
+  /^x-spaces-message-id:[ \t]*<?(spaces-[^<>\s@]+@[^<>\s@]+)>?[ \t]*$/im
+
+/**
+ * The Message-ID this workspace minted for a message it sent through the
+ * mailbox, read from the copy's headers; null on any other mail.
+ * - Gmail replaces `Message-ID` with its own and keeps this header, so the
+ *   minted id is the only thing the send can find its outgoing row by.
+ * - Only the mailbox's own mail is believed: anyone can write a header.
+ */
+export function mintedIdOf(
+  raw: Uint8Array | string,
+  from: string | null,
+  mailbox: string,
+): string | null {
+  if (from === null || from.toLowerCase() !== mailbox.toLowerCase()) return null
+  const text = Buffer.from(raw).toString('latin1')
+  const end = text.search(/\r?\n\r?\n/)
+  // A long header may arrive folded onto a second line.
+  const head = (end === -1 ? text : text.slice(0, end)).replace(
+    /\r?\n[ \t]+/g,
+    ' ',
+  )
+  const id = SPACES_ID.exec(head)?.at(1) ?? null
+  // The send minted a clean id, so one Postgres would refuse is not its; a
+  // repaired one would never match the send's row.
+  return id === null || storableText(id) !== id ? null : id
 }
 
 /**
@@ -260,11 +376,11 @@ function addresses(
   return objects.flatMap((o) =>
     o.value.flatMap((a) => {
       const members = a.group ?? [a]
-      return members.flatMap((m) =>
-        m.address === undefined || m.address === ''
-          ? []
-          : [{ email: m.address.toLowerCase(), name: m.name || null }],
-      )
+      return members.flatMap((m) => {
+        // Cleaned before the empty check: an address is an identity.
+        const email = storableText(m.address ?? '').toLowerCase()
+        return email === '' ? [] : [{ email, name: m.name || null }]
+      })
     }),
   )
 }
@@ -278,6 +394,28 @@ function dedupe(list: ReadonlyArray<Address | null>): Array<Address> {
     out.push(a)
   }
   return out
+}
+
+/**
+ * The Date header's instant, or null when the header is absent, empty or no
+ * instant. mailparser hands back the moment of parsing for a Date it cannot
+ * read, so `parsed.date` alone cannot tell; the header line decides, and a
+ * readable one keeps mailparser's own instant. mailparser keeps the last
+ * Date line, so this reads the last too.
+ */
+function dateHeaderOf(parsed: ParsedMail): Date | null {
+  const line = parsed.headerLines.filter((h) => h.key === 'date').at(-1)
+  if (line === undefined) return null
+  const colon = line.line.indexOf(':')
+  const value =
+    colon < 0
+      ? ''
+      : line.line
+          .slice(colon + 1)
+          .replace(/\r?\n[ \t]+/g, ' ')
+          .trim()
+  if (value === '' || Number.isNaN(new Date(value).getTime())) return null
+  return parsed.date ?? null
 }
 
 /** A header's raw value, by lowercase name; null when absent. */

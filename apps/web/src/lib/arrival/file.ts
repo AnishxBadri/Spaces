@@ -15,7 +15,10 @@ import {
   pendingBlob,
 } from '@spaces/db/schema'
 import { activity } from '@spaces/db/schema/activity'
-import { writeIntegrationInteraction } from '@spaces/core/writes/interactions/write'
+import {
+  MAX_BODY_CHARS,
+  writeIntegrationInteraction,
+} from '@spaces/core/writes/interactions/write'
 import type { BodyVisibility } from '@spaces/core/writes/interactions/write'
 import { putBlobProgram } from '@spaces/core/writes/documents/intake'
 import { reclaimBlobIfOrphaned } from '#/lib/documents/blob-refs'
@@ -24,6 +27,7 @@ import type { EmailMeta } from '@spaces/db/schema'
 import type { Address } from './forwarded'
 import type { ArrivalMessage } from './message'
 import { participantRecordsProgram } from './participant-records'
+import { storableText } from './storable-text'
 import {
   NO_ATTACHMENTS,
   fileAttachmentsProgram,
@@ -117,6 +121,8 @@ export function emailMetaOf(
   snippet?: string,
   sentAs?: string,
 ): EmailMeta {
+  // A preview jsonb refuses would lose the whole row, not just the preview.
+  const preview = snippet === undefined ? '' : storableText(snippet).trim()
   return {
     kind: 'email',
     from: message.from?.email ?? '',
@@ -128,7 +134,7 @@ export function emailMetaOf(
     date: message.occurredAt.toISOString(),
     mime_blob_sha: mimeBlobSha,
     ...(labels === null ? {} : { labels: [...labels] }),
-    ...(snippet === undefined ? {} : { snippet }),
+    ...(preview === '' ? {} : { snippet: preview }),
     ...(sentAs === undefined ? {} : { sent_as: sentAs }),
   }
 }
@@ -263,6 +269,30 @@ async function widenBody(
     })
 }
 
+/**
+ * The minted id on the email a Message-ID already holds, set as one key so
+ * no other key is written from this read; a row that names one keeps it.
+ */
+async function stampSentAs(
+  tx: Tx,
+  messageId: string,
+  sentAs: string,
+): Promise<void> {
+  await tx
+    .update(interaction)
+    .set({
+      meta: sql`jsonb_set(${interaction.meta}, '{sent_as}', to_jsonb(${sentAs}::text))`,
+    })
+    .where(
+      and(
+        eq(interaction.messageId, messageId),
+        eq(interaction.kind, 'email'),
+        sql`${interaction.meta}->>'kind' = 'email'`,
+        sql`${interaction.meta}->'sent_as' is null`,
+      ),
+    )
+}
+
 /** The live people and companies among an edge list: where attachments file. */
 async function filingRecordsOf(
   tx: Tx,
@@ -382,7 +412,9 @@ export const fileArrivalProgram = Effect.fn('fileArrival')(function* (
           ),
           body: {
             title: message.subject ?? '',
-            text: message.body,
+            // Cut here, then cleaned: a cut through an emoji leaves half
+            // of it, which jsonb refuses, and the writer's own cut is a no-op.
+            text: storableText(message.body.slice(0, MAX_BODY_CHARS)),
             authorId: ctx.authorId,
             visibility: options.visibility,
           },
@@ -400,6 +432,10 @@ export const fileArrivalProgram = Effect.fn('fileArrival')(function* (
           // nothing — two private copies of one thread is mailbox #2's.
           if (options.visibility === 'shared')
             await widenBody(tx, message.messageId, ctx.integrationId)
+          // The send finds its row by the minted id alone, since Gmail
+          // replaced the Message-ID; another lane may have filed it first.
+          if (options.sentAs !== undefined)
+            await stampSentAs(tx, message.messageId, options.sentAs)
           return wrote
         }
         if (wrote.noteId === null)

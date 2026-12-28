@@ -1,4 +1,5 @@
 import type { Attachment } from 'mailparser'
+import { storableText } from './storable-text'
 
 /**
  * Which parts of a message are documents. Pure: mailparser has
@@ -76,8 +77,10 @@ function isCalendarInvite(contentType: string, filename: string): boolean {
   )
 }
 
+/** Cleaned before the fallback decides, so a name of only a NUL is no name. */
 function nameOf(part: Attachment, index: number): string {
-  const given = part.filename?.trim()
+  const given =
+    part.filename === undefined ? undefined : storableText(part.filename).trim()
   return given === undefined || given === ''
     ? `attachment-${String(index + 1)}`
     : given

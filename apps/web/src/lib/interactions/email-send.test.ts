@@ -9,8 +9,10 @@ import {
   emailDraft,
   entity,
   integration,
+  interaction,
 } from '@spaces/db/schema'
 import type { OutgoingEmail } from '@spaces/sdk'
+import { renderMessage } from '@spaces/sdk/testing'
 import { writeIntegrationInteraction } from '@spaces/core/writes/interactions/write'
 import type { QueuedJob } from '@spaces/core/queue/sender'
 import { truncateAndReseed } from '#/test/reseed'
@@ -30,6 +32,8 @@ import {
   settledOf,
 } from './email-send'
 import type { SendInput } from './email-send'
+import { forwardQuote } from './email-draft-prefill'
+import { logSyncedEmailProgram } from '#/lib/arrival/synced'
 
 vi.mock('#/lib/queue', () => import('#/test/queue-stub'))
 
@@ -173,6 +177,36 @@ const fileOutgoing = (payload: OutgoingEmail) =>
       body: null,
       edges: [],
     }),
+  )
+
+/**
+ * The sent copy as Gmail hands it to the mailbox's sync: Gmail's own
+ * Message-ID, the minted one kept under the plugin's header.
+ */
+const syncSentCopy = (payload: OutgoingEmail) =>
+  Effect.runPromise(
+    logSyncedEmailProgram(
+      { integrationId },
+      {
+        providerMessageId: `gm-${randomUUID().slice(0, 8)}`,
+        raw: Buffer.from(
+          renderMessage({
+            id: 'sent-copy',
+            labelIds: ['SENT'],
+            receivedAt: Date.now(),
+            messageId: `${randomUUID()}@mail.gmail.com`,
+            from: `Anish <${payload.from.email}>`,
+            to: payload.to.map((m) => m.email),
+            cc: payload.cc.map((m) => m.email),
+            subject: payload.subject,
+            body: payload.bodyMd,
+            headers: { 'X-Spaces-Message-Id': `<${payload.messageId}>` },
+          }),
+        ),
+        receivedAt: new Date(),
+        labels: ['Sent'],
+      },
+    ),
   )
 
 const draft = async (over: Partial<DraftSave> = {}) => {
@@ -489,6 +523,69 @@ describe('sendDraftProgram', () => {
       mintMessageId(id, null, MAILBOX),
     ])
     expect(await draftHeld(id)).toBe(0)
+  })
+
+  it('sends a forward whose copy Gmail hands back under its own Message-ID', async () => {
+    await connect(SENDING)
+    const parent = await db.transaction((tx) =>
+      writeIntegrationInteraction(tx, {
+        integrationId,
+        kind: 'email',
+        messageId: 'seed@acme-robotics.example',
+        threadId: 'seed@acme-robotics.example',
+        subject: 'Seed round',
+        occurredAt: new Date('2026-09-21T10:04:00Z'),
+        meta: {
+          kind: 'email',
+          from: 'jane@acme-robotics.example',
+          to: [MAILBOX],
+          cc: [],
+          date: '2026-09-21T10:04:00.000Z',
+          mime_blob_sha: null,
+        },
+        body: null,
+        edges: [],
+      }),
+    )
+    if (parent.kind !== 'written') throw new Error('no parent')
+    const id = await draft({
+      mode: 'forward',
+      inReplyToId: parent.interactionId,
+      to: [{ email: 'lp@harbor-lp.example', name: 'Lee Partner' }],
+      cc: [],
+      bcc: [],
+      subject: 'Fwd: Seed round',
+      bodyMd: `Lee, worth a look.\n\n${forwardQuote({
+        from: 'jane@acme-robotics.example',
+        to: [MAILBOX],
+        cc: [],
+        date: '2026-09-21T10:04:00.000Z',
+        subject: 'Seed round',
+        body: 'We are raising a seed round.',
+      })}`,
+    })
+    // The job reports done without filing; the copy lands the way the
+    // mailbox's sync files it, under the Message-ID Gmail gave it.
+    const queue = standIn(async (payload): Promise<Outcome> => {
+      await syncSentCopy(payload)
+      return 'unfiled'
+    })
+    const exit = await send(queue, { draftId: id, ...NO_FILLS })
+    if (Exit.isFailure(exit)) throw new Error(Cause.pretty(exit.cause))
+    expect(exit.value.sent).toBe(1)
+    expect(await draftHeld(id)).toBe(0)
+    const row = (
+      await db
+        .select({ messageId: interaction.messageId, meta: interaction.meta })
+        .from(interaction)
+        .where(eq(interaction.id, exit.value.interactionIds.at(0) ?? ''))
+    ).at(0)
+    expect(row?.messageId).toMatch(/@mail\.gmail\.com$/)
+    expect(row?.meta).toMatchObject({
+      from: MAILBOX,
+      to: ['lp@harbor-lp.example'],
+      sent_as: mintMessageId(id, null, MAILBOX),
+    })
   })
 
   it('keeps the draft when Gmail has not answered in time', async () => {

@@ -36,6 +36,8 @@
  * real identity; one that does not is threaded on its own derived id.
  */
 
+import { storableText } from './storable-text'
+
 export type Address = { email: string; name: string | null }
 
 export type ForwardedBlock = {
@@ -74,19 +76,30 @@ const KNOWN = new Set([
 
 const EMAIL = /[A-Z0-9._%+'-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)*\.[A-Z]{2,}/gi
 
-/** `<abc@x>` → `abc@x`; the form every `message_id` / `thread_id` is stored in. */
+/**
+ * `<abc@x>` → `abc@x`; the form every `message_id` / `thread_id` is stored in.
+ * Cleaned before the empty check, so an id that is nothing but text Postgres
+ * refuses is no id: an empty string would take the unique key.
+ */
 export function normalizeMessageId(
   raw: string | null | undefined,
 ): string | null {
   if (raw === null || raw === undefined) return null
-  const trimmed = raw.trim().replace(/^<+/, '').replace(/>+$/, '').trim()
+  const trimmed = storableText(raw)
+    .trim()
+    .replace(/^<+/, '')
+    .replace(/>+$/, '')
+    .trim()
   return trimmed === '' ? null : trimmed
 }
 
-/** Every `<id>` in a References-shaped string, in order. */
+/** Every `<id>` in a References-shaped string, in order, empty ones dropped. */
 export function messageIdList(raw: string): Array<string> {
-  const bracketed = [...raw.matchAll(/<([^<>\s]+)>/g)].map((m) => m[1])
-  if (bracketed.length > 0) return bracketed
+  const bracketed = [...raw.matchAll(/<([^<>\s]+)>/g)]
+  if (bracketed.length > 0)
+    return bracketed
+      .map((m) => normalizeMessageId(m[1]))
+      .filter((s): s is string => s !== null)
   return raw
     .split(/\s+/)
     .map((s) => normalizeMessageId(s))

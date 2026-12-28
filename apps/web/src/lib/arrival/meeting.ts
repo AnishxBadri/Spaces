@@ -1,19 +1,23 @@
 import { Effect, Schema } from 'effect'
 import { FAILURE_LINES } from '#/lib/failures'
-import { and, eq, isNull, or, sql } from 'drizzle-orm'
+import { and, eq, gte, isNotNull, isNull, lte, or, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { db } from '@spaces/db'
 import {
   accountConnection,
+  entity,
   integration,
   interaction,
+  interactionEntity,
   meetingRemoval,
 } from '@spaces/db/schema'
 import type { MeetingMeta } from '@spaces/db/schema/interactions'
 import {
+  MATCH_WINDOW_MS,
   updateInteraction,
   writeIntegrationInteraction,
 } from '@spaces/core/writes/interactions/write'
+import type { Tx } from '@spaces/core/writes/entities/resolve'
 import { dispatchDomainEvent } from '@spaces/core/writes/events/dispatch'
 import type {
   MeetingInput,
@@ -243,6 +247,141 @@ const follow = (meeting: Meeting, heldId: string, records: Array<string>) =>
     }),
   ).pipe(Effect.tap(dispatchAll))
 
+/** A meeting row the lane just wrote, and what to dispatch once it commits. */
+type Born = { interactionId: string; events: ReadonlyArray<DomainEvent> }
+
+/**
+ * Whether a call's people are this meeting's: at least one live person
+ * edged, and every person edged among the event's resolved attendees.
+ * Company and deal edges do not count.
+ */
+async function sameAttendees(
+  tx: Tx,
+  callId: string,
+  attendees: ReadonlyArray<string>,
+): Promise<boolean> {
+  const people = await tx
+    .select({ id: entity.id, mergedIntoId: entity.mergedIntoId })
+    .from(interactionEntity)
+    .innerJoin(entity, eq(entity.id, interactionEntity.entityId))
+    .where(
+      and(
+        eq(interactionEntity.interactionId, callId),
+        eq(entity.kind, 'person'),
+      ),
+    )
+  const wanted = new Set(attendees)
+  return (
+    people.some((p) => p.mergedIntoId === null) &&
+    people.every((p) => wanted.has(p.id))
+  )
+}
+
+/**
+ * The call a recorder's note was born as before this event synced, made the
+ * meeting in place: one conversation, one row, whichever arrived first.
+ * - A candidate is a recorder's call (its key is its `provider_event_id` and
+ *   it holds a receipt) starting within `MATCH_WINDOW_MS`, nearest first,
+ *   whose people `sameAttendees` accepts. A looser match would hang a
+ *   transcript on the wrong meeting, which is worse than a duplicate.
+ * - Only the nearest such call is adopted; a second member's call stays one.
+ * - The row's write-up, notes and artifacts stay; its key moves into
+ *   `recorder_events`, where the recorder finds it again.
+ * - Under the recorder's own lock for that key, so a replay or a removal of
+ *   the note never reads it half adopted.
+ */
+async function adoptRecordedCall(
+  tx: Tx,
+  meeting: Meeting,
+  integrationId: string,
+  attendees: ReadonlyArray<string>,
+): Promise<Born | null> {
+  const at = meeting.startsAt.getTime()
+  const candidates = await tx
+    .select({ id: interaction.id })
+    .from(interaction)
+    .where(
+      and(
+        eq(interaction.kind, 'call'),
+        eq(interaction.sourceClass, 'integration'),
+        isNotNull(interaction.messageId),
+        sql`${interaction.meta} ->> 'provider_event_id' = ${interaction.messageId}`,
+        sql`${interaction.meta} ->> 'receipt_id' is not null`,
+        gte(interaction.occurredAt, new Date(at - MATCH_WINDOW_MS)),
+        lte(interaction.occurredAt, new Date(at + MATCH_WINDOW_MS)),
+      ),
+    )
+    .orderBy(
+      sql`abs(extract(epoch from ${interaction.occurredAt} - ${meeting.startsAt.toISOString()}::timestamptz))`,
+      interaction.id,
+    )
+  for (const candidate of candidates) {
+    if (!(await sameAttendees(tx, candidate.id, attendees))) continue
+    const call = (
+      await tx
+        .select({ sourceRef: interaction.sourceRef, meta: interaction.meta })
+        .from(interaction)
+        .where(eq(interaction.id, candidate.id))
+    ).at(0)
+    if (
+      call === undefined ||
+      call.sourceRef === null ||
+      call.meta?.kind !== 'call'
+    )
+      continue
+    // The key `writeRecordedNote` locks the note under.
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`recorder ${call.sourceRef} ${call.meta.provider_event_id}`}, 0))`,
+    )
+    // Read again under both locks: a removal may have taken it meanwhile.
+    const locked = (
+      await tx
+        .select({
+          kind: interaction.kind,
+          messageId: interaction.messageId,
+          meta: interaction.meta,
+        })
+        .from(interaction)
+        .where(eq(interaction.id, candidate.id))
+        .for('update')
+    ).at(0)
+    const meta = locked?.meta
+    if (
+      locked?.kind !== 'call' ||
+      meta?.kind !== 'call' ||
+      meta.receipt_id === undefined ||
+      meta.provider_event_id !== locked.messageId ||
+      !(await sameAttendees(tx, candidate.id, attendees))
+    )
+      continue
+    await tx
+      .update(interaction)
+      .set({
+        kind: 'meeting',
+        messageId: meeting.uid,
+        sourceRef: integrationId,
+      })
+      .where(eq(interaction.id, candidate.id))
+    const events = await updateInteraction(tx, candidate.id, {
+      subject: meeting.subject,
+      occurredAt: meeting.startsAt,
+      meta: {
+        ...metaOf(meeting, null),
+        recorder_events: [
+          {
+            provider_event_id: meta.provider_event_id,
+            receipt_id: meta.receipt_id,
+            ...(meta.web_url === undefined ? {} : { web_url: meta.web_url }),
+          },
+        ],
+      },
+      edges: { add: attendees, remove: [] },
+    })
+    return { interactionId: candidate.id, events: events ?? [] }
+  }
+  return null
+}
+
 const logFull = Effect.fn('logMeeting.full')(function* (
   ctx: MeetingLaneContext,
   meeting: Meeting,
@@ -274,9 +413,30 @@ const logFull = Effect.fn('logMeeting.full')(function* (
     Effect.mapError((e) => new MeetingWriteFailed({ cause: e.cause })),
   )
   if (held === null) {
-    const written = yield* write(() =>
-      db.transaction((tx) =>
-        writeIntegrationInteraction(tx, {
+    const born = yield* write(() =>
+      db.transaction(async (tx): Promise<Born | null> => {
+        // Calendars racing on one uid take turns here, so an adoption never
+        // collides with another calendar's birth of the same uid.
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${`meeting ${meeting.uid}`}, 0))`,
+        )
+        const taken = await tx
+          .select({ id: interaction.id })
+          .from(interaction)
+          .where(eq(interaction.messageId, meeting.uid))
+        if (taken.length > 0) return null
+        const attendees = [
+          ...records.entityIds,
+          ...(await matchParticipants(tx, allAddresses(addresses))),
+        ]
+        const adopted = await adoptRecordedCall(
+          tx,
+          meeting,
+          ctx.integrationId,
+          attendees,
+        )
+        if (adopted !== null) return adopted
+        const written = await writeIntegrationInteraction(tx, {
           integrationId: ctx.integrationId,
           kind: 'meeting',
           messageId: meeting.uid,
@@ -285,16 +445,14 @@ const logFull = Effect.fn('logMeeting.full')(function* (
           occurredAt: meeting.startsAt,
           meta: metaOf(meeting, null),
           body: null,
-          edges: async () => [
-            ...records.entityIds,
-            ...(await matchParticipants(tx, allAddresses(addresses))),
-          ],
-        }),
-      ),
+          edges: attendees,
+        })
+        return written.kind === 'written' ? written : null
+      }),
     )
-    if (written.kind === 'written') {
-      yield* dispatchAll(written.events)
-      return { outcome: 'created', interactionId: written.interactionId }
+    if (born !== null) {
+      yield* dispatchAll(born.events)
+      return { outcome: 'created', interactionId: born.interactionId }
     }
   }
   // Held, or born by another calendar's sync a moment ago.
@@ -307,17 +465,42 @@ const logFull = Effect.fn('logMeeting.full')(function* (
   return { outcome: 'updated', interactionId: row.id }
 })
 
+/**
+ * Mark the meeting `id` cancelled, setting only its status on the meta read
+ * under the row lock, so a recorder attach or a "Nothing to note" that
+ * committed first survives. False when the row is no meeting.
+ */
+async function cancelMeetingIn(tx: Tx, id: string): Promise<boolean> {
+  const locked = (
+    await tx
+      .select({ kind: interaction.kind, meta: interaction.meta })
+      .from(interaction)
+      .where(eq(interaction.id, id))
+      .for('update')
+  ).at(0)
+  if (locked?.kind !== 'meeting' || locked.meta?.kind !== 'meeting')
+    return false
+  await updateInteraction(tx, id, {
+    meta: { ...locked.meta, status: 'cancelled' },
+  })
+  return true
+}
+
 const logCancellation = Effect.fn('logMeeting.cancellation')(function* (
   input: Extract<MeetingInput, { _tag: 'meeting-cancelled' }>,
 ): Effect.fn.Return<MeetingResult, MeetingWriteFailed> {
+  // Only the id is taken from this unlocked read; the meta is read again
+  // under the lock.
   const held = yield* write(() => heldMeeting(input.uid, input.eventId))
-  if (held === null || held.kind !== 'meeting' || held.meta === null)
-    return { outcome: 'refused', reason: 'no meeting holds this event' }
-  const meta: MeetingMeta = { ...held.meta, status: 'cancelled' }
-  yield* write(() =>
-    db.transaction((tx) => updateInteraction(tx, held.id, { meta })),
+  const refused: MeetingResult = {
+    outcome: 'refused',
+    reason: 'no meeting holds this event',
+  }
+  if (held === null) return refused
+  const cancelled = yield* write(() =>
+    db.transaction((tx) => cancelMeetingIn(tx, held.id)),
   )
-  return { outcome: 'updated', interactionId: held.id }
+  return cancelled ? { outcome: 'updated', interactionId: held.id } : refused
 })
 
 export const logMeetingProgram = (
