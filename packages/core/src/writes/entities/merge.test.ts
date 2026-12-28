@@ -2331,3 +2331,153 @@ describe('mergeEntities: two pairs sharing a row', () => {
     }
   })
 })
+
+/**
+ * A custom object's identity attribute holds one element. The loser's
+ * claim moves with its alias, so the merge must leave the survivor claiming
+ * exactly what it shows: the key it does not keep is free for another record.
+ */
+describe('mergeEntities: a single-valued identity key', () => {
+  const setup = async (winnerDomain: string | null) => {
+    const { Effect } = await import('effect')
+    const { mergeEntities } = await import('./merge')
+    const { createObjectProgram, createRecordProgram } =
+      await import('../attributes/object-registry')
+    const { db } = await import('@spaces/db')
+    const { entity, entityAlias, duplicateCandidate } =
+      await import('@spaces/db/schema')
+    const { user } = await import('@spaces/db/schema/auth')
+    const { and, eq, or } = await import('drizzle-orm')
+
+    const tag = randomUUID().slice(0, 8)
+    const [actor] = await db.select({ id: user.id }).from(user).limit(1)
+    const pools = await Effect.runPromise(
+      createObjectProgram({
+        singular: `Pool ${tag}`,
+        plural: `Pools ${tag}`,
+        identityKeys: ['domain'],
+        createdBy: actor.id,
+      }),
+    )
+    const make = (name: string, domain: string | null) =>
+      Effect.runPromise(
+        createRecordProgram({
+          objectId: pools.id,
+          name,
+          ...(domain === null ? {} : { values: { domain } }),
+          actor: { type: 'user', id: actor.id },
+          source: 'manual',
+        }),
+      )
+    const loserDomain = `ombudsquill-${tag}.com`
+    const winner = await make(`Larkspur ${tag}`, winnerDomain)
+    const loser = await make(`Ombudsquill ${tag}`, loserDomain)
+    await mergeEntities({
+      winnerId: winner.id,
+      loserId: loser.id,
+      mergedBy: actor.id,
+    })
+    const shown = (
+      await db
+        .select({ values: entity.values })
+        .from(entity)
+        .where(eq(entity.id, winner.id))
+    ).at(0)?.values.domain
+    const claims = (
+      await db
+        .select({ v: entityAlias.valueNorm })
+        .from(entityAlias)
+        .where(
+          and(
+            eq(entityAlias.entityId, winner.id),
+            eq(entityAlias.kind, 'domain'),
+            eq(entityAlias.isIdentity, true),
+          ),
+        )
+    )
+      .map((r) => r.v)
+      .sort()
+    const pairsWith = async (id: string) =>
+      db
+        .select({ id: duplicateCandidate.id })
+        .from(duplicateCandidate)
+        .where(
+          or(
+            eq(duplicateCandidate.entityA, id),
+            eq(duplicateCandidate.entityB, id),
+          ),
+        )
+    return {
+      make,
+      loserDomain,
+      shown,
+      claims,
+      pairsWith,
+      tag,
+      survivorId: winner.id,
+    }
+  }
+
+  it('gives up the claim the survivor does not show, so another record takes the key', async () => {
+    const winnerDomain = `larkspur-${randomUUID().slice(0, 8)}.com`
+    const { make, loserDomain, shown, claims, pairsWith, tag } =
+      await setup(winnerDomain)
+    expect(shown).toBe(winnerDomain)
+    expect(claims).toEqual([winnerDomain])
+    const next = await make(`Brindlemoor ${tag}`, loserDomain)
+    expect(await pairsWith(next.id)).toEqual([])
+  })
+
+  it('a later claim on a key given up wins over the survivor’s history row', async () => {
+    const { setValuesInTx } = await import('../attributes/values')
+    const { mergeEntities } = await import('./merge')
+    const { db } = await import('@spaces/db')
+    const { entity, entityAlias } = await import('@spaces/db/schema')
+    const { user } = await import('@spaces/db/schema/auth')
+    const { and, eq } = await import('drizzle-orm')
+    const [actor] = await db.select({ id: user.id }).from(user).limit(1)
+
+    const { make, loserDomain, survivorId, pairsWith, tag } = await setup(
+      `larkspur-${randomUUID().slice(0, 8)}.com`,
+    )
+    await db.transaction((tx) =>
+      setValuesInTx(tx, {
+        entityId: survivorId,
+        actor: { type: 'user', id: actor.id },
+        patch: { domain: null },
+      }),
+    )
+    const later = await make(`Brindlemoor ${tag}`, loserDomain)
+    expect(await pairsWith(later.id)).toEqual([])
+    await mergeEntities({
+      winnerId: survivorId,
+      loserId: later.id,
+      mergedBy: actor.id,
+    })
+
+    const shown = (
+      await db
+        .select({ values: entity.values })
+        .from(entity)
+        .where(eq(entity.id, survivorId))
+    ).at(0)?.values.domain
+    expect(shown).toBe(loserDomain)
+    const claims = await db
+      .select({ v: entityAlias.valueNorm })
+      .from(entityAlias)
+      .where(
+        and(
+          eq(entityAlias.entityId, survivorId),
+          eq(entityAlias.kind, 'domain'),
+          eq(entityAlias.isIdentity, true),
+        ),
+      )
+    expect(claims.map((c) => c.v)).toEqual([loserDomain])
+  })
+
+  it('keeps the claim when the loser fills the survivor’s blank', async () => {
+    const { loserDomain, shown, claims } = await setup(null)
+    expect(shown).toBe(loserDomain)
+    expect(claims).toEqual([loserDomain])
+  })
+})

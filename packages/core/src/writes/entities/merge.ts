@@ -299,18 +299,36 @@ export async function mergeEntities(opts: {
 
     // --- aliases: move to winner; drop exact duplicates -------------------
     const winnerAliases = await tx
-      .select({ kind: entityAlias.kind, valueNorm: entityAlias.valueNorm })
+      .select()
       .from(entityAlias)
       .where(eq(entityAlias.entityId, winnerId))
-    const winnerAliasKeys = new Set(
-      winnerAliases.map((a) => `${a.kind}:${a.valueNorm}`),
-    )
+    const winnerByKey = new Map<string, Array<(typeof winnerAliases)[number]>>()
+    for (const w of winnerAliases) {
+      const k = `${w.kind}:${w.valueNorm}`
+      winnerByKey.set(k, [...(winnerByKey.get(k) ?? []), w])
+    }
     const loserAliases = await tx
       .select()
       .from(entityAlias)
       .where(eq(entityAlias.entityId, loserId))
     for (const a of loserAliases) {
-      if (winnerAliasKeys.has(`${a.kind}:${a.valueNorm}`)) {
+      const same = winnerByKey.get(`${a.kind}:${a.valueNorm}`) ?? []
+      // A claim outranks the survivor's history row for the same element:
+      // dropping the claim instead would leave the element held by nobody.
+      const claimOverHistory =
+        a.isIdentity && same.length > 0 && same.every((w) => !w.isIdentity)
+      if (claimOverHistory) {
+        for (const w of same) {
+          snapshot.push({
+            table: 'entity_alias',
+            action: 'dropped',
+            pk: { id: w.id },
+            old: w,
+          })
+          await tx.delete(entityAlias).where(eq(entityAlias.id, w.id))
+        }
+      }
+      if (same.length > 0 && !claimOverHistory) {
         snapshot.push({
           table: 'entity_alias',
           action: 'dropped',
@@ -477,6 +495,7 @@ export async function mergeEntities(opts: {
     // `references` links are then made to match it, so the moved links can
     // never say more than the value does.
     const unioned = new Map<string, CoreIdentityKey>()
+    const singles = new Map<string, CoreIdentityKey>()
     const references = new Map<string, boolean>()
     if (winner.objectId !== null) {
       const defs = await tx
@@ -490,6 +509,8 @@ export async function mergeEntities(opts: {
       for (const d of defs) {
         if (d.options.identityKey && d.options.multi)
           unioned.set(d.slug, d.options.identityKey)
+        else if (d.options.identityKey)
+          singles.set(d.slug, d.options.identityKey)
         if (d.type === 'record_reference' && d.options.derived !== true)
           references.set(d.slug, d.options.multi === true)
       }
@@ -617,6 +638,42 @@ export async function mergeEntities(opts: {
             from: wv[key] ?? null,
             to: filledWith,
           })
+        }
+      }
+      // A single-valued identity attribute keeps one element, so a claim
+      // the loser's moved alias makes for an element the survivor does not
+      // show stays as history with its claim given up: the value and the
+      // claims must agree, or the key is held by a record that shows nothing.
+      for (const [key, identityKey] of singles) {
+        const kept = key in fill ? fill[key] : wv[key]
+        const keptNorm =
+          typeof kept === 'string' ? identityForm(identityKey, kept) : null
+        const claims = await tx
+          .select()
+          .from(entityAlias)
+          .where(
+            and(
+              eq(entityAlias.entityId, winnerId),
+              eq(entityAlias.kind, identityKey),
+              eq(entityAlias.isIdentity, true),
+              inArray(
+                entityAlias.id,
+                loserAliases.map((x) => x.id),
+              ),
+            ),
+          )
+        for (const c of claims) {
+          if (c.valueNorm === keptNorm) continue
+          snapshot.push({
+            table: 'entity_alias',
+            action: 'repointed',
+            pk: { id: c.id },
+            old: { isIdentity: true },
+          })
+          await tx
+            .update(entityAlias)
+            .set({ isIdentity: false })
+            .where(eq(entityAlias.id, c.id))
         }
       }
       // The links section moved the loser's references wholesale; any the
