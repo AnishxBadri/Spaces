@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { Readable } from 'node:stream'
 import { crc32 } from 'node:zlib'
 import { Effect, Layer } from 'effect'
+import { PDFDocument } from 'pdf-lib'
 import { eq } from 'drizzle-orm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@spaces/db'
@@ -12,6 +13,7 @@ import { QUEUES } from '@spaces/core/queue/names'
 import { intakeDocumentProgram } from '@spaces/core/writes/documents/intake'
 import { storage } from '@spaces/core/writes/storage'
 import { enqueue as stubSend, enqueued } from '#web/test/queue-stub'
+import { visionReadable } from '#web/lib/documents/vision-gate'
 import { JobContext } from '../run-job'
 import { ExtractionStore, extractDocument } from './extract-document'
 
@@ -184,6 +186,22 @@ describe('a file read by its bytes records the format it found', () => {
     const row = await rowOf(id)
     expect(row.extractionStatus).toBe('unsupported')
     expect(row.mime).toBe('application/octet-stream')
+  })
+
+  it('a scanned PDF with no name or type is recorded as a PDF, so vision can read it', async () => {
+    const tag = randomUUID().slice(0, 8)
+    const pdf = await PDFDocument.create()
+    pdf.addPage()
+    const id = await arrive(
+      Buffer.from(await pdf.save()),
+      `Nimbus signed term sheet ${tag}`,
+      'application/octet-stream',
+    )
+    await run(id, tag, ExtractionStore.layer)
+    const row = await rowOf(id)
+    expect(row.extractionStatus).toBe('unsupported')
+    expect(detectFormat(row.filename, row.mime)).toBe('pdf')
+    expect(visionReadable(row)).toBe(true)
   })
 
   it('run twice leaves the identical row bar extracted_at', async () => {

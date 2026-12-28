@@ -163,7 +163,7 @@ function fakeStore(options: {
           writes.push({ op: 'extracted', documentId, text })
           return true
         }),
-      markFailed: (documentId, sha, status, reason) =>
+      markFailed: (documentId, sha, status, reason, _mime) =>
         call('markFailed', sha, reason, () => {
           writes.push({ op: 'failed', documentId, status, reason })
           return true

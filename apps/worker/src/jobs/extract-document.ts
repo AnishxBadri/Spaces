@@ -16,6 +16,7 @@ import { storage } from '@spaces/core/writes/storage'
 import { linkTermMentionsInTx } from '#web/lib/glossary/link-terms'
 import {
   canonicalMime,
+  detectFormat,
   extractDocumentText,
 } from '@spaces/core/documents/extract'
 import { QUEUES } from '@spaces/core/queue/names'
@@ -103,6 +104,8 @@ export class ExtractionFailed extends Schema.TaggedError<ExtractionFailed>()(
     reason: Schema.String,
     /** The bytes the verdict is about; null when it is about the row itself. */
     sha: Schema.NullOr(Schema.String),
+    /** A type found in the bytes, recorded with the verdict; absent leaves the row's. */
+    mime: Schema.optionalKey(Schema.String),
   },
 ) {}
 
@@ -201,14 +204,15 @@ export class ExtractionStore extends Context.Service<
       mime: string | null,
     ) => Effect.Effect<boolean, StoreUnavailable>
     /**
-     * As `markExtracted`; a null `sha` is a verdict about the row, not about
-     * bytes read, and lands whatever the row names.
+     * As `markExtracted`, `mime` included; a null `sha` is a verdict about
+     * the row, not about bytes read, and lands whatever the row names.
      */
     readonly markFailed: (
       documentId: string,
       sha: string | null,
       status: 'unsupported' | 'failed',
       reason: string,
+      mime: string | null,
     ) => Effect.Effect<boolean, StoreUnavailable>
     /**
      * The final attempt's last word after the store refused a write: 'failed'
@@ -322,7 +326,7 @@ export class ExtractionStore extends Context.Service<
               sha,
             }),
         }),
-      markFailed: (documentId, sha, status, reason) =>
+      markFailed: (documentId, sha, status, reason, mime) =>
         Effect.tryPromise({
           try: async () => {
             const wrote = await db
@@ -331,6 +335,7 @@ export class ExtractionStore extends Context.Service<
                 extractionStatus: status,
                 extractionError: reason.slice(0, 500),
                 extractedAt: new Date(),
+                ...(mime === null ? {} : { mime }),
               })
               .where(
                 sha === null
@@ -567,17 +572,23 @@ const program = Effect.fn('extractDocument')(function* (
     }),
   )
 
+  // A format found in the bytes is recorded as the row's type, whatever the
+  // verdict, so every reader's `detectFormat(filename, mime)` agrees with this
+  // read (a scanned PDF is offered vision by it); a declared one is the
+  // provider's own statement and is never rewritten.
   if (outcome.status !== 'done') {
+    const found =
+      outcome.format !== 'unknown' &&
+      detectFormat(row.filename, row.mime) === null
+        ? canonicalMime(outcome.format)
+        : null
     return yield* new ExtractionFailed({
       status: outcome.status,
       reason: outcome.reason,
       sha: read.sha,
+      ...(found === null ? {} : { mime: found }),
     })
   }
-
-  // A format found in the bytes is recorded as the row's type, so every
-  // reader's `detectFormat(filename, mime)` agrees with this read; a declared
-  // one is the provider's own statement and is never rewritten.
   const recordMime = outcome.sniffed ? canonicalMime(outcome.format) : null
   if (
     !(yield* store.markExtracted(
@@ -606,7 +617,15 @@ const program = Effect.fn('extractDocument')(function* (
 const onExtractionFailed = Effect.fn('extractDocument.onExtractionFailed')(
   function* (documentId: string, err: ExtractionFailed) {
     const store = yield* ExtractionStore
-    if (!(yield* store.markFailed(documentId, err.sha, err.status, err.reason)))
+    if (
+      !(yield* store.markFailed(
+        documentId,
+        err.sha,
+        err.status,
+        err.reason,
+        err.mime ?? null,
+      ))
+    )
       return yield* superseded(documentId, err.sha)
     console.warn(`[worker] ${err.status} ${documentId}: ${err.reason}`)
     return yield* new JobPermanent({ reason: err.reason })
@@ -624,7 +643,15 @@ const onBlobUnreadable = Effect.fn('extractDocument.onBlobUnreadable')(
     const store = yield* ExtractionStore
     const reason = `Blob ${err.blobSha.slice(0, 12)} unreadable: ${err.message}`
     if (ctx.isFinalAttempt) {
-      if (!(yield* store.markFailed(documentId, err.blobSha, 'failed', reason)))
+      if (
+        !(yield* store.markFailed(
+          documentId,
+          err.blobSha,
+          'failed',
+          reason,
+          null,
+        ))
+      )
         return yield* superseded(documentId, err.blobSha)
       console.warn(`[worker] failed ${documentId}: ${reason}`)
     } else {

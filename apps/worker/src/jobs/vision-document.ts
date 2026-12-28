@@ -212,7 +212,7 @@ const program = Effect.fn('visionDocument')(function* (
       // provider's sentence as its error.
       const reason = visionMessage(failure)
       return store
-        .markFailed(documentId, doc.blobSha, 'unsupported', reason)
+        .markFailed(documentId, doc.blobSha, 'unsupported', reason, null)
         .pipe(Effect.andThen(Effect.fail(new JobPermanent({ reason }))))
     }),
   )
