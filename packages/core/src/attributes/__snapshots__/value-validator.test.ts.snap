@@ -1517,7 +1517,6 @@ exports[`valueValidator, characterised > multi_select 1`] = `
     {
       "data": [
         "seed",
-        "seed",
       ],
       "ok": true,
       "value": [

@@ -507,6 +507,23 @@ const multiText = (
     )
 
 /**
+ * A list of already-decoded strings kept as its distinct members, first
+ * occurrence winning. The length cap stays on the list as sent, so it bounds
+ * the request as well as what is stored.
+ */
+const distinct = (element: Text, max: number): Schema.Decoder<Array<string>> =>
+  Schema.mutable(Schema.Array(element))
+    .check(atMost(max, 'array'))
+    .pipe(
+      Schema.decode(
+        SchemaTransformation.transform({
+          decode: (items: Array<string>) => [...new Set(items)],
+          encode: (items: Array<string>) => items,
+        }),
+      ),
+    )
+
+/**
  * The schema for one attribute's value (null clears — always allowed, and
  * never handed here). Decode with `decodeValue`, which words a refusal.
  *
@@ -562,18 +579,7 @@ export function valueValidator(
           }),
         ),
       )
-      return def.options.multi
-        ? Schema.mutable(Schema.Array(one))
-            .check(atMost(MAX_MULTI_TEXT, 'array'))
-            .pipe(
-              Schema.decode(
-                SchemaTransformation.transform({
-                  decode: (items: Array<string>) => [...new Set(items)],
-                  encode: (items: Array<string>) => items,
-                }),
-              ),
-            )
-        : one
+      return def.options.multi ? distinct(one, MAX_MULTI_TEXT) : one
     }
     case 'email': {
       const base = emailString.check(atMost(255, 'string'))
@@ -597,9 +603,7 @@ export function valueValidator(
     case 'status':
       return options.length > 0 ? liveOption : Schema.Never
     case 'multi_select':
-      return options.length > 0
-        ? Schema.mutable(Schema.Array(liveOption)).check(atMost(50, 'array'))
-        : Schema.Never
+      return options.length > 0 ? distinct(liveOption, 50) : Schema.Never
     case 'record_reference':
       return def.options.multi
         ? Schema.mutable(Schema.Array(uuidString)).check(atMost(100, 'array'))
