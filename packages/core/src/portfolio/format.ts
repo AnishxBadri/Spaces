@@ -4,27 +4,44 @@
  * magnitudes, the detail view shows exact figures.
  */
 
+// The grouped integer the full branch prints after a code Intl refuses.
+const grouped = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
+
 export function fmtMoney(
   amount: number,
   currency: string,
   opts?: { compact?: boolean },
 ): string {
+  const format = currencyFormat(currency)
+  const sign = amount < 0 ? '-' : ''
   // Compact is hand-rolled: Intl's compact notation differs across ICU
   // builds (Node vs browser), which breaks SSR hydration.
   if (opts?.compact) {
     const abs = Math.abs(amount)
-    const sign = amount < 0 ? '-' : ''
-    const symbol = currencySymbol(currency)
+    const symbol = currencySymbol(format, currency)
     if (abs >= 1e9) return `${sign}${symbol}${trim1(abs / 1e9)}B`
     if (abs >= 1e6) return `${sign}${symbol}${trim1(abs / 1e6)}M`
     if (abs >= 1e3) return `${sign}${symbol}${trim1(abs / 1e3)}K`
     return `${sign}${symbol}${Math.round(abs)}`
   }
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency,
-    maximumFractionDigits: 0,
-  }).format(amount)
+  if (format) return format.format(amount)
+  return `${sign}${unknownSymbol(currency)}${grouped.format(Math.abs(amount))}`
+}
+
+/**
+ * Null when Intl refuses the code (anything but three ASCII letters). Stored
+ * history is never rewritten, so a malformed code must still print.
+ */
+function currencyFormat(currency: string): Intl.NumberFormat | null {
+  try {
+    return new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency,
+      maximumFractionDigits: 0,
+    })
+  } catch {
+    return null
+  }
 }
 
 function trim1(x: number): string {
@@ -32,15 +49,18 @@ function trim1(x: number): string {
   return s.endsWith('.0') ? s.slice(0, -2) : s
 }
 
-function currencySymbol(currency: string): string {
-  const part = new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency,
-    maximumFractionDigits: 0,
-  })
-    .formatToParts(0)
-    .find((p) => p.type === 'currency')
-  return part?.value ?? `${currency} `
+// The code as stored and a no-break space, the form Intl itself gives a
+// well-formed code it has no symbol for.
+function unknownSymbol(currency: string): string {
+  return `${currency}\u00a0`
+}
+
+function currencySymbol(
+  format: Intl.NumberFormat | null,
+  currency: string,
+): string {
+  const part = format?.formatToParts(0).find((p) => p.type === 'currency')
+  return part?.value ?? unknownSymbol(currency)
 }
 
 export function fmtMultiple(x: number | null): string {

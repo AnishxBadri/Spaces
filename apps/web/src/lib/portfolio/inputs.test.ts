@@ -106,8 +106,18 @@ describe('currency', () => {
     ['two letters', 'US'],
     ['four letters', 'USDX'],
     ['a number', 840],
+    ['a symbol among letters', 'U$D'],
+    ['three digits', '123'],
+    ['a trailing space', 'us '],
+    ['non-ASCII letters', 'ÉUR'],
   ])('refuses %s', async (_, v) => {
     await expect(mark({ currency: v })).rejects.toThrow(/currency/)
+  })
+
+  it('says Expected three letters in its own words', async () => {
+    await expect(mark({ currency: 'U$D' })).rejects.toThrow(
+      /Expected three letters/,
+    )
   })
 })
 
