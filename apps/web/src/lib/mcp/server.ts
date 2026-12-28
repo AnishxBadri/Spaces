@@ -30,6 +30,7 @@ import {
   writeLimitRefusalProgram,
 } from './call-log'
 import type { McpCallLogFailed } from './call-log'
+import { makeKeyedLock } from './token-lock'
 import { spaceMapProgram } from './tools-read'
 import {
   INSTRUCTIONS_MAP_BUDGET,
@@ -252,6 +253,14 @@ const settleCall = Effect.fn('settleMcpCall')(function* (
   return ended('failed', text(FAILED_ON_SERVER, true))
 })
 
+/**
+ * A token's `tools/call`s, one at a time: the limits count the log, and a
+ * call's row is written only once it has answered, so a check that ran
+ * beside another call's tool would not see that call. Held in this process
+ * only; two web processes serving one token can each let a call through.
+ */
+const tokenCalls = makeKeyedLock()
+
 /** Settle a call, then log it; neither a limit's store nor the log fails it. */
 const callTool = Effect.fn('callMcpTool')(function* (
   reader: TokenUser,
@@ -259,26 +268,28 @@ const callTool = Effect.fn('callMcpTool')(function* (
   name: string,
   args: unknown,
 ): Effect.fn.Return<CallToolResult> {
-  const now = yield* Clock.currentTimeMillis
-  const settled = yield* settleCall(reader, caller, name, args, now).pipe(
-    Effect.catch((failed) =>
-      Effect.sync(() => {
-        console.error('[mcp] call limits could not be read', failed.cause)
-        return ended('failed', text(FAILED_ON_SERVER, true))
-      }),
-    ),
-  )
-  yield* recordMcpCallProgram({
-    tokenId: reader.tokenId,
-    userId: reader.id,
-    tool: name,
-    touches: settled.touches,
-    outcome: settled.outcome,
-    wrote: settled.wrote,
-    at: new Date(now),
-    durationMs: (yield* Clock.currentTimeMillis) - now,
-  })
-  return settled.result
+  return yield* Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis
+    const settled = yield* settleCall(reader, caller, name, args, now).pipe(
+      Effect.catch((failed) =>
+        Effect.sync(() => {
+          console.error('[mcp] call limits could not be read', failed.cause)
+          return ended('failed', text(FAILED_ON_SERVER, true))
+        }),
+      ),
+    )
+    yield* recordMcpCallProgram({
+      tokenId: reader.tokenId,
+      userId: reader.id,
+      tool: name,
+      touches: settled.touches,
+      outcome: settled.outcome,
+      wrote: settled.wrote,
+      at: new Date(now),
+      durationMs: (yield* Clock.currentTimeMillis) - now,
+    })
+    return settled.result
+  }).pipe(tokenCalls.withKey(reader.tokenId))
 })
 
 /** The tools in the table for this token: a read-only one is never shown a write. */
