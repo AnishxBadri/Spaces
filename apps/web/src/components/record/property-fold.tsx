@@ -5,6 +5,7 @@ import { AttributeLaneName } from '#/components/attributes/rail-field'
 import { EmptyRestLabel } from '#/components/attributes/value-editor'
 import { isEmptyValue, setLabel } from '#/lib/records/property-fold'
 import { PropertyCell } from './record-parts'
+import { cn } from '#/lib/utils'
 
 /** What the fold reads of an attribute definition. */
 type FoldDef = {
@@ -131,7 +132,13 @@ export function PropertyFold<TDef extends FoldDef>({
           if (!open) setListed(defs.filter(isUnset).map((d) => d.slug))
           setOpen(!open)
         }}
-        className={FOOT_ROW}
+        className={cn(
+          FOOT_ROW,
+          // The `n empty +` row: the + is drawn, not said, so the button's
+          // name stays its count.
+          !open &&
+            "justify-between after:w-6 after:text-center after:text-title after:content-['+']",
+        )}
       >
         {open ? 'Fewer' : `${String(emptyCount)} empty`}
       </button>,

@@ -941,7 +941,7 @@ export function NeedsYou({
             >
               <span
                 aria-hidden
-                className="w-16 shrink-0 mono text-ui text-graphite"
+                className="w-16 shrink-0 mono text-ui text-primary"
               >
                 +
               </span>

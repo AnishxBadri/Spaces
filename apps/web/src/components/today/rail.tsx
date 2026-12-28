@@ -147,6 +147,8 @@ export function WhatsMoving({
   const line = headlines !== null && headlines.count > 0 ? headlines : null
   // A row below the headlines line draws the rule the line's own row drops.
   const underLine = line !== null && 'border-t border-rule'
+  const empty =
+    typeof signals !== 'string' && list.length === 0 && line === null
   return (
     <section aria-label="What's moving" className="flex flex-col card">
       <RailHead label="What's moving" />
@@ -233,7 +235,7 @@ export function WhatsMoving({
             Retry ›
           </button>
         </p>
-      ) : list.length === 0 && line === null ? (
+      ) : empty && team.length === 0 ? (
         <p
           data-moving-empty
           className="flex h-8 items-center px-(--inset) text-label text-graphite"
@@ -242,8 +244,18 @@ export function WhatsMoving({
         </p>
       ) : null}
       {hidden > 0 || team.length > 0 ? (
-        <div className="flex h-8 items-center justify-between gap-3 border-t border-rule px-(--inset)">
-          {hidden > 0 ? (
+        <div
+          className={cn(
+            'flex h-8 items-center justify-between gap-3 px-(--inset)',
+            !empty && 'border-t border-rule',
+          )}
+        >
+          {empty ? (
+            // Nothing listed: the empty line shares the foot with its link.
+            <span data-moving-empty className="text-label text-graphite">
+              Nothing new.
+            </span>
+          ) : hidden > 0 ? (
             <button
               type="button"
               onClick={() => setAll(true)}
