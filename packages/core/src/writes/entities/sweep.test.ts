@@ -327,10 +327,13 @@ describe('similarNames ranks the best matches', () => {
     const ids = new Map<number, string>()
     for (let k = 25; k >= 1; k--) ids.set(k, await company(padded(base, k)))
     const exact = await company(base)
-    // One record with two qualifying name aliases: its second alias scores
-    // above its first, and it must still take one place, at the better score.
-    const twice = ids.get(20) ?? ''
-    await addNameAlias(twice, `${base} zy`)
+    // One record with two name aliases that both rank inside the top ten: an
+    // ungrouped query would return it twice. The second alias (truncated last
+    // word) scores between the 2- and 3-letter pads, a score no other record
+    // holds, and the record must take one place, at that better score.
+    const twice = ids.get(3) ?? ''
+    const second = 'Zephyrine Orchard Meridian Quillo'
+    await addNameAlias(twice, second)
 
     const options = { excludeId: null, threshold: 0.4 }
     const got = asNumbers(await similarNames(nameNorm, scope, options))
@@ -340,11 +343,21 @@ describe('similarNames ranks the best matches', () => {
     expect(ref.length).toBeGreaterThan(20)
     expect(new Set(ref.map((r) => r.score)).size).toBeGreaterThan(20)
     expect(ref.filter((r) => r.score === 1).length).toBe(1)
+    // Both of `twice`'s aliases clear the tenth-best record's score, and its
+    // better score is unique among records.
+    const cut = ref.at(9)?.score ?? 1
+    const own = await similarity(normalizeName(padded(base, 3)), nameNorm)
+    const better = await similarity(normalizeName(second), nameNorm)
+    expect(own).toBeGreaterThan(cut)
+    expect(better).toBeGreaterThan(own)
+    expect(ref.filter((r) => r.score === better).length).toBe(1)
 
     expect(got.at(0)).toEqual({ otherId: exact, score: 1 })
     expect(got).toEqual(ref.slice(0, 10))
     expect(new Set(got.map((r) => r.otherId)).size).toBe(got.length)
-    expect(got.filter((r) => r.otherId === twice).length).toBe(1)
+    expect(got.filter((r) => r.otherId === twice)).toEqual([
+      { otherId: twice, score: better },
+    ])
 
     const again = asNumbers(await similarNames(nameNorm, scope, options))
     expect(again).toEqual(got)
