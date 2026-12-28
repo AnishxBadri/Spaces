@@ -103,4 +103,15 @@ describe('teamLine', () => {
       ),
     ).toBe('Anika Rao reclassified a file')
   })
+
+  it('names the deal a deal line opened, on its company', () => {
+    expect(
+      teamLine(
+        entry({ verb: 'deal.created', objectEntityName: 'Exponent Series A' }),
+      ),
+    ).toBe('Anika Rao opened the deal Exponent Series A on Exponent')
+    expect(teamLine(entry({ verb: 'deal.created' }))).toBe(
+      'Anika Rao opened a deal on Exponent',
+    )
+  })
 })

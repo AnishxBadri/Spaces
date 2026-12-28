@@ -26,7 +26,6 @@ const PHRASES: Record<string, string> = {
   'company.created': 'added',
   'person.created': 'added',
   'record.created': 'added',
-  'deal.created': 'opened the deal',
   'note.created': 'wrote a note on',
   'note.filed': 'filed a note on',
   'mark.added': 'recorded a mark on',
@@ -47,7 +46,6 @@ const PHRASES: Record<string, string> = {
   'entity.enriched': 'enriched',
   'interaction.call': 'logged a call with',
   'term.created': 'defined',
-  'mandate.created': 'wrote the mandate',
 }
 
 /** `filed Q3 board deck.pdf on Exponent`: what the actor did, to what. */
@@ -70,6 +68,13 @@ function phraseOf(e: TeamEntry): string {
   // Filed to no record or to several, the file is its own line's subject.
   if (e.verb === 'document.filed' && e.subjectKind === 'document')
     return `added ${file}`
+  // The deal is the object; its company is the subject.
+  if (e.verb === 'deal.created')
+    return e.objectEntityName === null
+      ? `opened a deal on ${subject}`
+      : `opened the deal ${e.objectEntityName} on ${subject}`
+  // The subject is the mandate's own memo, whose title is "Mandate".
+  if (e.verb === 'mandate.created') return 'wrote the mandate'
   // A dedupe's arrival is written on the file's own stream.
   if (e.verb === 'document.arrived') return `received ${subject} again`
   if (e.verb === 'document.refiled' && e.action === 'unfiled')
