@@ -382,76 +382,88 @@ export function RecordTable<T>({
             <tbody role="rowgroup" data-table-body>
               {instead !== null
                 ? null
-                : rows.map((row) => (
-                    <tr
-                      key={row.id}
-                      role="row"
-                      data-row
-                      onClick={
-                        onRowClick ? () => onRowClick(row.original) : undefined
-                      }
-                      className={cn(
-                        'group h-row transition-colors duration-150 ease-out-quart hover:bg-row-hover',
-                        onRowClick && 'cursor-pointer',
-                      )}
-                    >
-                      {select ? (
-                        <SelectCell
-                          checked={select.rows.has(select.keyOf(row.original))}
-                          visible={select.rows.active}
-                          name={select.nameOf(row.original)}
-                          onChange={(on) =>
-                            select.rows.set([select.keyOf(row.original)], on)
-                          }
-                        />
-                      ) : null}
-                      {row.getVisibleCells().map((cell) => (
-                        <td
-                          key={cell.id}
-                          // The name cell heads its row: moving along the
-                          // row reads the record's name with each value.
-                          role={
-                            cell.column.id === stickyColumnId
-                              ? 'rowheader'
-                              : 'cell'
-                          }
-                          style={{ width: cell.column.getSize() }}
-                          className={cn(
-                            'h-row border-r border-b border-rule px-0.75 py-0 align-middle first:pl-1.75',
-                            cell.column.id === stickyColumnId &&
-                              cn(BODY_PIN, stickyLeft),
-                          )}
-                        >
-                          {/* The row bound: the 36px row less its 1px rule. Content that
-                        would grow the row is clipped instead. */}
-                          <div
-                            data-cell
-                            className="flex h-full max-h-[calc(var(--spacing-row)-1px)] min-w-0 flex-col justify-center overflow-hidden"
-                          >
-                            {flexRender(
-                              cell.column.columnDef.cell,
-                              cell.getContext(),
-                            )}
-                          </div>
-                        </td>
-                      ))}
-                      <td
-                        role="cell"
-                        data-row-end
+                : rows.map((row) => {
+                    const checked =
+                      select?.rows.has(select.keyOf(row.original)) ?? false
+                    return (
+                      <tr
+                        key={row.id}
+                        role="row"
+                        data-row
+                        data-selected={checked || undefined}
                         onClick={
-                          rowEnd ? (e) => e.stopPropagation() : undefined
+                          onRowClick
+                            ? () => onRowClick(row.original)
+                            : undefined
                         }
-                        style={{ minWidth: rowEndWidth }}
                         className={cn(
-                          'h-row border-b border-rule px-1 py-0 align-middle',
-                          BODY_PIN,
-                          'right-0',
+                          'group h-row transition-colors duration-150 ease-out-quart',
+                          // A checked row is the wash, never bone (No-Bar Rule).
+                          checked ? 'bg-selected' : 'hover:bg-row-hover',
+                          onRowClick && 'cursor-pointer',
                         )}
                       >
-                        {rowEnd ? rowEnd(row.original) : null}
-                      </td>
-                    </tr>
-                  ))}
+                        {select ? (
+                          <SelectCell
+                            checked={checked}
+                            visible={select.rows.active}
+                            name={select.nameOf(row.original)}
+                            onChange={(on) =>
+                              select.rows.set([select.keyOf(row.original)], on)
+                            }
+                          />
+                        ) : null}
+                        {row.getVisibleCells().map((cell) => (
+                          <td
+                            key={cell.id}
+                            // The name cell heads its row: moving along the
+                            // row reads the record's name with each value.
+                            role={
+                              cell.column.id === stickyColumnId
+                                ? 'rowheader'
+                                : 'cell'
+                            }
+                            style={{ width: cell.column.getSize() }}
+                            className={cn(
+                              'h-row border-r border-b border-rule px-0.75 py-0 align-middle first:pl-1.75',
+                              cell.column.id === stickyColumnId &&
+                                cn(
+                                  checked ? BODY_PIN_SELECTED : BODY_PIN,
+                                  stickyLeft,
+                                ),
+                            )}
+                          >
+                            {/* The row bound: the 36px row less its 1px rule. Content that
+                        would grow the row is clipped instead. */}
+                            <div
+                              data-cell
+                              className="flex h-full max-h-[calc(var(--spacing-row)-1px)] min-w-0 flex-col justify-center overflow-hidden"
+                            >
+                              {flexRender(
+                                cell.column.columnDef.cell,
+                                cell.getContext(),
+                              )}
+                            </div>
+                          </td>
+                        ))}
+                        <td
+                          role="cell"
+                          data-row-end
+                          onClick={
+                            rowEnd ? (e) => e.stopPropagation() : undefined
+                          }
+                          style={{ minWidth: rowEndWidth }}
+                          className={cn(
+                            'h-row border-b border-rule px-1 py-0 align-middle',
+                            checked ? BODY_PIN_SELECTED : BODY_PIN,
+                            'right-0',
+                          )}
+                        >
+                          {rowEnd ? rowEnd(row.original) : null}
+                        </td>
+                      </tr>
+                    )
+                  })}
             </tbody>
           </table>
 
@@ -513,6 +525,10 @@ const HEAD_CELL = 'sticky top-0 border-b border-rule bg-paper'
  */
 const BODY_PIN =
   'sticky z-10 bg-paper transition-colors duration-150 ease-out-quart group-hover:bg-row-hover'
+
+/** A pinned cell of a checked row: the wash, under the pointer too. */
+const BODY_PIN_SELECTED =
+  'sticky z-10 bg-selected transition-colors duration-150 ease-out-quart'
 
 /**
  * The dashed line a column drag draws, over the visible card from head to
@@ -684,7 +700,7 @@ function SelectCell({
       onClick={(e) => e.stopPropagation()}
       style={{ width: SELECT_WIDTH }}
       className={cn(
-        BODY_PIN,
+        checked ? BODY_PIN_SELECTED : BODY_PIN,
         'left-0 h-row border-b border-rule py-0 pl-2.75 align-middle',
       )}
     >
