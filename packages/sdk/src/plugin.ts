@@ -4,8 +4,12 @@ import type { AuthoredManifest } from './manifest.ts'
 import type { Config, Http, Log, PortService, Secrets } from './ports.ts'
 import type { StorageSource } from './storage-source.ts'
 
-/** A lifecycle hook the loader runs when the integration is enabled/disabled. */
-export type LifecycleHook = () => Effect.Effect<void, unknown, unknown>
+/**
+ * A lifecycle hook the loader runs when the integration is enabled/disabled.
+ * It is handed no port, so it may need none: a hook that yields one would
+ * degrade the plugin at load.
+ */
+export type LifecycleHook = () => Effect.Effect<void, unknown, never>
 
 /**
  * One job per name the manifest declares — no more, no fewer — each typed by

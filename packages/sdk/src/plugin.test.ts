@@ -1,6 +1,7 @@
 import { Effect, Schema } from 'effect'
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import { defineManifest } from './manifest.ts'
+import { Log } from './ports.ts'
 import { definePlugin } from './plugin.ts'
 import type { Plugin, StorageSourceProvider } from './plugin.ts'
 import { NotFound } from './storage-source.ts'
@@ -43,6 +44,27 @@ describe('definePlugin', () => {
       })
     expect(typeof misspelt).toBe('function')
     expect(typeof missing).toBe('function')
+  })
+})
+
+describe('lifecycle hooks', () => {
+  // The host runs onEnable and onDisable with no ports at all, so a hook
+  // that reaches for one fails typecheck rather than degrading the plugin.
+  it('takes a hook that needs nothing, and refuses one that needs a port', () => {
+    const jobs = { enrich: (_: { entityId: string }) => Effect.void }
+    const plain = definePlugin({ manifest, jobs, onEnable: () => Effect.void })
+    const needsLog = () =>
+      definePlugin({
+        manifest,
+        jobs,
+        // @ts-expect-error — no port is provided to a lifecycle hook
+        onDisable: () =>
+          Effect.gen(function* () {
+            yield* (yield* Log).info('bye')
+          }),
+      })
+    expect(typeof plain.onEnable).toBe('function')
+    expect(typeof needsLog).toBe('function')
   })
 })
 
