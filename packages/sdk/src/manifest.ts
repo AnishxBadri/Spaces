@@ -77,6 +77,106 @@ const DURATION = /^[1-9]\d*(?:ms|s|m|h)$/
 /** A five-field cron expression, as `boss.schedule` takes it. */
 const CRON = /^\S+(?:\s+\S+){4}$/
 
+const MONTHS = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ')
+const WEEKDAYS = 'sun mon tue wed thu fri sat'.split(' ')
+const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+
+/** One cron field: its range, its names (numbered from `min`), its extras. */
+type CronField = {
+  readonly name: string
+  readonly min: number
+  readonly max: number
+  readonly names?: ReadonlyArray<string>
+  /** `?`, `L`, `W`, `#` forms the scheduler's parser takes in this field. */
+  readonly extra?: RegExp
+}
+
+const CRON_FIELDS: ReadonlyArray<CronField> = [
+  { name: 'minute', min: 0, max: 59 },
+  { name: 'hour', min: 0, max: 23 },
+  { name: 'day of month', min: 1, max: 31, extra: /^(?:\?|L)$/i },
+  { name: 'month', min: 1, max: 12, names: MONTHS },
+  {
+    name: 'day of week',
+    min: 0,
+    max: 7,
+    names: WEEKDAYS,
+    extra: /^(?:\?|[0-7]L|[0-7]#[1-5])$/i,
+  },
+]
+
+/** A value in `field`: a number in range, or one of its names. */
+const cronValue = (field: CronField, text: string): number | null => {
+  const named = field.names?.indexOf(text.toLowerCase()) ?? -1
+  if (named >= 0) return named + (field.name === 'month' ? 1 : 0)
+  if (!/^\d+$/.test(text)) return null
+  const n = Number(text)
+  return n >= field.min && n <= field.max ? n : null
+}
+
+/**
+ * Why `expression` is not a schedule the worker can register, or null. The
+ * same ranges, steps and lists the scheduler's parser checks, so a manifest
+ * it would throw on is refused here rather than when the job registers.
+ */
+export const cronProblem = (expression: string): string | null => {
+  const parts = expression.split(/\s+/)
+  // Each field's values; null where `?`, `L` or `#` stands for the field.
+  const values: Array<Set<number> | null> = []
+  for (const [i, field] of CRON_FIELDS.entries()) {
+    const text = parts.at(i) ?? ''
+    // The parser refuses a list that names one value twice.
+    const named = new Set<number>()
+    if (field.extra?.test(text)) {
+      values.push(null)
+      continue
+    }
+    for (const item of text.split(',')) {
+      if (field.extra?.test(item))
+        return `${field.name} ${JSON.stringify(text)} puts ${item} in a list — it stands alone`
+      const slash = item.split('/')
+      const span = slash.at(0) ?? ''
+      const stepText = slash.at(1)
+      if (
+        slash.length > 2 ||
+        (stepText !== undefined && !/^[1-9]\d*$/.test(stepText))
+      )
+        return `${field.name} ${JSON.stringify(item)} has a step that is not a whole number above 0`
+      const dash = span === '*' ? [] : span.split('-')
+      const to = dash.at(1)
+      const low = span === '*' ? field.min : cronValue(field, dash.at(0) ?? '')
+      const high =
+        span === '*' || (to === undefined && stepText !== undefined)
+          ? field.max
+          : to === undefined
+            ? low
+            : cronValue(field, to)
+      if (dash.length > 2 || low === null || high === null)
+        return `${field.name} ${JSON.stringify(item)} is not ${field.min}–${field.max}${field.names ? ' or a name' : ''}`
+      if (low > high)
+        return `${field.name} ${JSON.stringify(item)} runs backwards`
+      const step = Number(stepText ?? 1)
+      for (let v = low; v <= high; v += step) {
+        if (named.has(v))
+          return `${field.name} ${JSON.stringify(text)} names ${v} twice`
+        named.add(v)
+      }
+    }
+    values.push(named)
+  }
+  // A day of month that none of the named months has never fires.
+  const days = values.at(2)
+  const months = values.at(3)
+  if (days && months && days.size < 31) {
+    const longest = Math.max(
+      ...[...months].map((m) => MONTH_DAYS.at(m - 1) ?? 31),
+    )
+    if (Math.min(...days) > longest)
+      return `day of month ${JSON.stringify(parts.at(2))} never falls in month ${JSON.stringify(parts.at(3))}`
+  }
+  return null
+}
+
 /** Whether a manifest pattern compiles, as web will compile it. */
 const compiles = (pattern: string): boolean => {
   try {
@@ -134,6 +234,10 @@ const jobSchema = Schema.Struct({
     Schema.String.check(
       Schema.isPattern(CRON, {
         message: 'schedule is a five-field cron expression',
+      }),
+      Schema.makeFilter((cron: string) => {
+        const problem = CRON.test(cron) ? cronProblem(cron) : null
+        return problem === null || `schedule: ${problem}`
       }),
     ),
   ),
