@@ -12,6 +12,7 @@ const entry = (over: Partial<TeamEntry>): TeamEntry => ({
   objectEntityName: null,
   objectKind: null,
   objectName: null,
+  action: null,
   ...over,
 })
 
@@ -36,5 +37,51 @@ describe('teamLine', () => {
     expect(
       teamLine(entry({ verb: 'record.poked_at', subjectName: 'Fintech' })),
     ).toBe('Anika Rao poked at Fintech')
+  })
+
+  it('reads a file or a note that is its own subject without "on" itself', () => {
+    expect(
+      teamLine(
+        entry({
+          subjectName: 'deck.pdf',
+          subjectKind: 'document',
+          objectName: 'deck.pdf',
+        }),
+      ),
+    ).toBe('Anika Rao added deck.pdf')
+    expect(
+      teamLine(
+        entry({
+          verb: 'note.kind_changed',
+          subjectName: 'Exit worries',
+          subjectKind: 'note',
+        }),
+      ),
+    ).toBe('Anika Rao changed the kind of Exit worries')
+    expect(
+      teamLine(
+        entry({
+          verb: 'note.visibility_changed',
+          subjectName: null,
+          subjectKind: 'note',
+        }),
+      ),
+    ).toBe('Anika Rao changed who reads a note')
+  })
+
+  it('reads an unfile as taking the file off its record', () => {
+    expect(
+      teamLine(
+        entry({
+          verb: 'document.refiled',
+          action: 'unfiled',
+          objectEntityName: 'deck.pdf',
+          objectKind: 'document',
+        }),
+      ),
+    ).toBe('Anika Rao took deck.pdf off Exponent')
+    expect(teamLine(entry({ verb: 'document.refiled', action: 'filed' }))).toBe(
+      'Anika Rao filed a file under Exponent',
+    )
   })
 })

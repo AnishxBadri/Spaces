@@ -17,6 +17,8 @@ export type TeamEntry = {
   objectKind: string | null
   /** What the verb acted on when it is not a record: a file's name, a deleted note's title. */
   objectName: string | null
+  /** A refile's direction: `unfiled` took the file off its subject. */
+  action: string | null
 }
 
 /** A verb's past tense, its subject after it. */
@@ -37,8 +39,8 @@ const PHRASES: Record<string, string> = {
   'space.restored': 'restored',
   'space.criteria_changed': 'changed the criteria of',
   'note.unfiled': 'unfiled a note from',
-  'note.kind_changed': 'changed a note on',
-  'note.visibility_changed': 'changed who reads a note on',
+  'note.kind_changed': 'changed the kind of',
+  'note.visibility_changed': 'changed who reads',
   'document.arrived': 'received a file on',
   'document.kind_changed': 'changed a file on',
   'document.reclassified': 'changed a file on',
@@ -65,8 +67,14 @@ function phraseOf(e: TeamEntry): string {
   // A note filed under nothing is its own line's subject.
   if (e.verb === 'note.created' && e.subjectKind === 'note')
     return `wrote ${subject}`
+  const file = e.objectName ?? e.objectEntityName ?? 'a file'
+  // Filed to no record or to several, the file is its own line's subject.
+  if (e.verb === 'document.filed' && e.subjectKind === 'document')
+    return `added ${file}`
+  if (e.verb === 'document.refiled' && e.action === 'unfiled')
+    return `took ${file} off ${subject}`
   if (e.verb === 'document.filed' || e.verb === 'document.refiled')
-    return `filed ${e.objectName ?? 'a file'} under ${subject}`
+    return `filed ${file} under ${subject}`
   // The record stays; only the file went.
   if (e.verb === 'document.deleted')
     return `deleted ${e.objectName ?? 'a file'} from ${subject}`

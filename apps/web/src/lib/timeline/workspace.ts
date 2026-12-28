@@ -59,6 +59,7 @@ export const workspaceActivityProgram = Effect.fn('workspaceActivity')(
         objectEntityName: r.objectReadable ? r.objectEntityName : null,
         objectKind: r.objectKind,
         objectName: r.objectReadable ? kept : null,
+        action: jsonString(r.meta.action),
       }
     })
   },
