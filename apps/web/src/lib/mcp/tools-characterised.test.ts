@@ -1212,6 +1212,7 @@ describe('tools/call through the MCP server', () => {
       return Effect.succeed({
         value: 'ok',
         touches: [],
+        withheld: [],
         refs: [],
         found: null,
         input: '',

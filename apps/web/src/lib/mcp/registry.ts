@@ -98,6 +98,11 @@ export type ToolAnswer = {
   value: unknown
   /** Entity ids the value reveals: Ask's sensitivity gate and citation check. */
   touches: ReadonlyArray<string>
+  /**
+   * The touched ids the tool itself found sensitive and answers by name
+   * alone; the external door's gate lets these pass and checks the rest.
+   */
+  withheld: ReadonlyArray<string>
   /** Context refs the value carries, citable as written. */
   refs: ReadonlyArray<string>
   /** How many things it found; null for a tool that counts nothing. */
@@ -129,6 +134,8 @@ type ToolSpec<TInput, TOut> = {
   decoder: Schema.Decoder<TInput>
   run: (caller: ToolCaller, input: TInput) => Effect.Effect<TOut, ToolFailure>
   touches: (out: TOut) => ReadonlyArray<string>
+  /** See `ToolAnswer.withheld`; default none. */
+  withheld?: (out: TOut) => ReadonlyArray<string>
   refs?: (out: TOut) => ReadonlyArray<string>
   found?: (out: TOut) => number | null
   input: (input: TInput) => string
@@ -241,6 +248,7 @@ function defineTool<TInput, TOut>(
         Effect.map((out): ToolAnswer => ({
           value: spec.value?.(out) ?? out,
           touches: [...new Set(spec.touches(out))],
+          withheld: spec.withheld?.(out) ?? [],
           refs: spec.refs?.(out) ?? [],
           found: spec.found?.(out) ?? null,
           input: spec.input(input),
@@ -898,6 +906,10 @@ const listChanges = defineTool({
   run: (caller, input) => listChangesProgram({ id: caller.userId }, input),
   touches: (out) =>
     out.changes.flatMap((c) => [c.record.id, ...c.others.map((o) => o.id)]),
+  withheld: (out) =>
+    out.changes
+      .flatMap((c) => [c.record, ...c.others])
+      .flatMap((r) => (r.sensitive ? [r.id] : [])),
   found: (out) => out.total,
   input: ({ since, space, record }) =>
     [
@@ -935,6 +947,10 @@ const listReview = defineTool({
       ...(c.record === null ? [] : [c.record.id]),
       ...c.others.map((o) => o.id),
     ]),
+  withheld: (out) =>
+    out.cards
+      .flatMap((c) => [...(c.record === null ? [] : [c.record]), ...c.others])
+      .flatMap((r) => (r.sensitive ? [r.id] : [])),
   found: (out) => out.total,
   input: ({ record, space }) =>
     [
@@ -963,6 +979,10 @@ const listProposals = defineTool({
     listProposalsProgram({ id: caller.userId }, caller.proposer, input),
   touches: (out) =>
     out.proposals.flatMap((p) => (p.record === null ? [] : [p.record.id])),
+  withheld: (out) =>
+    out.proposals.flatMap((p) =>
+      p.record?.sensitive === true ? [p.record.id] : [],
+    ),
   found: (out) => out.total,
   input: ({ status }) => status ?? 'all',
 })

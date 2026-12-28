@@ -11,7 +11,10 @@ import {
   space,
 } from '@spaces/db/schema'
 import { user } from '@spaces/db/schema/auth'
-import { noteWidenedSql } from '@spaces/core/writes/read/can-read-sql'
+import {
+  canReadNoteSql,
+  noteWidenedSql,
+} from '@spaces/core/writes/read/can-read-sql'
 import { canRead, requireUser } from './shared'
 import { liveSpaceSql } from '#/lib/spaces/live'
 import { noteKindInput } from '#/lib/notes/kind-input'
@@ -195,7 +198,9 @@ const getNoteProgram = Effect.fn('getNoteProgram')(function* (
   // which is the opposite direction from `backlinks` above, in the order
   // they were filed. `objectSlug` rides along so a custom record's row
   // routes through `/o/<slug>/<id>` (`recordPath`); a merged-away target
-  // drops out rather than linking to a tombstone.
+  // drops out rather than linking to a tombstone. A target is read-checked
+  // like the rail above: a private note's title or file's name is content,
+  // and anyone can file their own note against any id.
   const filedAgainst = yield* serverQuery(() =>
     db
       .select({
@@ -214,6 +219,7 @@ const getNoteProgram = Effect.fn('getNoteProgram')(function* (
           eq(link.fromEntityId, noteId),
           eq(link.relation, 'tagged_in'),
           isNull(entity.mergedIntoId),
+          sql`exists (select 1 from entity e where e.id = ${entity.id} and ${canReadNoteSql(userId)})`,
         ),
       )
       .orderBy(asc(link.createdAt)),

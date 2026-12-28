@@ -1080,9 +1080,11 @@ describe('the note sent with initialize', () => {
     for (const name of toolRegistry.tools.map((t) => t.name))
       if (new RegExp(`\\b${name}\\b`).test(text)) expect(listed).toContain(name)
 
+    // Filed in Quiet Market, the company is sensitive now, so the call reads
+    // something that touches no record.
     const answered = await client.callTool({
-      name: 'get_record',
-      arguments: { id: fixture.companyId },
+      name: 'list_registry',
+      arguments: {},
     })
     expect(answered.isError).toBeFalsy()
     await client.close()

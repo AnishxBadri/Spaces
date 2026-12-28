@@ -1,4 +1,5 @@
-import { Cause, Clock, Effect, Exit, Option, Result } from 'effect'
+import { Cause, Clock, Effect, Exit, Option, Result, Schema } from 'effect'
+import { and, eq, inArray } from 'drizzle-orm'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import {
@@ -10,6 +11,11 @@ import {
 } from '@modelcontextprotocol/sdk/types.js'
 import { readRequestBody } from '@modelcontextprotocol/sdk/server/requestBody.js'
 import { mandateHeadProgram } from '@spaces/core/writes/context/spaces'
+import { parseRef } from '@spaces/core/context/ref'
+import { sensitivityFor } from '@spaces/core/writes/ai/sensitivity-for'
+import { db } from '@spaces/db'
+import { entity, interactionEntity, link } from '@spaces/db/schema'
+import { taskEntity } from '@spaces/db/schema/tasks'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { authenticateBearerProgram } from '#/lib/tokens/store'
 import type { TokenUser } from '#/lib/tokens/store'
@@ -74,6 +80,98 @@ const ended = (
 
 const FAILED_ON_SERVER = 'The tool failed on the server'
 
+class McpSensitivityGateFailed extends Schema.TaggedError<McpSensitivityGateFailed>()(
+  'McpSensitivityGateFailed',
+  { cause: Schema.Defect() },
+) {}
+
+/** How many sensitive records a refusal names before "and n more". */
+const NAMED_MAX = 5
+
+/** The task and interaction ids an answer's refs cite: rows, not records. */
+const citedRows = (refs: ReadonlyArray<string>): Array<string> =>
+  refs.flatMap((r) => {
+    const parsed = parseRef(r)
+    return parsed?.kind === 'task' || parsed?.kind === 'interaction'
+      ? [parsed.id]
+      : []
+  })
+
+/**
+ * The names of the records a read answer touches that resolve sensitive, in
+ * touch order; empty when none does. A touched note or file is held to the
+ * record it is filed on, and a task or meeting (touched, or cited by a ref)
+ * to every record it is about, because its words are about each of them
+ * while `sensitivityFor` reads only its own flag and spaces. A record gone
+ * since the tool read it is not sensitive, as in Ask.
+ */
+const sensitiveTouchedProgram = Effect.fn('sensitiveTouchedProgram')(function* (
+  ids: ReadonlyArray<string>,
+  cited: ReadonlyArray<string>,
+): Effect.fn.Return<Array<string>, McpSensitivityGateFailed> {
+  const carriers = [...new Set([...ids, ...cited])]
+  if (carriers.length === 0) return []
+  const read = <T>(run: () => Promise<T>) =>
+    Effect.tryPromise({
+      try: run,
+      catch: (cause) => new McpSensitivityGateFailed({ cause }),
+    })
+  const hung = yield* read(() =>
+    db
+      .select({ id: link.toEntityId })
+      .from(link)
+      .where(
+        and(
+          inArray(link.fromEntityId, carriers),
+          eq(link.relation, 'tagged_in'),
+        ),
+      )
+      .union(
+        db
+          .select({ id: taskEntity.entityId })
+          .from(taskEntity)
+          .where(inArray(taskEntity.taskId, carriers)),
+      )
+      .union(
+        db
+          .select({ id: interactionEntity.entityId })
+          .from(interactionEntity)
+          .where(inArray(interactionEntity.interactionId, carriers)),
+      ),
+  )
+  const subjects = [...new Set([...ids, ...hung.map((r) => r.id)])]
+  const verdicts = yield* Effect.forEach(
+    subjects,
+    (id) =>
+      sensitivityFor(id).pipe(
+        Effect.map((r) => r.sensitivity === 'sensitive'),
+        Effect.catchTag('SensitivityEntityNotFound', () =>
+          Effect.succeed(false),
+        ),
+        Effect.mapError((cause) => new McpSensitivityGateFailed({ cause })),
+      ),
+    { concurrency: 8 },
+  )
+  const sensitive = subjects.filter((_, i) => verdicts[i] === true)
+  if (sensitive.length === 0) return []
+  const rows = yield* read(() =>
+    db
+      .select({ id: entity.id, name: entity.canonicalName })
+      .from(entity)
+      .where(inArray(entity.id, sensitive)),
+  )
+  const nameOf = new Map(rows.map((r) => [r.id, r.name]))
+  return sensitive.map((id) => nameOf.get(id) ?? 'a record')
+})
+
+/** The refusal for an answer that touches sensitive records: names, nothing more. */
+function sensitiveRefusal(names: ReadonlyArray<string>): string {
+  const shown = names.slice(0, NAMED_MAX).join(', ')
+  const more = names.length - NAMED_MAX
+  const list = more > 0 ? `${shown} and ${String(more)} more` : shown
+  return `This answer touches records marked sensitive: ${list}. A record marked sensitive does not leave Spaces over MCP, so nothing else of the answer is shown.`
+}
+
 /** A refusal in the words and code the SDK's own tool handler used. */
 const invalidParams = (message: string) =>
   text(new McpError(ErrorCode.InvalidParams, message).message, true)
@@ -114,13 +212,39 @@ const settleCall = Effect.fn('settleMcpCall')(function* (
   const exit = yield* Effect.exit(
     toolRegistry.call(name, caller, input.success),
   )
-  if (Exit.isSuccess(exit))
-    return {
-      result: text(JSON.stringify(exit.value.value)),
-      outcome: 'answered',
-      touches: exit.value.touches,
-      wrote: exit.value.wrote,
+  if (Exit.isSuccess(exit)) {
+    const answer = exit.value
+    // An answer leaves the box here, so a read is held to the same
+    // sensitivity rule as any other egress before it is serialized. Any
+    // read the gate cannot finish withholds the answer.
+    if (tool.writes === null) {
+      const withheld = new Set(answer.withheld)
+      const gate = yield* Effect.exit(
+        sensitiveTouchedProgram(
+          answer.touches.filter((id) => !withheld.has(id)),
+          citedRows(answer.refs),
+        ),
+      )
+      if (Exit.isFailure(gate)) {
+        console.error('[mcp] sensitivity gate failed', Cause.pretty(gate.cause))
+        return {
+          ...ended('failed', text(FAILED_ON_SERVER, true)),
+          touches: answer.touches,
+        }
+      }
+      if (gate.value.length > 0)
+        return {
+          ...ended('refused', text(sensitiveRefusal(gate.value), true)),
+          touches: answer.touches,
+        }
     }
+    return {
+      result: text(JSON.stringify(answer.value)),
+      outcome: 'answered',
+      touches: answer.touches,
+      wrote: answer.wrote,
+    }
+  }
   const failure = Cause.findErrorOption(exit.cause)
   if (Option.isSome(failure) && failure.value.message)
     return ended('refused', text(failure.value.message, true))
