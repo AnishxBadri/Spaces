@@ -744,7 +744,27 @@ export async function mergeEntities(opts: {
       }
     }
 
-    // --- other open candidates touching the loser repoint to winner -------
+    // --- candidates touching the loser follow it to the winner ------------
+    // An open pair and a dismissed one move alike, each keeping its status:
+    // a dismissal is an answer about the records, and left on the loser it
+    // would let the next proposer ask the same question of the winner. A
+    // `merged` pair is history and keeps the ids it decided.
+    const closeAsMerged = async (c: typeof duplicateCandidate.$inferSelect) => {
+      snapshot.push({
+        table: 'duplicate_candidate',
+        action: 'repointed',
+        pk: { id: c.id },
+        old: {
+          status: c.status,
+          resolvedBy: c.resolvedBy,
+          resolvedAt: c.resolvedAt,
+        },
+      })
+      await tx
+        .update(duplicateCandidate)
+        .set({ status: 'merged', resolvedBy: mergedBy, resolvedAt: new Date() })
+        .where(eq(duplicateCandidate.id, c.id))
+    }
     const loserCandidates = await tx
       .select()
       .from(duplicateCandidate)
@@ -754,12 +774,22 @@ export async function mergeEntities(opts: {
             eq(duplicateCandidate.entityA, loserId),
             eq(duplicateCandidate.entityB, loserId),
           ),
-          eq(duplicateCandidate.status, 'open'),
+          inArray(duplicateCandidate.status, ['open', 'dismissed']),
         ),
       )
+      // Each row moves as read: a dismiss racing the merge lands before
+      // this read or waits for the commit, never on a row about to be
+      // re-inserted from a stale copy.
+      .for('update')
     for (const c of loserCandidates) {
       if (opts.candidateId && c.id === opts.candidateId) continue
       const otherId = c.entityA === loserId ? c.entityB : c.entityA
+      // The pair being merged, decided otherwise once: the merge is the
+      // later answer, and moving it would make the winner its own duplicate.
+      if (otherId === winnerId && c.status === 'dismissed') {
+        await closeAsMerged(c)
+        continue
+      }
       snapshot.push({
         table: 'duplicate_candidate',
         action: 'dropped',
@@ -767,27 +797,59 @@ export async function mergeEntities(opts: {
         old: c,
       })
       await tx.delete(duplicateCandidate).where(eq(duplicateCandidate.id, c.id))
-      if (otherId !== winnerId) {
-        const [a, b] =
-          otherId < winnerId ? [otherId, winnerId] : [winnerId, otherId]
-        await tx
-          .insert(duplicateCandidate)
-          .values({
-            entityA: a,
-            entityB: b,
-            score: c.score,
-            reason: c.reason,
+      if (otherId === winnerId) continue
+      const [a, b] =
+        otherId < winnerId ? [otherId, winnerId] : [winnerId, otherId]
+      const pair = and(
+        eq(duplicateCandidate.entityA, a),
+        eq(duplicateCandidate.entityB, b),
+      )
+      // "Not a duplicate" is the stronger answer, already given: it replaces
+      // an open question on the winner's pair.
+      if (c.status === 'dismissed') {
+        const replaced = await tx
+          .delete(duplicateCandidate)
+          .where(and(pair, eq(duplicateCandidate.status, 'open')))
+          .returning()
+        for (const r of replaced)
+          snapshot.push({
+            table: 'duplicate_candidate',
+            action: 'dropped',
+            pk: { id: r.id },
+            old: r,
           })
-          .onConflictDoNothing()
       }
+      const moved = await tx
+        .insert(duplicateCandidate)
+        .values({
+          entityA: a,
+          entityB: b,
+          score: c.score,
+          reason: c.reason,
+          status: c.status,
+          resolvedBy: c.resolvedBy,
+          resolvedAt: c.resolvedAt,
+        })
+        .onConflictDoNothing()
+        .returning({ id: duplicateCandidate.id })
+      for (const r of moved)
+        snapshot.push({
+          table: 'duplicate_candidate',
+          action: 'inserted',
+          pk: { id: r.id },
+          old: {},
+        })
     }
 
     // --- the candidate that triggered this merge --------------------------
     if (opts.candidateId) {
-      await tx
-        .update(duplicateCandidate)
-        .set({ status: 'merged', resolvedBy: mergedBy, resolvedAt: new Date() })
-        .where(eq(duplicateCandidate.id, opts.candidateId))
+      const trigger = (
+        await tx
+          .select()
+          .from(duplicateCandidate)
+          .where(eq(duplicateCandidate.id, opts.candidateId))
+      ).at(0)
+      if (trigger) await closeAsMerged(trigger)
     }
 
     // --- redirect + chain flatten ----------------------------------------
