@@ -420,9 +420,28 @@ const put = async (
   })
 }
 
+/**
+ * After a committed uninstall, under the installer's locks again: unpins the
+ * plugin and removes its files, unless a reinstall came in between. Run
+ * inside the uninstall's transaction, a commit that failed would leave a
+ * live row with nothing on disk.
+ */
+const removeCommitted = (root: string, id: string): Promise<void> =>
+  db.transaction(async (tx) => {
+    const { live } = await lockedRows(tx, id)
+    if (live) return
+    const lock = await readLock(root).catch(() => null)
+    if (lock !== null && Object.hasOwn(lock.plugins, id)) {
+      const plugins = Object.fromEntries(
+        Object.entries(lock.plugins).filter(([key]) => key !== id),
+      )
+      await writeLock(root, { ...lock, plugins })
+    }
+    await rm(path.join(root, id), { recursive: true, force: true })
+  })
+
 const remove = async (
   op: Extract<InstallerOp, { kind: 'uninstall' }>,
-  root: string,
 ): Promise<Omit<InstallerResult, 'warning'>> => {
   const id = op.pluginId
   return db.transaction(async (tx) => {
@@ -441,15 +460,6 @@ const remove = async (
     for (const held of [live.credentialId, live.webhookCredentialId])
       if (held !== null) await releaseCredential(tx, live.id, held)
     if (op.dropData) await tx.execute(dropPluginSchemaStatement(id))
-
-    const lock = await readLock(root).catch(() => null)
-    if (lock !== null && Object.hasOwn(lock.plugins, id)) {
-      const plugins = Object.fromEntries(
-        Object.entries(lock.plugins).filter(([key]) => key !== id),
-      )
-      await writeLock(root, { ...lock, plugins })
-    }
-    await rm(path.join(root, id), { recursive: true, force: true })
     return {
       integrationId: live.id,
       pluginId: id,
@@ -482,9 +492,23 @@ export const runInstaller = Effect.fn('runInstaller')(function* (
 
   if (op.kind === 'uninstall') {
     const done = yield* Effect.tryPromise({
-      try: () => remove(op, root),
+      try: () => remove(op),
       catch: failed,
     })
+    // Committed: the row is gone whatever the disk says, and the loader skips
+    // a removed row, so files left behind are only spare until a reinstall
+    // replaces them.
+    yield* Effect.tryPromise({
+      try: () => removeCommitted(root, pluginId),
+      catch: (cause) =>
+        cause instanceof Error ? cause.message : String(cause),
+    }).pipe(
+      Effect.catch((why) =>
+        Effect.logWarning(
+          `[plugins] ${pluginId}: uninstalled, but its files were not removed — ${why}`,
+        ),
+      ),
+    )
     yield* notifyChanged(pluginId)
     return { ...done, warning: null }
   }

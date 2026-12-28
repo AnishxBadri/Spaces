@@ -762,6 +762,44 @@ describe('upgrade', () => {
   })
 })
 
+describe('an uninstall whose commit fails', () => {
+  beforeAll(async () => {
+    await commitGate.create()
+  })
+  afterAll(async () => {
+    await commitGate.drop()
+  })
+
+  it('leaves the files and lock.json the still-live row names', async () => {
+    await install(echo('1.0.0'))
+    await upgrade(echo('1.1.0'))
+    const dir = path.join(plugins(), 'echo')
+    const lockBefore = readFileSync(path.join(plugins(), 'lock.json'), 'utf8')
+    await commitGate.refuse('1.1.0')
+    try {
+      const exit = await Effect.runPromiseExit(
+        uninstallPlugin(
+          { pluginId: 'echo', dropData: false },
+          { dataDir: data },
+        ),
+      )
+      expect(failureOf(exit)).toMatchObject({ _tag: 'InstallFailed' })
+    } finally {
+      await commitGate.open()
+    }
+
+    expect((await rowsOf('echo')).at(0)?.removedAt).toBeNull()
+    expect(readdirSync(dir).sort()).toEqual(['1.0.0', '1.1.0', 'current'])
+    expect(readFileSync(path.join(plugins(), 'lock.json'), 'utf8')).toBe(
+      lockBefore,
+    )
+    // The retry, once commits go through, removes them.
+    await uninstall('echo')
+    expect(existsSync(dir)).toBe(false)
+    expect(lockJson()).toMatchObject({ plugins: {} })
+  })
+})
+
 describe('uninstall', () => {
   it('removes files and key, keeps the row and every source_ref, and a reinstall reuses the row', async () => {
     const { integrationId } = await install(echo('1.0.0'))
