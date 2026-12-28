@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
-import { Data, Effect, Exit, Layer, Predicate, Schema } from 'effect'
+import { Data, Effect, Layer, Predicate, Schema } from 'effect'
 import type { Pool, PoolClient, QueryConfig, QueryResultRow } from 'pg'
 import { db } from '@spaces/db'
 import { JobPermanent, JobRetryable, PluginDb } from '@spaces/sdk'
@@ -19,8 +19,8 @@ import { splitStatements } from './sql-split'
  *   (DATABASE_URL's), `nologin`, granted USAGE on `public`, SELECT on its
  *   tables but `SECRET_TABLES` and REFERENCES on `entity(id)` — nothing
  *   that writes. Every plugin statement runs after `set local role
- *   plugin_runtime` on a pooled connection, inside a transaction, so the
- *   role never leaks to the pool.
+ *   plugin_runtime` on a pooled connection, inside a transaction, and
+ *   that connection is closed after, so nothing it set leaks to the pool.
  * - `plugin_<id>` (hyphens become underscores) is owned by the role, so
  *   migrations run as the role too: DDL in `public` is refused by Postgres.
  * - A refused CREATE ROLE, a role that can write `public`, or a failing
@@ -112,7 +112,12 @@ const queryOne = (
   })
 }
 
-/** A pooled connection for `use`; destroyed rather than reused after a failure. */
+/**
+ * A pooled connection for `use`, never handed back: plugin SQL can leave
+ * session state that outlives its transaction (a `SET`, `SET SESSION
+ * AUTHORIZATION`, a temp table that shadows a core table, a session advisory
+ * lock), and the pool is core's too. No reset clears all of it; closing does.
+ */
 const withClient = <TValue, TError>(
   pool: Pool,
   use: (client: PoolClient) => Effect.Effect<TValue, TError>,
@@ -120,7 +125,7 @@ const withClient = <TValue, TError>(
   Effect.acquireUseRelease(
     Effect.tryPromise({ try: () => pool.connect(), catch: sqlFailed }),
     use,
-    (client, exit) => Effect.sync(() => client.release(Exit.isFailure(exit))),
+    (client) => Effect.sync(() => client.release(true)),
   )
 
 /**
