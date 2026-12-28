@@ -60,6 +60,18 @@ type Write =
       status: 'unsupported' | 'failed'
       reason: string
     }
+  | { op: 'settled'; documentId: string; status: 'done' | 'failed' }
+
+/** The store's operations that can answer `StoreUnavailable`. */
+type StoreOp = 'read' | 'markExtracted' | 'markFailed' | 'settleUnread'
+
+/** Every store call made, refused or not, with the digest it was given. */
+interface Attempt {
+  readonly op: StoreOp
+  readonly sha: string | null
+  readonly reason: string | null
+  readonly refused: boolean
+}
 
 function fakeStore(options: {
   row: DocumentForExtraction | null
@@ -68,18 +80,54 @@ function fakeStore(options: {
   readError?: string
   /** An email attachment's file from its mailbox; unset is no attachment. */
   mail?: Uint8Array | { retry: string } | { refused: string }
-}): { layer: Layer.Layer<ExtractionStore>; writes: Array<Write> } {
+  /** Which calls the store refuses, by their 1-based position among all calls. */
+  refuse?: (op: StoreOp, nth: number, call: number) => boolean
+}): {
+  layer: Layer.Layer<ExtractionStore>
+  writes: Array<Write>
+  attempts: Array<Attempt>
+} {
   const writes: Array<Write> = []
+  const attempts: Array<Attempt> = []
+  const counts: Record<StoreOp, number> = {
+    read: 0,
+    markExtracted: 0,
+    markFailed: 0,
+    settleUnread: 0,
+  }
+  // Records the call, then refuses it or runs `ok`.
+  const call = <A>(
+    op: StoreOp,
+    sha: string | null,
+    reason: string | null,
+    ok: () => A,
+  ): Effect.Effect<A, StoreUnavailable> =>
+    Effect.suspend(() => {
+      counts[op] += 1
+      const refused =
+        options.refuse?.(op, counts[op], attempts.length + 1) ?? false
+      attempts.push({ op, sha, reason, refused })
+      return refused
+        ? Effect.fail(
+            new StoreUnavailable({
+              operation: op,
+              message: `${op} refused by the Nimbus store`,
+              sha,
+            }),
+          )
+        : Effect.sync(ok)
+    })
   const layer = Layer.succeed(
     ExtractionStore,
     ExtractionStore.of({
       read: () =>
         options.readError === undefined
-          ? Effect.succeed(options.row)
+          ? call('read', null, null, () => options.row)
           : Effect.fail(
               new StoreUnavailable({
                 operation: 'read',
                 message: options.readError,
+                sha: null,
               }),
             ),
       bytes: (blobSha) =>
@@ -107,17 +155,23 @@ function fakeStore(options: {
               }),
             )
       },
-      markExtracted: (documentId, _sha, text) =>
-        Effect.sync(() => {
+      markExtracted: (documentId, sha, text) =>
+        call('markExtracted', sha, null, () => {
           writes.push({ op: 'extracted', documentId, text })
           return true
         }),
-      markFailed: (documentId, _sha, status, reason) =>
-        Effect.sync(() => {
+      markFailed: (documentId, sha, status, reason) =>
+        call('markFailed', sha, reason, () => {
           writes.push({ op: 'failed', documentId, status, reason })
           return true
         }),
-      settleUnread: () => Effect.die('a stored row is never settled unread'),
+      settleUnread: (documentId, sha, verdict) =>
+        options.row?.bytesState === 'remote'
+          ? call('settleUnread', sha, null, () => {
+              writes.push({ op: 'settled', documentId, status: verdict.status })
+              return true
+            })
+          : Effect.die('a stored row is never settled unread'),
       onExtracted: (documentId) =>
         Effect.sync(() => {
           writes.push({ op: 'on-extracted', documentId })
@@ -125,7 +179,7 @@ function fakeStore(options: {
       settleBytes: () => Effect.void,
     }),
   )
-  return { layer, writes }
+  return { layer, writes, attempts }
 }
 
 const noLedger: JobRunLedger = {
@@ -186,7 +240,7 @@ async function run(
   await runJob(extractDocument, { host, layer: store.layer, ledger: noLedger })(
     [fakeJob(retry)],
   )
-  return { calls, writes: store.writes }
+  return { calls, writes: store.writes, attempts: store.attempts }
 }
 
 beforeEach(() => {
@@ -483,5 +537,162 @@ describe('extractDocument — a store that is down is retryable', () => {
     const settled = calls[0]
     if (settled.call === 'send') throw new Error('unreachable')
     expect(settled.output.reason).toContain('document store unavailable')
+  })
+})
+
+describe('extractDocument — the final attempt never leaves the row pending', () => {
+  const stored: DocumentForExtraction = {
+    blobSha: sha,
+    bytesState: 'stored',
+    textHeld: false,
+    externalId: null,
+    connectionId: null,
+    filename: 'terms.txt',
+    mime: 'text/plain',
+  }
+  const scenarios: Record<string, Parameters<typeof fakeStore>[0]> = {
+    extracted: { row: stored, bytes },
+    unsupported: {
+      row: { ...stored, filename: 'scan.jpg', mime: 'image/jpeg' },
+      bytes,
+    },
+    'remote without text': { row: { ...stored, bytesState: 'remote' } },
+    'remote with text': {
+      row: { ...stored, bytesState: 'remote', textHeld: true },
+    },
+    'no stored file': { row: { ...stored, blobSha: null } },
+    'sha mismatch': { row: { ...stored, blobSha: 'f'.repeat(64) }, bytes },
+    'blob unreadable': { row: stored, blobError: 'connect ECONNREFUSED' },
+    'mailbox file': {
+      row: { ...stored, blobSha: null },
+      mail: bytes,
+    },
+    'mailbox refused': {
+      row: { ...stored, blobSha: null },
+      mail: { refused: 'Gmail was disconnected' },
+    },
+  }
+  const storeReason = (op: StoreOp) =>
+    `The document store refused this file (${op}): ${op} refused by the Nimbus store`
+  const final = { count: 2, limit: 2 }
+  const early = { count: 0, limit: 2 }
+
+  // Each store operation that can refuse, reached through a row that calls
+  // it, with the digest a final 'failed' must be conditioned on.
+  const points: ReadonlyArray<{
+    op: StoreOp
+    scenario: string
+    sha: string | null
+  }> = [
+    { op: 'read', scenario: 'extracted', sha: null },
+    { op: 'markExtracted', scenario: 'extracted', sha },
+    { op: 'markFailed', scenario: 'unsupported', sha },
+    { op: 'settleUnread', scenario: 'remote without text', sha },
+  ]
+
+  const settledRetryable = (
+    calls: Array<Settlement>,
+    op: StoreOp,
+  ): void => {
+    expect(calls.map((c) => c.call)).toEqual(['fail'])
+    const settled = calls[0]
+    if (settled.call === 'send') throw new Error('unreachable')
+    expect(settled.output.kind).toBe('retryable')
+    expect(settled.output.reason).toBe(
+      `document store unavailable during ${op}: ${op} refused by the Nimbus store`,
+    )
+  }
+
+  it.each(points)(
+    'a refused $op mid-retry writes nothing more and retries',
+    async ({ op, scenario }) => {
+      const { calls, attempts } = await run(
+        fakeStore({
+          ...scenarios[scenario],
+          refuse: (o, nth) => o === op && nth === 1,
+        }),
+        early,
+      )
+      expect(attempts.at(-1)).toMatchObject({ op, refused: true })
+      expect(attempts.some((a) => a.reason === storeReason(op))).toBe(false)
+      settledRetryable(calls, op)
+    },
+  )
+
+  it.each(points)(
+    'a refused $op on the final attempt writes failed once, with the store’s message',
+    async ({ op, scenario, sha: digest }) => {
+      const { calls, attempts } = await run(
+        fakeStore({
+          ...scenarios[scenario],
+          refuse: (o, nth) => o === op && nth === 1,
+        }),
+        final,
+      )
+      const refusedAt = attempts.findIndex((a) => a.refused)
+      expect(attempts[refusedAt]?.op).toBe(op)
+      expect(attempts.slice(refusedAt + 1)).toEqual([
+        {
+          op: 'markFailed',
+          sha: digest,
+          reason: storeReason(op),
+          refused: false,
+        },
+      ])
+      settledRetryable(calls, op)
+    },
+  )
+
+  it.each(points)(
+    'a final $op refusal whose failed write is refused too still retries, no defect',
+    async ({ op, scenario, sha: digest }) => {
+      const { calls, attempts } = await run(
+        fakeStore({
+          ...scenarios[scenario],
+          refuse: (o) => o === op || o === 'markFailed',
+        }),
+        final,
+      )
+      expect(attempts.at(-1)).toEqual({
+        op: 'markFailed',
+        sha: digest,
+        reason: storeReason(op),
+        refused: true,
+      })
+      expect(
+        attempts.filter((a) => a.reason === storeReason(op)),
+      ).toHaveLength(1)
+      settledRetryable(calls, op)
+    },
+  )
+
+  // Every single store call, in every scenario, refused in turn: whatever
+  // the store said, the last write the final attempt tried is a terminal
+  // status that landed.
+  it('ends every single-refusal final attempt on a landed terminal write', async () => {
+    const writeOps: ReadonlyArray<StoreOp> = [
+      'markExtracted',
+      'markFailed',
+      'settleUnread',
+    ]
+    let checked = 0
+    for (const [name, scenario] of Object.entries(scenarios)) {
+      const clean = await run(fakeStore(scenario), final)
+      expect(clean.attempts.at(-1)?.op, name).not.toBe('read')
+      for (let at = 1; at <= clean.attempts.length; at++) {
+        const { attempts } = await run(
+          fakeStore({ ...scenario, refuse: (_o, _n, call) => call === at }),
+          final,
+        )
+        expect(attempts[at - 1]?.refused, `${name} @${at}`).toBe(true)
+        const last = attempts.at(-1)
+        expect(
+          last !== undefined && writeOps.includes(last.op) && !last.refused,
+          `${name}: refusing call ${at} left ${JSON.stringify(attempts)}`,
+        ).toBe(true)
+        checked++
+      }
+    }
+    expect(checked).toBeGreaterThanOrEqual(2 * Object.keys(scenarios).length)
   })
 })
