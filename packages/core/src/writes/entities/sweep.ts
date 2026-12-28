@@ -1,5 +1,5 @@
 import { Effect, Schema } from 'effect'
-import { and, eq, ne, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, ne, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { duplicateCandidate, entity, entityAlias } from '@spaces/db/schema'
@@ -74,20 +74,19 @@ export async function suggestDuplicate(
 }
 
 /**
- * The name aliases in `scope` whose pg_trgm similarity to `nameNorm` is at
- * least `threshold`, one row per (record, score), at most
- * `MAX_SUGGESTIONS`. Reads only; the one copy of the similarity SQL.
+ * The records in `scope` holding a name alias whose pg_trgm similarity to
+ * `nameNorm` is at least `threshold`: one row per record at its best alias's
+ * score, best first (ties by id, so the same input gives the same rows), at
+ * most `MAX_SUGGESTIONS`. Reads only; the one copy of the similarity SQL.
  */
 export function similarNames(
   nameNorm: string,
   scope: SQL,
   options: { readonly excludeId: string | null; readonly threshold: number },
 ): Promise<Array<{ otherId: string; score: number }>> {
+  const best = sql<number>`max(similarity(${entityAlias.valueNorm}, ${nameNorm}))`
   return db
-    .selectDistinct({
-      otherId: entityAlias.entityId,
-      score: sql<number>`similarity(${entityAlias.valueNorm}, ${nameNorm})`,
-    })
+    .select({ otherId: entityAlias.entityId, score: best })
     .from(entityAlias)
     .innerJoin(entity, eq(entity.id, entityAlias.entityId))
     .where(
@@ -101,6 +100,8 @@ export function similarNames(
         scope,
       ),
     )
+    .groupBy(entityAlias.entityId)
+    .orderBy(desc(best), asc(entityAlias.entityId))
     .limit(MAX_SUGGESTIONS)
 }
 

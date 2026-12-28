@@ -245,3 +245,138 @@ describe('sweepNameSimilarity', () => {
     expect(await candidatesFor(first)).toEqual([])
   })
 })
+
+describe('similarNames ranks the best matches', () => {
+  // Every padded name is the base plus one word cut from a run of distinct
+  // letters, so a longer word adds new trigrams and scores strictly lower:
+  // an arbitrary ten cannot equal the top ten by luck. The run starts at `d`
+  // because `ab` is a legal suffix `normalizeName` strips, which would make a
+  // padded name exact.
+  const letters = 'defghijklmnopqrstuvwxyzabc'
+  const padded = (base: string, k: number) => `${base} ${letters.slice(0, k)}`
+
+  async function companyScope() {
+    const { entity } = await import('@spaces/db/schema')
+    const { eq } = await import('drizzle-orm')
+    const { objectIdForKindAsync } = await import('../attributes/objects')
+    const objectId = await objectIdForKindAsync('company')
+    return { objectId, scope: eq(entity.objectId, objectId) }
+  }
+
+  async function company(name: string): Promise<string> {
+    const { resolveEntity } = await import('./resolve')
+    const res = await resolveEntity({
+      kind: 'company',
+      name,
+      source: { class: 'manual' },
+    })
+    expect(res.action).toBe('created')
+    return res.entityId
+  }
+
+  async function addNameAlias(entityId: string, name: string) {
+    const { db } = await import('@spaces/db')
+    const { entityAlias } = await import('@spaces/db/schema')
+    const { normalizeName } = await import('@spaces/sdk/identity')
+    await db.insert(entityAlias).values({
+      entityId,
+      kind: 'name',
+      value: name,
+      valueNorm: normalizeName(name),
+    })
+  }
+
+  /**
+   * The simple reference: every qualifying name alias, no `%`, no limit,
+   * folded per record to its best score, sorted score desc then id.
+   */
+  async function reference(
+    nameNorm: string,
+    objectId: string,
+    threshold: number,
+  ) {
+    const { db } = await import('@spaces/db')
+    const { sql } = await import('drizzle-orm')
+    const rows = await db.execute<{ other_id: string; score: number }>(sql`
+      select a.entity_id as other_id,
+             max(similarity(a.value_norm, ${nameNorm})) as score
+      from entity_alias a
+      join entity e on e.id = a.entity_id
+      where a.kind = 'name'
+        and e.object_id = ${objectId}
+        and similarity(a.value_norm, ${nameNorm}) >= ${threshold}
+      group by a.entity_id
+      order by score desc, a.entity_id asc`)
+    return rows.rows.map((r) => ({
+      otherId: r.other_id,
+      score: Number(r.score),
+    }))
+  }
+
+  const asNumbers = (rows: Array<{ otherId: string; score: number }>) =>
+    rows.map((r) => ({ otherId: r.otherId, score: Number(r.score) }))
+
+  it('returns the exact name first, then the top ten per record, the same every call', async () => {
+    const { normalizeName } = await import('@spaces/sdk/identity')
+    const { similarNames } = await import('./sweep')
+    const { objectId, scope } = await companyScope()
+
+    const base = 'Zephyrine Orchard Meridian Quillon'
+    const nameNorm = normalizeName(base)
+    // Worst first, so insertion order is the reverse of rank.
+    const ids = new Map<number, string>()
+    for (let k = 25; k >= 1; k--) ids.set(k, await company(padded(base, k)))
+    const exact = await company(base)
+    // One record with two qualifying name aliases: its second alias scores
+    // above its first, and it must still take one place, at the better score.
+    const twice = ids.get(20) ?? ''
+    await addNameAlias(twice, `${base} zy`)
+
+    const options = { excludeId: null, threshold: 0.4 }
+    const got = asNumbers(await similarNames(nameNorm, scope, options))
+    const ref = await reference(nameNorm, objectId, options.threshold)
+
+    // The fixture is wide enough to need a choice, and mostly distinct.
+    expect(ref.length).toBeGreaterThan(20)
+    expect(new Set(ref.map((r) => r.score)).size).toBeGreaterThan(20)
+    expect(ref.filter((r) => r.score === 1).length).toBe(1)
+
+    expect(got.at(0)).toEqual({ otherId: exact, score: 1 })
+    expect(got).toEqual(ref.slice(0, 10))
+    expect(new Set(got.map((r) => r.otherId)).size).toBe(got.length)
+    expect(got.filter((r) => r.otherId === twice).length).toBe(1)
+
+    const again = asNumbers(await similarNames(nameNorm, scope, options))
+    expect(again).toEqual(got)
+  })
+
+  it('creating a company with more than ten similar names suggests the best one', async () => {
+    const { normalizeName } = await import('@spaces/sdk/identity')
+    const { objectId } = await companyScope()
+
+    const base = 'Calloway Thistledown Brimvale Ostrander'
+    // One record with a two-letter pad, then four families of three-or-more
+    // letter pads cut from the alphabet at different offsets: about ninety
+    // rivals, so a sweep that kept an arbitrary ten would rarely keep the best.
+    // The best is born last, so insertion order does not favour it.
+    for (let k = 24; k >= 3; k--)
+      for (const offset of [0, 6, 12, 18]) {
+        const word = (letters + letters).slice(offset, offset + k)
+        await company(`${base} ${word}`)
+      }
+    const best = await company(padded(base, 2))
+
+    const ref = await reference(normalizeName(base), objectId, 0.5)
+    expect(ref.length).toBeGreaterThan(80)
+    expect(ref.at(0)?.otherId).toBe(best)
+    expect(ref.at(1)?.score).toBeLessThan(ref.at(0)?.score ?? 0)
+
+    const created = await company(base)
+    const [a, b] = pair(created, best)
+    const hit = (await candidatesFor(created)).filter(
+      (c) => c.entityA === a && c.entityB === b,
+    )
+    expect(hit.length).toBe(1)
+    expect(Number(hit[0].score)).toBeCloseTo(ref.at(0)?.score ?? 0, 5)
+  })
+})
