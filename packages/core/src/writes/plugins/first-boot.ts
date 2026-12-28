@@ -145,6 +145,7 @@ const liveRows = (ids: ReadonlyArray<string>) =>
         capabilityId: integration.capabilityId,
         version: integration.version,
         manifest: integration.manifest,
+        credentialId: integration.credentialId,
       })
       .from(integration)
       .where(
@@ -368,6 +369,23 @@ const firstAdmin = query('reading the first admin', async () =>
   ).at(0),
 )
 
+/** Binds the key to the row and tells the worker, which reloads the plugin. */
+const bind = Effect.fn('bind')(function* (
+  integrationId: string,
+  credentialId: string,
+  pluginId: string,
+) {
+  yield* query('binding the key', () =>
+    db
+      .update(integration)
+      .set({ credentialId })
+      .where(eq(integration.id, integrationId)),
+  )
+  yield* query('telling the worker', () =>
+    db.execute(sql`select pg_notify(${PLUGIN_CHANGED}, ${pluginId})`),
+  )
+})
+
 /** Seed one plugin's workspace key, unless the vault already holds one. */
 const seedOne = Effect.fn('seedOne')(function* (seed: SeedCredential) {
   const { variable, pluginId, secret } = seed
@@ -383,12 +401,23 @@ const seedOne = Effect.fn('seedOne')(function* (seed: SeedCredential) {
     ? manifest.data.requires?.credential?.kind
     : undefined
   if (kind === undefined) return yield* skip(`${pluginId} takes no key`)
-  if (
-    (yield* query('reading the vault', () =>
-      readWorkspaceCredential(pluginId, kind),
-    )) !== undefined
+  const held = yield* query('reading the vault', () =>
+    readWorkspaceCredential(pluginId, kind),
   )
+  if (held !== undefined) {
+    // A plugin's key nothing holds is a seed (or a save on the page) that
+    // stopped between storing and binding: an uninstall deletes the key it
+    // releases. Bind it, or the plugin reads "missing credential" on every
+    // boot after. A key stored for another slot, an AI provider's under the
+    // same name, is never handed to a plugin.
+    if (row.credentialId !== null || held.meta.slot !== 'credential')
+      return false
+    yield* bind(row.id, held.id, pluginId)
+    yield* Effect.logInfo(
+      `[plugins] ${variable}: bound ${pluginId}'s key, stored but never bound`,
+    )
     return false
+  }
   const admin = yield* firstAdmin
   if (admin === undefined)
     return yield* skip(
@@ -405,15 +434,7 @@ const seedOne = Effect.fn('seedOne')(function* (seed: SeedCredential) {
       createdBy: admin.id,
     }),
   )
-  yield* query('binding the key', () =>
-    db
-      .update(integration)
-      .set({ credentialId: stored.id })
-      .where(eq(integration.id, row.id)),
-  )
-  yield* query('telling the worker', () =>
-    db.execute(sql`select pg_notify(${PLUGIN_CHANGED}, ${pluginId})`),
-  )
+  yield* bind(row.id, stored.id, pluginId)
   yield* Effect.logInfo(
     `[plugins] ${variable}: seeded ${pluginId}'s key (${display})`,
   )

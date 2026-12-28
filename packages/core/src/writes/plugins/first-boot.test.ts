@@ -321,6 +321,57 @@ describe('SPACES_CREDENTIAL_<ID>', () => {
     expect(await rowsWithXmin()).toEqual(before)
   })
 
+  it('binds a key a seed stored but never bound, rather than leaving the plugin without it for good', async () => {
+    await promoteFixtureAdmin()
+    serve(keyed())
+    await boot({ ...REQUIRED, SPACES_PLUGINS: 'echo-key' })
+    // A seed that stopped between storing the key and binding it.
+    const stored = await storeCredential({
+      scope: 'workspace',
+      provider: 'echo-key',
+      kind: 'enrichment',
+      secret: 'env-secret-1234',
+      meta: { display: redact('env-secret-1234'), slot: 'credential' },
+      createdBy: FIXTURE_ACTOR.id,
+    })
+    expect((await rowsWithXmin()).at(0)?.credentialId).toBeNull()
+
+    const env = {
+      ...REQUIRED,
+      SPACES_PLUGINS: 'echo-key',
+      SPACES_CREDENTIAL_ECHO_KEY: 'env-secret-1234',
+    }
+    expect((await boot(env)).seeded).toEqual([])
+    expect((await rowsWithXmin()).at(0)?.credentialId).toBe(stored.id)
+    expect(await workspaceKeys()).toHaveLength(1)
+    // Bound once: the next boot writes nothing.
+    const before = await rowsWithXmin()
+    await boot(env)
+    expect(await rowsWithXmin()).toEqual(before)
+  })
+
+  it('never binds a key stored under the plugin’s name for another slot', async () => {
+    await promoteFixtureAdmin()
+    serve(keyed())
+    await boot({ ...REQUIRED, SPACES_PLUGINS: 'echo-key' })
+    // An AI provider's key, saved under the same provider and kind.
+    await storeCredential({
+      scope: 'workspace',
+      provider: 'echo-key',
+      kind: 'enrichment',
+      secret: 'ai-secret-0000',
+      meta: { display: redact('ai-secret-0000') },
+      createdBy: FIXTURE_ACTOR.id,
+    })
+
+    await boot({
+      ...REQUIRED,
+      SPACES_PLUGINS: 'echo-key',
+      SPACES_CREDENTIAL_ECHO_KEY: 'env-secret-1234',
+    })
+    expect((await rowsWithXmin()).at(0)?.credentialId).toBeNull()
+  })
+
   it('waits for the first admin, and seeds on the first boot after setup', async () => {
     serve(keyed())
     const env = {
