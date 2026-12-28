@@ -11,8 +11,8 @@
  * at every point on or after their date.
  *
  * Corrections are appends: the caller passes originals only, each
- * stamped with `reversedAt`, and a voided check or sale drops out once the
- * as-of day has reached the void. The `shares > 0` and `sharesSold > 0`
+ * stamped with `reversedAt` and `recordedAt`, and a voided check or sale
+ * counts only on as-of days from its entry until its void. The `shares > 0` and `sharesSold > 0`
  * filters below are *not* what exclude a compensating row — see `liveAt`.
  */
 import type { Reversible } from './reversal'

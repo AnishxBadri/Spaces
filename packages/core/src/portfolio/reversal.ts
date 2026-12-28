@@ -13,6 +13,14 @@
  * reached the void. Comparison is lexical on the date prefix, which is the
  * end-of-day reading the rest of the ledger uses for dates.
  *
+ * The same question reads the original's own `created_at`, `recordedAt`. A
+ * voided entry typed in after the as-of day was never on the books that day,
+ * so it is not live there either: a voided event stands at `asOf` only while
+ * `recordedAt <= asOf < reversedAt`. An entry that still stands is never
+ * dropped for being recorded late — a back-dated cheque nobody voided is
+ * truth about its date. A voided event without `recordedAt` is gated on the
+ * void alone.
+ *
  * **Nothing here depends on the negated amount.** The loader hands the pure
  * libs only originals — the compensating rows never arrive — because none of
  * the derived numbers net to zero under a negative row: `holdingMetrics`
@@ -30,6 +38,11 @@ export type Reversible = {
    * is the original's.
    */
   reversedAt?: string | null | undefined
+  /**
+   * ISO timestamp of the event's own `created_at` — when it was entered,
+   * not the date it carries. Read only once the event is voided.
+   */
+  recordedAt?: string | null | undefined
 }
 
 /**
@@ -44,10 +57,29 @@ export function reversalInEffect(
   return asOf === undefined || reversedAt.slice(0, 10) <= asOf
 }
 
-/** The events that still stand at `asOf` — reversed ones drop out. */
+/**
+ * Did this event stand at `asOf`? A voided one stands only between the day
+ * it was recorded and the day it was voided; an unvoided one always does.
+ */
+function standsAt(e: Reversible, asOf?: string | undefined): boolean {
+  if (e.reversedAt === null || e.reversedAt === undefined) return true
+  if (reversalInEffect(e.reversedAt, asOf)) return false
+  const recorded = e.recordedAt
+  return (
+    asOf === undefined ||
+    recorded === null ||
+    recorded === undefined ||
+    recorded.slice(0, 10) <= asOf
+  )
+}
+
+/**
+ * The events that still stand at `asOf` — a reversed one drops out once its
+ * void is in effect, and at any as-of day before it was recorded.
+ */
 export function liveAt<T extends Reversible>(
   events: Array<T>,
   asOf?: string | undefined,
 ): Array<T> {
-  return events.filter((e) => !reversalInEffect(e.reversedAt, asOf))
+  return events.filter((e) => standsAt(e, asOf))
 }

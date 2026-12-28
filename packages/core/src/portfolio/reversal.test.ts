@@ -48,6 +48,66 @@ describe('reversalInEffect', () => {
   })
 })
 
+describe('when the voided entry was recorded', () => {
+  /** Typed in long after the date it carries, voided the same day. */
+  const typoed = {
+    ...check('2023-03-01', 900),
+    recordedAt: '2025-03-04T10:05:00.000Z',
+    reversedAt: VOIDED_AT,
+  }
+
+  it('an entry recorded and voided after the as-of day never stood that day', () => {
+    expect(liveAt([typoed], '2024-12-31')).toEqual([])
+    const events: HoldingEvents = {
+      investments: [typoed, check('2023-03-01', 100)],
+      marks: [],
+      distributions: [],
+    }
+    const r = holdingMetrics(events, { ...BASE, asOf: '2024-12-31' })
+    expect(r.ok && r.metrics.costBasis).toBe(100)
+  })
+
+  it('an entry recorded before the as-of day and voided after it still stood', () => {
+    const early = { ...typoed, recordedAt: '2024-01-02T09:00:00.000Z' }
+    expect(liveAt([early], '2024-12-31')).toEqual([early])
+  })
+
+  it('a back-dated entry that was never voided stands at every as-of day', () => {
+    const standing = { ...typoed, reversedAt: null }
+    expect(liveAt([standing], '2024-12-31')).toEqual([standing])
+    expect(liveAt([standing], '2023-03-01')).toEqual([standing])
+  })
+
+  it('a voided entry without recordedAt is gated on the void alone', () => {
+    const { recordedAt: _, ...unrecorded } = typoed
+    expect(liveAt([unrecorded], '2024-12-31')).toEqual([unrecorded])
+  })
+
+  it('a voided entry stands exactly from its record day until its void day', () => {
+    const days = ['2024-01-01', '2024-01-02', '2024-01-03', '2024-01-04']
+    for (const recorded of days) {
+      for (const voided of days.filter((d) => d >= recorded)) {
+        const e = {
+          recordedAt: `${recorded}T12:00:00.000Z`,
+          reversedAt: `${voided}T13:00:00.000Z`,
+        }
+        expect(liveAt([e])).toEqual([])
+        for (const asOf of days) {
+          const expected = recorded <= asOf && asOf < voided
+          expect(
+            liveAt([e], asOf).length === 1,
+            `${recorded} ${voided} ${asOf}`,
+          ).toBe(expected)
+          // with no recordedAt, only the void decides
+          expect(
+            liveAt([{ reversedAt: e.reversedAt }], asOf).length === 1,
+          ).toBe(asOf < voided)
+        }
+      }
+    }
+  })
+})
+
 describe('voiding an investment', () => {
   const before: HoldingEvents = {
     investments: [check('2022-01-01', 100)],

@@ -28,8 +28,9 @@ import { portfolioQuery } from './query'
  * compensating row citing the original; the pure libs never see that row.
  * `partitionReversals` keeps the originals and stamps each with
  * `reversedAt` — the reversal's `created_at`, which is the void instant —
- * and `holdingMetrics`/`ownership` drop an event once the as-of day has
- * reached it, so an as-of date before the void still sees the original.
+ * and `recordedAt`, its own `created_at`. `holdingMetrics`/`ownership` drop a
+ * voided event once the as-of day has reached the void, and at any as-of day
+ * before it was recorded, so an as-of date sees what stood on the books then.
  *
  * Nothing derived leans on the negation cancelling, because nothing derived
  * is a plain sum: `holdingMetrics` picks the *latest* mark, `writtenOff`
@@ -116,6 +117,7 @@ export function ownershipSales<
     date: r.date,
     sharesSold: num(r.sharesSold),
     reversedAt: reversedAtOf(part.reversalOf, r.id),
+    recordedAt: r.createdAt.toISOString(),
   }))
 }
 
@@ -188,6 +190,7 @@ export type LoadedHolding = {
     shares: number | null
     cap: number | null
     reversedAt: string | null
+    recordedAt: string
   }>
   ownershipSales: Array<OwnershipSale>
 }
@@ -235,11 +238,13 @@ export const loadHoldingEventsProgram = Effect.fn('loadHoldingEvents')(
     for (const r of inv.originals) {
       const h = byHolding.get(r.holdingId)
       const reversedAt = reversedAtOf(inv.reversalOf, r.id)
+      const recordedAt = r.createdAt.toISOString()
       h?.events.investments.push({
         date: r.date,
         amount: Number(r.amount),
         currency: r.currency,
         reversedAt,
+        recordedAt,
       })
       h?.ownershipInputs.push({
         date: r.date,
@@ -248,6 +253,7 @@ export const loadHoldingEventsProgram = Effect.fn('loadHoldingEvents')(
         shares: num(r.shares),
         cap: num(r.cap),
         reversedAt,
+        recordedAt,
       })
     }
     for (const r of mk.originals) {
@@ -256,22 +262,26 @@ export const loadHoldingEventsProgram = Effect.fn('loadHoldingEvents')(
         fairValue: Number(r.fairValue),
         currency: r.currency,
         reversedAt: reversedAtOf(mk.reversalOf, r.id),
+        recordedAt: r.createdAt.toISOString(),
       })
     }
     for (const r of dist.originals) {
       const h = byHolding.get(r.holdingId)
       const reversedAt = reversedAtOf(dist.reversalOf, r.id)
+      const recordedAt = r.createdAt.toISOString()
       h?.events.distributions.push({
         date: r.date,
         amount: Number(r.amount),
         currency: r.currency,
         kind: r.kind,
         reversedAt,
+        recordedAt,
       })
       h?.ownershipSales.push({
         date: r.date,
         sharesSold: num(r.sharesSold),
         reversedAt,
+        recordedAt,
       })
     }
     return byHolding
@@ -497,12 +507,14 @@ export const loadHoldingDetailProgram = Effect.fn('loadHoldingDetail')(
         amount: Number(r.amount),
         currency: r.currency,
         reversedAt: reversedAtOf(inv.reversalOf, r.id),
+        recordedAt: r.createdAt.toISOString(),
       })),
       marks: mk.originals.map((r) => ({
         date: r.date,
         fairValue: Number(r.fairValue),
         currency: r.currency,
         reversedAt: reversedAtOf(mk.reversalOf, r.id),
+        recordedAt: r.createdAt.toISOString(),
       })),
       distributions: dist.originals.map((r) => ({
         date: r.date,
@@ -510,6 +522,7 @@ export const loadHoldingDetailProgram = Effect.fn('loadHoldingDetail')(
         currency: r.currency,
         kind: r.kind,
         reversedAt: reversedAtOf(dist.reversalOf, r.id),
+        recordedAt: r.createdAt.toISOString(),
       })),
     }
 
@@ -528,6 +541,7 @@ export const loadHoldingDetailProgram = Effect.fn('loadHoldingDetail')(
           shares: num(r.shares),
           cap: num(r.cap),
           reversedAt: reversedAtOf(inv.reversalOf, r.id),
+          recordedAt: r.createdAt.toISOString(),
         })),
         roundRows.map((r) => ({
           date: r.date,

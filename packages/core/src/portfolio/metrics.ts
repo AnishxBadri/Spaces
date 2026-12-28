@@ -14,9 +14,9 @@ import { xirr } from './xirr'
  *
  * Corrections are appends: the loader passes **originals only** —
  * never a compensating row — each stamped with `reversedAt`, the instant
- * its void was written. `liveAt` drops an event once the as-of day has
- * reached that instant, so an as-of date before the void still sees the
- * original. See `liveAt`.
+ * its void was written, and `recordedAt`, when it was entered. `liveAt` keeps
+ * a voided event only on as-of days from its entry until its void, so an
+ * as-of date sees what stood on the books then. See `liveAt`.
  */
 
 export type MetricInvestment = Reversible & {
@@ -140,7 +140,7 @@ function evaluate(
   | { ok: false; missingRates: Array<{ currency: string; date: string }> } {
   const asOf = opts.asOf ?? '9999-12-31'
   // Two windows, one date: `date <= asOf` is when the event happened,
-  // `liveAt` is whether its void had happened yet.
+  // `liveAt` is whether it stood on the books that day.
   const window = opts.asOf
   const investments = liveAt(
     events.investments.filter((e) => e.date <= asOf),

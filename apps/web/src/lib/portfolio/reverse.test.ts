@@ -107,6 +107,7 @@ async function addMarkRow(
   fairValue: string,
   date: string,
   batchId?: string,
+  createdAt?: Date,
 ) {
   const { db } = await import('@spaces/db')
   const { mark } = await import('@spaces/db/schema/portfolio')
@@ -120,6 +121,7 @@ async function addMarkRow(
       basis: 'manual',
       createdBy: actor,
       batchId,
+      createdAt,
     })
     .returning()
   return row
@@ -576,12 +578,15 @@ describe('the loader contract', () => {
     const { voidLedgerEventProgram } = await import('./reverse')
 
     const built = await buildHolding(randomUUID().slice(0, 8))
-    // One voided mark on each side of the as-of day.
+    // One voided mark on each side of the as-of day; the early one was
+    // entered on its own day, so it stood on the books before the void.
     const early = await addMarkRow(
       built.holdingId,
       built.actor,
       '300.0000',
       '2023-01-01',
+      undefined,
+      new Date('2023-01-01T09:00:00.000Z'),
     )
     const late = await addMarkRow(
       built.holdingId,
@@ -680,6 +685,8 @@ describe('the loader contract', () => {
         kind: 'secondary',
         sharesSold: '4000',
         createdBy: built.actor,
+        // Entered on its own day, so it stood before the void.
+        createdAt: new Date('2024-01-01T09:00:00.000Z'),
       })
       .returning()
     // A dividend carries no shares sold and changes nothing.
@@ -747,11 +754,14 @@ describe('the loader contract', () => {
 
     const built = await buildHolding(randomUUID().slice(0, 8))
     await addMarkRow(built.holdingId, built.actor, '300.0000', '2023-01-01')
+    // Entered on its own day, so it was on the books before the void.
     const voided = await addMarkRow(
       built.holdingId,
       built.actor,
       '750000.0000',
       '2024-01-01',
+      undefined,
+      new Date('2024-01-01T09:00:00.000Z'),
     )
     await Effect.runPromise(
       voidLedgerEventProgram(built.actor, { table: 'mark', id: voided.id }),
@@ -774,5 +784,49 @@ describe('the loader contract', () => {
     expect(after.metrics.ok).toBe(true)
     if (!after.metrics.ok) return
     expect(after.metrics.metrics.lastMarkDate).toBe('2023-01-01')
+  })
+
+  it('an entry typed and voided after the as-of day never stood that day', async () => {
+    const { loadHoldingDetail, loadPortfolio } = await import('./detail')
+    const { db } = await import('@spaces/db')
+    const { investment } = await import('@spaces/db/schema/portfolio')
+    const { voidLedgerEventProgram } = await import('./reverse')
+
+    const built = await buildHolding(randomUUID().slice(0, 8))
+    // A 2023 cheque typed in today with the wrong amount, voided, re-entered.
+    const [wrong] = await db
+      .insert(investment)
+      .values({
+        holdingId: built.holdingId,
+        date: '2023-03-01',
+        amount: '900',
+        currency: 'USD',
+        instrument: 'priced',
+        createdBy: built.actor,
+      })
+      .returning()
+    await Effect.runPromise(
+      voidLedgerEventProgram(built.actor, {
+        table: 'investment',
+        id: wrong.id,
+      }),
+    )
+    await db.insert(investment).values({
+      holdingId: built.holdingId,
+      date: '2023-03-01',
+      amount: '100',
+      currency: 'USD',
+      instrument: 'priced',
+      createdBy: built.actor,
+    })
+    // A day after the cheque's date and before anything was typed in.
+    const asOf = '2025-12-31'
+    expect(wrong.createdAt.toISOString().slice(0, 10) > asOf).toBe(true)
+
+    const detail = await loadHoldingDetail(built.holdingId, asOf)
+    expect(detail.metrics.ok && detail.metrics.metrics.costBasis).toBe(100)
+    const book = await loadPortfolio(asOf)
+    const row = book.holdings.find((h) => h.id === built.holdingId)
+    expect(row?.metrics.ok && row.metrics.metrics.costBasis).toBe(100)
   })
 })

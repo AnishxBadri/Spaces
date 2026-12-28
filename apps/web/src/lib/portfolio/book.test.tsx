@@ -104,6 +104,8 @@ async function seedBook() {
         currency: 'USD',
         basis: 'manual',
         createdBy: actor,
+        // Entered on its own day, so it stood on the books before the void.
+        createdAt: new Date('2025-06-01T09:00:00.000Z'),
       },
       {
         holdingId: bravo,
