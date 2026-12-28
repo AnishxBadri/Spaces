@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 import { MockLanguageModelV4 } from 'ai/test'
 import { asc, eq, sql } from 'drizzle-orm'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { db } from '@spaces/db'
 import {
   aiRoute,
@@ -505,5 +505,123 @@ describe('the AI’s picks', () => {
     expect(prompt).toContain(`${cooling} — Data centers / Cooling`)
     expect(prompt).not.toContain('Aerospace')
     expect(prompt).not.toContain('In-space manufacturing')
+  })
+})
+
+describe('a space whose name holds a comma', () => {
+  it('is one label in the panel, found by the head count, and filed at commit', async () => {
+    const fintech = await spaceId('Fintech')
+    await db
+      .update(entity)
+      .set({ canonicalName: 'Food, Beverage' })
+      .where(eq(entity.id, fintech))
+    // The seed is laid once a file: the name goes back for the tests after.
+    onTestFinished(async () => {
+      await db
+        .update(entity)
+        .set({ canonicalName: 'Fintech' })
+        .where(eq(entity.id, fintech))
+    })
+    const batchId = await stagedBatch([
+      ['Alpha', 'alpha.com', 'Food, Beverage'],
+      ['Bravo', 'bravo.com', 'food, beverage'],
+    ])
+    const column = (await view(batchId)).columns[2]
+    expect(column.spaceLabels).toEqual([
+      {
+        key: 'food, beverage',
+        label: 'Food, Beverage',
+        rows: 2,
+        spaceId: fintech,
+        proposed: null,
+      },
+    ])
+    expect([column.parsed, column.total]).toEqual([2, 2])
+    await plannedAndCommitted(batchId)
+    for (const r of await rowsOf(batchId)) {
+      if (r.entityId === null) throw new Error('row did not land')
+      expect(await filedIn(r.entityId)).toEqual(['Food, Beverage'])
+    }
+  })
+})
+
+describe('two mapping writes at once', () => {
+  /**
+   * Runs `writes` while another session holds the batch's row lock, and lets
+   * go only once every one of them is waiting on it — so each has read
+   * whatever it reads without the lock before any of them writes.
+   */
+  async function whileBatchIsHeld(
+    batchId: string,
+    writes: Array<() => Promise<unknown>>,
+  ): Promise<void> {
+    let started: Array<Promise<unknown>> = []
+    await db.transaction(async (tx) => {
+      await tx
+        .select({ id: importBatch.id })
+        .from(importBatch)
+        .where(eq(importBatch.id, batchId))
+        .for('update')
+      started = writes.map((w) => w())
+      // A write that fails before it reaches the lock ends the wait.
+      let failure: unknown = null
+      for (const write of started)
+        write.catch((cause: unknown) => {
+          failure = cause ?? new Error('a write failed')
+        })
+      for (;;) {
+        if (failure !== null) throw failure
+        // Asked on another session: this one's view of the activity is
+        // fixed at its first look.
+        const waiting = await db.execute<{ n: number }>(sql`
+          select count(*)::int as n from pg_stat_activity
+           where datname = current_database() and wait_event_type = 'Lock'`)
+        if ((waiting.rows.at(0)?.n ?? 0) >= writes.length) break
+        await new Promise((r) => setTimeout(r, 5))
+      }
+    })
+    await Promise.all(started)
+  }
+
+  it('keeps both labels when two are picked together', async () => {
+    const batchId = await stagedBatch([
+      ['Alpha', 'alpha.com', 'Robotics'],
+      ['Bravo', 'bravo.com', 'Biotech'],
+    ])
+    const fintech = await spaceId('Fintech')
+    const cooling = await spaceId('Cooling')
+    await whileBatchIsHeld(batchId, [
+      () => pick(batchId, 'Robotics', fintech),
+      () => pick(batchId, 'Biotech', cooling),
+    ])
+    const labels = (await view(batchId)).columns[2].spaceLabels ?? []
+    expect(Object.fromEntries(labels.map((l) => [l.key, l.spaceId]))).toEqual({
+      robotics: fintech,
+      biotech: cooling,
+    })
+  })
+
+  it('keeps both columns when two are mapped together', async () => {
+    const batchId = await stagedBatch([['Alpha', 'alpha.com', 'Robotics']])
+    await whileBatchIsHeld(batchId, [
+      () =>
+        Effect.runPromise(
+          mapImportColumnProgram({
+            batchId,
+            column: 1,
+            target: { target: 'ignore' },
+          }),
+        ),
+      () =>
+        Effect.runPromise(
+          mapImportColumnProgram({
+            batchId,
+            column: 2,
+            target: { target: 'ignore' },
+          }),
+        ),
+    ])
+    const mapping = (await view(batchId)).mapping
+    expect(mapping.map((t) => t.target)).toEqual(['name', 'ignore', 'ignore'])
   })
 })

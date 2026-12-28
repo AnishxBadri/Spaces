@@ -5,7 +5,9 @@ import {
   createKeysOf,
   foldMerged,
 } from './commit'
-import type { RowPlan } from './plan'
+import { applyDecision, planRows } from './plan'
+import { tallySpaces } from './spaces'
+import type { CollisionDecision, RowInput, RowPlan } from './plan'
 
 const plan = (over: Partial<RowPlan> = {}): RowPlan => ({
   verdict: 'create',
@@ -130,5 +132,109 @@ describe('a row’s outcome', () => {
         unchanged: 46,
       }),
     ).toBe('batch b1 · 0 written · 0 attached · 0 failed · 46 unchanged')
+  })
+})
+
+describe('a decided collision whose rows had merged silently', () => {
+  const NAMES = ['Acme', 'Beta', 'Gamma']
+  const DECISIONS: Array<CollisionDecision> = [
+    'keep-first',
+    'keep-second',
+    'skip-both',
+  ]
+  /** Four rows on one domain, each with its own cell and its own space. */
+  const inputs = (names: ReadonlyArray<string>): Array<RowInput> =>
+    names.map((name, i) => ({
+      rowNum: i + 1,
+      read: {
+        name,
+        keys: { domain: 'acme.example' },
+        patch: { [`cell-${i + 1}`]: `row ${i + 1}` },
+        errors: [],
+        skippedCells: [],
+        refs: [],
+        references: [],
+        spaces: [`space-${i + 1}`],
+      },
+      identity: { domain: 'acme.example' },
+      resolved: { verdict: 'create' },
+    }))
+  const everyNaming = (): Array<Array<string>> => {
+    const out: Array<Array<string>> = []
+    for (const a of NAMES)
+      for (const b of NAMES)
+        for (const c of NAMES) for (const d of NAMES) out.push([a, b, c, d])
+    return out
+  }
+
+  it('lands every merged row on a record, whatever the names and the decision', () => {
+    for (const names of everyNaming())
+      for (const decision of DECISIONS) {
+        const planned = planRows(inputs(names), 'resolveEntity', 0)
+        const colliding = planned.find((r) => r.plan.verdict === 'collide')
+        const decided = new Map(
+          colliding
+            ? applyDecision(planned, colliding.rowNum, decision).map((r) => [
+                r.rowNum,
+                r.plan,
+              ])
+            : [],
+        )
+        const rows = planned.map((r) => ({
+          rowNum: r.rowNum,
+          plan: decided.get(r.rowNum) ?? r.plan,
+        }))
+        const folds = foldMerged(rows)
+        const landed = new Set(
+          [...folds].flatMap(([rowNum, fold]) => [rowNum, ...fold.folded]),
+        )
+        const tally = tallySpaces(rows)
+        const where = `${names.join(',')} · ${decision}`
+        for (const row of rows) {
+          // The preview counts a merged row as landing: the commit must too.
+          if (row.plan.verdict === 'merged')
+            expect(landed.has(row.rowNum), `row ${row.rowNum} · ${where}`).toBe(
+              true,
+            )
+        }
+        for (const [, fold] of folds)
+          for (const n of fold.folded) {
+            expect(fold.plan.patch[`cell-${n}`], where).toBe(`row ${n}`)
+            expect(fold.plan.spaces, where).toContain(`space-${n}`)
+          }
+        // The preview's per-space count is the commit's filings.
+        const filed = new Map<string, number>()
+        for (const [, fold] of folds)
+          for (const id of fold.plan.spaces ?? [])
+            filed.set(id, (filed.get(id) ?? 0) + 1)
+        expect(Object.fromEntries(tally.bySpace), where).toEqual(
+          Object.fromEntries(filed),
+        )
+      }
+  })
+
+  it('folds a row merged into the losing row onto the kept row', () => {
+    const planned = planRows(
+      inputs(['Acme', 'Beta', 'Beta', 'Acme']),
+      'resolveEntity',
+      0,
+    )
+    const decided = new Map(
+      applyDecision(planned, 1, 'keep-first').map((r) => [r.rowNum, r.plan]),
+    )
+    const folds = foldMerged(
+      planned.map((r) => ({
+        rowNum: r.rowNum,
+        plan: decided.get(r.rowNum) ?? r.plan,
+      })),
+    )
+    expect([...folds.keys()]).toEqual([1])
+    expect(folds.get(1)?.folded).toEqual([2, 3, 4])
+    expect(folds.get(1)?.plan.patch).toEqual({
+      'cell-1': 'row 1',
+      'cell-2': 'row 2',
+      'cell-3': 'row 3',
+      'cell-4': 'row 4',
+    })
   })
 })

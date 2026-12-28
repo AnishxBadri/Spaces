@@ -11,6 +11,7 @@ import {
   entityAlias,
   importBatch,
   importRow,
+  integration,
   objectDef,
 } from '@spaces/db/schema'
 import { holding } from '@spaces/db/schema/portfolio'
@@ -22,6 +23,7 @@ import {
   createRecordProgram,
 } from '@spaces/core/writes/attributes/object-registry'
 import { resolveEntity } from '@spaces/core/writes/entities/resolve'
+import { renameRecordProgram } from '@spaces/core/writes/entities/rename'
 import { relationsProgram } from '@spaces/core/writes/read/relations'
 import { birthDealProgram, dealFromDialog } from '#/lib/deals/birth'
 import { beginImportMappingProgram } from './mapping'
@@ -736,5 +738,185 @@ describe('a pair column', () => {
     expect(halves.get(ada)?.find((h) => h.slug === 'companies')?.value).toEqual(
       [co],
     )
+  })
+})
+
+describe('attaching to a record named by its key', () => {
+  const nameOf = async (id: string) =>
+    (
+      await db
+        .select({ name: entity.canonicalName })
+        .from(entity)
+        .where(eq(entity.id, id))
+    ).at(0)?.name
+
+  const anIntegration = async () => {
+    const row = (
+      await db
+        .insert(integration)
+        .values({ capabilityId: 'mail-test', version: '1.0.0' })
+        .returning({ id: integration.id })
+    ).at(0)
+    if (!row) throw new Error('integration insert returned no row')
+    return row.id
+  }
+
+  it('gives a company named after its domain the name the row carries, and leaves a named one alone', async () => {
+    // As mail makes it: the domain's first label, title-cased, born by the
+    // mailbox's integration.
+    const byMail = await resolveEntity({
+      kind: 'company',
+      name: 'Quillfern',
+      keys: { domain: 'quillfern.example' },
+      source: { class: 'integration', ref: await anIntegration() },
+    })
+    // Born on the key alone: named by the domain itself.
+    const byKey = await resolveEntity({
+      kind: 'company',
+      keys: { domain: 'marlowe-tide.example' },
+      source: { class: 'manual' },
+    })
+    const named = await resolveEntity({
+      kind: 'company',
+      name: 'Harrowgate Works',
+      keys: { domain: 'harrowgate.example' },
+      source: { class: 'manual' },
+    })
+    expect(await nameOf(byKey.entityId)).toBe('marlowe-tide.example')
+
+    const batchId = await plannedBatch(
+      ['Name', 'Domain'],
+      [
+        ['Quillfern Biosciences', 'quillfern.example'],
+        ['Marlowe & Tide Partners', 'marlowe-tide.example'],
+        ['Harrowgate Holdings', 'harrowgate.example'],
+      ],
+      await objectId('companies'),
+    )
+    const run = await commit(batchId)
+    expect(run).toMatchObject({ attached: 3, written: 0, failed: 0 })
+
+    expect(await nameOf(byMail.entityId)).toBe('Quillfern Biosciences')
+    expect(await nameOf(byKey.entityId)).toBe('Marlowe & Tide Partners')
+    // A name somebody gave it stands; the row's name is an alias beside it.
+    expect(await nameOf(named.entityId)).toBe('Harrowgate Works')
+    const aliases = await db
+      .select({ value: entityAlias.value })
+      .from(entityAlias)
+      .where(
+        and(
+          eq(entityAlias.kind, 'name'),
+          inArray(entityAlias.entityId, [byMail.entityId, named.entityId]),
+        ),
+      )
+    expect(aliases.map((a) => a.value).sort()).toEqual([
+      'Harrowgate Holdings',
+      'Harrowgate Works',
+      'Quillfern',
+      'Quillfern Biosciences',
+    ])
+  })
+
+  it('keeps the First and Last columns as the sheet split them', async () => {
+    const born = await resolveEntity({
+      kind: 'person',
+      keys: { email: 'odile@brackwater.example' },
+      source: { class: 'manual' },
+    })
+    expect(await nameOf(born.entityId)).toBe('odile@brackwater.example')
+
+    const batchId = await plannedBatch(
+      ['First name', 'Last name', 'Email'],
+      [['Odile', 'de la Fosse', 'odile@brackwater.example']],
+      await objectId('people'),
+    )
+    const run = await commit(batchId)
+    expect(run).toMatchObject({ attached: 1, failed: 0 })
+
+    const row = (
+      await db
+        .select({ name: entity.canonicalName, values: entity.values })
+        .from(entity)
+        .where(eq(entity.id, born.entityId))
+    ).at(0)
+    expect(row?.values).toMatchObject({
+      first_name: 'Odile',
+      last_name: 'de la Fosse',
+    })
+    expect(row?.name).toBe('Odile de la Fosse')
+  })
+
+  it('renames a person born on an email alone from a Name column', async () => {
+    const born = await resolveEntity({
+      kind: 'person',
+      keys: { email: 'tamsin@brackwater.example' },
+      source: { class: 'manual' },
+    })
+    const batchId = await plannedBatch(
+      ['Name', 'Email'],
+      [['Tamsin Holloway', 'tamsin@brackwater.example']],
+      await objectId('people'),
+    )
+    await commit(batchId)
+    expect(await nameOf(born.entityId)).toBe('Tamsin Holloway')
+  })
+
+  it('keeps a mail-made name when the row only restates it or its key', async () => {
+    const mail = await anIntegration()
+    const restated = await resolveEntity({
+      kind: 'company',
+      name: 'Pellucid',
+      keys: { domain: 'pellucid.example' },
+      source: { class: 'integration', ref: mail },
+    })
+    const byDomain = await resolveEntity({
+      kind: 'company',
+      name: 'Sorrelby',
+      keys: { domain: 'sorrelby.example' },
+      source: { class: 'integration', ref: mail },
+    })
+    const batchId = await plannedBatch(
+      ['Name', 'Domain'],
+      [
+        ['  pellucid ', 'pellucid.example'],
+        ['sorrelby.example', 'sorrelby.example'],
+      ],
+      await objectId('companies'),
+    )
+    const run = await commit(batchId)
+    expect(run).toMatchObject({ attached: 2, failed: 0 })
+    expect(await nameOf(restated.entityId)).toBe('Pellucid')
+    expect(await nameOf(byDomain.entityId)).toBe('Sorrelby')
+  })
+
+  it('keeps a name somebody chose that happens to be its domain label', async () => {
+    const byHand = await resolveEntity({
+      kind: 'company',
+      name: 'Thistlecombe',
+      keys: { domain: 'thistlecombe.example' },
+      source: { class: 'manual' },
+    })
+    // Mail made this one, then a person renamed it to the same label.
+    const confirmed = await resolveEntity({
+      kind: 'company',
+      name: 'Wrenfold',
+      keys: { domain: 'wrenfold.example' },
+      source: { class: 'integration', ref: await anIntegration() },
+    })
+    await Effect.runPromise(
+      renameRecordProgram(ME, { id: confirmed.entityId, name: 'Wrenfold' }),
+    )
+    const batchId = await plannedBatch(
+      ['Name', 'Domain'],
+      [
+        ['Thistlecombe Analytics Ltd', 'thistlecombe.example'],
+        ['Wrenfold Robotics', 'wrenfold.example'],
+      ],
+      await objectId('companies'),
+    )
+    const run = await commit(batchId)
+    expect(run).toMatchObject({ attached: 2, failed: 0 })
+    expect(await nameOf(byHand.entityId)).toBe('Thistlecombe')
+    expect(await nameOf(confirmed.entityId)).toBe('Wrenfold')
   })
 })

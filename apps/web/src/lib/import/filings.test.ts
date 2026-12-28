@@ -222,6 +222,30 @@ describe('a company CSV with a sector column', () => {
 })
 
 describe('a row that attaches to a company already in the space', () => {
+  it("counts a folded row's space when the row it folds into names none", async () => {
+    const fintech = await spaceId('Fintech')
+    const batchId = await plannedBatch(
+      ['Name', 'Domain', 'Sector'],
+      [
+        ['Tessellate', 'tessellate.example', ''],
+        ['Tessellate', 'tessellate.example', 'Fintech'],
+      ],
+      await objectId('companies'),
+    )
+    const preview = await Effect.runPromise(
+      loadImportPreviewProgram({ batchId, filter: 'all' }),
+    )
+    expect(preview?.spaces).toEqual({
+      lines: [{ id: fintech, name: 'Fintech', count: 1 }],
+      unmatched: 0,
+    })
+    await commit(batchId)
+    const receipt = await Effect.runPromise(
+      loadImportReceiptProgram({ batchId, filter: 'all' }),
+    )
+    expect(receipt?.spaces.map((s) => [s.id, s.count])).toEqual([[fintech, 1]])
+  })
+
   it('writes no second filing and names only the new one', async () => {
     const fintech = await spaceId('Fintech')
     const aerospace = await spaceId('Aerospace')

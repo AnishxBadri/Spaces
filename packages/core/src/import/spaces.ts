@@ -1,5 +1,6 @@
 import { splitImportList } from '@spaces/sdk/import-grid'
 import { slugifyAttributeName } from '../attributes/registry'
+import { resolveLanding } from './landing'
 import type { ColumnTarget, Mapping, RowPlan } from '@spaces/db/schema/import'
 
 /**
@@ -45,9 +46,32 @@ export const labelKey = (label: string): string => label.trim().toLowerCase()
 
 const PATH_SEPARATOR = /\s*[/›]\s*/
 
-/** A path written with `/` or `›`, as lowercased names from the root. */
+/**
+ * A path's comparison form: lowercased names from the root, each name split
+ * on `/` or `›` again, so a name holding a separator compares equal to the
+ * cell that spells it out.
+ */
 const pathKey = (parts: ReadonlyArray<string>): string =>
-  parts.map((p) => p.trim().toLowerCase()).join('/')
+  parts
+    .flatMap((p) => p.split(PATH_SEPARATOR))
+    .map((p) => p.trim().toLowerCase())
+    .join('/')
+
+/**
+ * A cell's labels under a column's label map: the whole cell when the map
+ * holds it as one key, so a space whose name holds `,` or `;` stays one
+ * label; otherwise split as `splitSpaceLabels` splits. Every reader of a
+ * `spaces` cell goes through here so the row, head count and panel agree.
+ */
+function cellLabels(
+  raw: string,
+  labels: Readonly<Record<string, string | null>>,
+): Array<string> {
+  const whole = labelKey(raw)
+  return whole !== '' && Object.hasOwn(labels, whole)
+    ? [raw.trim()]
+    : splitSpaceLabels(raw)
+}
 
 /**
  * Each live space's lowercased name and full path. A space whose parent is
@@ -101,12 +125,21 @@ export function fitSpaceLabels(
 ): Record<string, string | null> {
   const keys = spaceKeys(spaces)
   const out: Record<string, string | null> = {}
-  for (const raw of values)
+  for (const raw of values) {
+    // A whole cell recorded only when it names a live space: a cell that
+    // names none whole is a list and splits.
+    const whole = labelKey(raw)
+    const id = whole === '' ? null : matchLabel(whole, keys)
+    if (id !== null) {
+      out[whole] = id
+      continue
+    }
     for (const label of splitSpaceLabels(raw)) {
       const key = labelKey(label)
       if (key === '' || Object.hasOwn(out, key)) continue
       out[key] = matchLabel(key, keys)
     }
+  }
   return out
 }
 
@@ -121,7 +154,7 @@ export function spacesOfRow(
   const unmapped = new Set<string>()
   mapping.forEach((t, column) => {
     if (t.target !== 'spaces') return
-    for (const label of splitSpaceLabels(cells.at(column) ?? '')) {
+    for (const label of cellLabels(cells.at(column) ?? '', t.labels)) {
       const key = labelKey(label)
       const id = Object.hasOwn(t.labels, key) ? t.labels[key] : null
       if (id === null) unmapped.add(key)
@@ -147,7 +180,7 @@ export function summarizeSpaceColumn(
   let total = 0
   const failures: Array<{ row: number; raw: string; reason: string }> = []
   values.forEach((raw, row) => {
-    const cell = splitSpaceLabels(raw)
+    const cell = cellLabels(raw, labels)
     if (cell.length === 0) return
     total += 1
     const miss = cell.find((l) => (labels[labelKey(l)] ?? null) === null)
@@ -164,8 +197,6 @@ export type SpaceTally = {
   unmatched: number
 }
 
-const LANDS = new Set(['attach', 'create', 'merged'])
-
 /**
  * The preview's per-space count. A merged row files its survivor's record,
  * so a space counts each landing record once.
@@ -174,13 +205,14 @@ export function tallySpaces(
   rows: ReadonlyArray<{ rowNum: number; plan: RowPlan }>,
 ): SpaceTally {
   const records = new Map<string, Set<number>>()
+  const landing = resolveLanding(rows)
   let unmatched = 0
   for (const { rowNum, plan } of rows) {
-    if (!LANDS.has(plan.verdict)) continue
+    const record = landing.get(rowNum)
+    if (record === undefined) continue
     const spaces = plan.spaces ?? []
     if (spaces.length === 0 && (plan.unmappedLabels ?? []).length > 0)
       unmatched += 1
-    const record = plan.mergedInto ?? rowNum
     for (const id of spaces)
       records.set(id, (records.get(id) ?? new Set()).add(record))
   }
@@ -226,15 +258,17 @@ export type SpaceLabelCount = {
 /**
  * Every distinct label a column's cells hold, ignoring case, in its first
  * spelling, with its row count: most rows first, then in the order the
- * column first names them.
+ * column first names them. With the column's label map, a cell reads as
+ * `spacesOfRow` reads it; without one, every cell splits.
  */
 export function countSpaceLabels(
   values: ReadonlyArray<string>,
+  labels: Readonly<Record<string, string | null>> = {},
 ): Array<SpaceLabelCount> {
   const out = new Map<string, SpaceLabelCount>()
   for (const raw of values) {
     const seen = new Set<string>()
-    for (const label of splitSpaceLabels(raw)) {
+    for (const label of cellLabels(raw, labels)) {
       const key = labelKey(label)
       if (key === '' || seen.has(key)) continue
       seen.add(key)
