@@ -393,3 +393,81 @@ describe('similarNames ranks the best matches', () => {
     expect(Number(hit[0].score)).toBeCloseTo(ref.at(0)?.score ?? 0, 5)
   })
 })
+
+/**
+ * A pair suggested while one side is being merged waits for the merge and
+ * lands on the survivor: an open pair naming a merged record is a question
+ * Review can never answer.
+ */
+describe('suggestDuplicate: a side merged meanwhile', () => {
+  it('follows the redirect the merge commits', async () => {
+    const { resolveEntity } = await import('./resolve')
+    const { suggestDuplicate } = await import('./sweep')
+    const { db } = await import('@spaces/db')
+    const { duplicateCandidate, entity } = await import('@spaces/db/schema')
+    const { eq, or, sql } = await import('drizzle-orm')
+
+    const make = async (word: string) =>
+      (
+        await resolveEntity({
+          kind: 'company',
+          name: `${word} ${randomUUID().slice(0, 8)}`,
+          source: { class: 'manual' },
+        })
+      ).entityId
+    const n = await make('Quillbrook')
+    const x = await make('Zentropa')
+    const y = await make('Harrowgate')
+
+    // T stands in for a merge of X into Y: it holds X's row as the merge
+    // does and commits the redirect only on release.
+    let locked!: () => void
+    const isLocked = new Promise<void>((r) => (locked = r))
+    let release!: () => void
+    const released = new Promise<void>((r) => (release = r))
+    const t = db.transaction(async (tx) => {
+      await tx
+        .select({ id: entity.id })
+        .from(entity)
+        .where(eq(entity.id, x))
+        .for('update')
+      await tx.update(entity).set({ mergedIntoId: y }).where(eq(entity.id, x))
+      locked()
+      await released
+    })
+    await isLocked
+
+    let settled = false
+    const write = suggestDuplicate(n, x, 0.9, { name_similarity: 'q' })
+    void write.then(
+      () => (settled = true),
+      () => (settled = true),
+    )
+    let waiting = 0
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- set from a callback while the loop awaits
+    for (let i = 0; i < 20_000 && waiting === 0 && !settled; i++) {
+      const rows = await db
+        .execute<{ n: number }>(
+          sql`select count(*)::int as n from pg_stat_activity
+              where datname = current_database() and wait_event_type = 'Lock'`,
+        )
+        .then((r) => r.rows)
+      waiting = rows.at(0)?.n ?? 0
+    }
+    expect(waiting).toBeGreaterThanOrEqual(1)
+    release()
+    await t
+    await write
+
+    const pairs = await db
+      .select({ a: duplicateCandidate.entityA, b: duplicateCandidate.entityB })
+      .from(duplicateCandidate)
+      .where(
+        or(
+          eq(duplicateCandidate.entityA, n),
+          eq(duplicateCandidate.entityB, n),
+        ),
+      )
+    expect(pairs).toEqual([n < y ? { a: n, b: y } : { a: y, b: n }])
+  })
+})
