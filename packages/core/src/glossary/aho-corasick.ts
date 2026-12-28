@@ -92,12 +92,27 @@ function isWordChar(ch: string | undefined): boolean {
   return ch !== undefined && /[\p{L}\p{N}_]/u.test(ch)
 }
 
+/**
+ * Lowercase one code unit at a time, keeping a unit whose lowercase is not a
+ * single unit ("İ" lowers to two), so every index into the result is the same
+ * index into the input and match offsets stay true to the original string.
+ */
+function lowerPerUnit(text: string): string {
+  let out = ''
+  for (let i = 0; i < text.length; i++) {
+    const unit = text[i]
+    const lowered = unit.toLowerCase()
+    out += lowered.length === 1 ? lowered : unit
+  }
+  return out
+}
+
 export function findMatches(
   automaton: Automaton,
   haystack: string,
 ): Array<Match> {
   if (automaton.empty || !haystack) return []
-  const lower = haystack.toLowerCase()
+  const lower = lowerPerUnit(haystack)
   const raw: Array<Match> = []
 
   let cur = 0
