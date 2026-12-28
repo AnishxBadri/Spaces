@@ -876,3 +876,145 @@ describe('the loader contract', () => {
     expect(after.metrics.metrics.lastMarkDate).toBe('2023-01-01')
   })
 })
+
+describe('the ledger against a raw SUM, in every order', () => {
+  type Op = 'check' | 'payout' | 'voidCheck' | 'voidPayout'
+
+  /** Every order of the four writes in which a void follows its entry. */
+  function orders(): Array<Array<Op>> {
+    const all: Array<Op> = ['check', 'payout', 'voidCheck', 'voidPayout']
+    const out: Array<Array<Op>> = []
+    const walk = (done: Array<Op>, left: Array<Op>) => {
+      if (left.length === 0) out.push(done)
+      for (const op of left) {
+        if (op === 'voidCheck' && !done.includes('check')) continue
+        if (op === 'voidPayout' && !done.includes('payout')) continue
+        walk(
+          [...done, op],
+          left.filter((o) => o !== op),
+        )
+      }
+    }
+    walk([], all)
+    return out
+  }
+
+  it('cost basis and realized equal the table sums after every step, and a second void changes nothing', async () => {
+    const { db } = await import('@spaces/db')
+    const { distribution, investment } =
+      await import('@spaces/db/schema/portfolio')
+    const { eq, sql } = await import('drizzle-orm')
+    const { loadHoldingDetail } = await import('./detail')
+    const { addDistributionProgram, addInvestmentProgram } =
+      await import('./write')
+    const { voidLedgerEventProgram, AlreadyReversed } =
+      await import('./reverse')
+
+    const sums = async (holdingId: string) => {
+      const inv = await db
+        .select({ total: sql<string>`coalesce(sum(${investment.amount}), 0)` })
+        .from(investment)
+        .where(eq(investment.holdingId, holdingId))
+      const dist = await db
+        .select({
+          total: sql<string>`coalesce(sum(${distribution.amount}), 0)`,
+        })
+        .from(distribution)
+        .where(eq(distribution.holdingId, holdingId))
+      return {
+        costBasis: Number(inv.at(0)?.total),
+        realized: Number(dist.at(0)?.total),
+      }
+    }
+    const read = async (holdingId: string) => {
+      const d = await loadHoldingDetail(holdingId)
+      if (!d.metrics.ok) throw new Error('the holding did not price')
+      return {
+        costBasis: d.metrics.metrics.costBasis,
+        realized: d.metrics.metrics.realized,
+      }
+    }
+
+    const all = orders()
+    expect(all).toHaveLength(6)
+    for (const order of all) {
+      const built = await buildHolding(randomUUID().slice(0, 8))
+      // A standing cheque keeps the holding priced through every step.
+      await Effect.runPromise(
+        addInvestmentProgram({
+          companyId: built.companyId,
+          date: '2023-01-01',
+          amount: 1000.5,
+          currency: 'USD',
+          instrument: 'priced',
+          actorId: built.actor,
+        }),
+      )
+      const ids = { check: '', payout: '' }
+      for (const op of order) {
+        if (op === 'check')
+          ids.check = (
+            await Effect.runPromise(
+              addInvestmentProgram({
+                companyId: built.companyId,
+                date: '2023-06-01',
+                amount: 250.25,
+                currency: 'USD',
+                instrument: 'priced',
+                actorId: built.actor,
+              }),
+            )
+          ).id
+        if (op === 'payout')
+          ids.payout = (
+            await Effect.runPromise(
+              addDistributionProgram({
+                holdingId: built.holdingId,
+                date: '2024-01-01',
+                amount: 75.75,
+                currency: 'USD',
+                kind: 'dividend',
+                actorId: built.actor,
+              }),
+            )
+          ).id
+        if (op === 'voidCheck')
+          await Effect.runPromise(
+            voidLedgerEventProgram(built.actor, {
+              table: 'investment',
+              id: ids.check,
+            }),
+          )
+        if (op === 'voidPayout')
+          await Effect.runPromise(
+            voidLedgerEventProgram(built.actor, {
+              table: 'distribution',
+              id: ids.payout,
+            }),
+          )
+        expect(await read(built.holdingId), order.join(' → ')).toEqual(
+          await sums(built.holdingId),
+        )
+      }
+      // Every order ends where it began: the standing cheque alone.
+      expect(await read(built.holdingId)).toEqual({
+        costBasis: 1000.5,
+        realized: 0,
+      })
+      const voided: Array<['investment' | 'distribution', string]> = [
+        ['investment', ids.check],
+        ['distribution', ids.payout],
+      ]
+      for (const [table, id] of voided) {
+        const again = await Effect.runPromise(
+          Effect.flip(voidLedgerEventProgram(built.actor, { table, id })),
+        )
+        expect(again).toBeInstanceOf(AlreadyReversed)
+      }
+      expect(await sums(built.holdingId)).toEqual({
+        costBasis: 1000.5,
+        realized: 0,
+      })
+    }
+  })
+})
