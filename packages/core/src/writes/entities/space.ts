@@ -201,8 +201,17 @@ export const archiveCountsProgram = Effect.fn('archiveCountsProgram')(
   },
 )
 
-/** The advisory-lock key every move holds for its transaction. */
+/** The advisory-lock key every move and every create holds for its transaction. */
 const TREE_LOCK = 'space-tree'
+
+/**
+ * Hold the space-tree lock until `tx` ends. A writer that reads a path and
+ * writes one derived from it takes this first, so no move can rewrite the
+ * path between the read and the commit.
+ */
+export async function lockSpaceTree(tx: Tx): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${TREE_LOCK}))`)
+}
 
 export type MoveSpaceInput = {
   id: string
@@ -266,7 +275,7 @@ async function moveLocked(
   actorId: string,
   input: MoveSpaceInput,
 ): Promise<MoveResult> {
-  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${TREE_LOCK}))`)
+  await lockSpaceTree(tx)
   const head = await selectSpace(tx, input.id)
   if (!head) throw notFound(input.id)
   const target = input.parentId ? await selectSpace(tx, input.parentId) : null

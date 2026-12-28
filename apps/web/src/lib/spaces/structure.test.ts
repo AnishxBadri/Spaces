@@ -1,5 +1,5 @@
 import { Effect } from 'effect'
-import { and, eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@spaces/db'
 import {
@@ -479,6 +479,46 @@ describe('concurrent moves', () => {
       )
       expect([moved.length, refused.length]).toEqual([1, 1])
       await expectTreeHolds([a, b])
+    }
+  })
+
+  /**
+   * Resolves once `move` has settled, or once another session of this
+   * database is queued on a lock: then the move cannot finish before the
+   * caller commits, whatever the timing.
+   */
+  async function settledOrQueued(move: Promise<unknown>) {
+    const state = { done: false }
+    void move.then(() => (state.done = true))
+    for (;;) {
+      if (state.done) return
+      const queued = await db.execute(
+        sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`,
+      )
+      if (queued.rows.length > 0) return
+      await new Promise((r) => setTimeout(r, 5))
+    }
+  }
+
+  it('gives a space created under a moving parent the parent’s new path', async () => {
+    for (const [a, b, c, d] of [
+      ['Robotics', 'Automation', 'Grippers', 'Soft grippers'],
+      ['Aerospace', 'Defence', 'Drones', 'Swarms'],
+      ['Climate', 'Carbon', 'Capture', 'Direct air'],
+    ] as const) {
+      const from = await aSpace(a)
+      const to = await aSpace(b)
+      const parent = await aSpace(c, from)
+      let move: ReturnType<typeof settle> | undefined
+      const child = await db.transaction(async (tx) => {
+        const id = await createSpaceRow(`${d} ${tag()}`, parent, me, tx)
+        move = settle(parent, to)
+        await settledOrQueued(move)
+        return id
+      })
+      const outcome = await move
+      expect(outcome?._tag).toBe('Success')
+      await expectTreeHolds([from, to, parent, child])
     }
   })
 
