@@ -1,6 +1,6 @@
 import { strFromU8 } from 'fflate'
 import { readXlsx } from '../import/read'
-import { numbered, ooxmlRuns, unzip } from './ooxml'
+import { findZipMember, numbered, ooxmlRuns, unzip } from './ooxml'
 
 /**
  * Text extraction, in-process, no extra containers.
@@ -15,8 +15,13 @@ import { numbered, ooxmlRuns, unzip } from './ooxml'
  * a perfectly good photo of a term sheet.
  */
 
+/**
+ * `sniffed`: the format came from the bytes because the name and declared
+ * type said nothing. The caller records `canonicalMime(format)` so a later
+ * `detectFormat` over the row gives the same answer without the bytes.
+ */
 export type ExtractOutcome =
-  | { status: 'done'; text: string; format: Format }
+  | { status: 'done'; text: string; format: Format; sniffed: boolean }
   | { status: 'unsupported'; reason: string; format: Format | 'unknown' }
   | { status: 'failed'; reason: string; format: Format | 'unknown' }
 
@@ -64,6 +69,19 @@ const BY_MIME = new Map<string, Format>([
   ['application/json', 'text'],
 ])
 
+const CANONICAL_MIME: Record<Format, string> = {
+  pdf: 'application/pdf',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  text: 'text/plain',
+}
+
+/** The mime that `detectFormat` reads back as `format`, whatever the name. */
+export function canonicalMime(format: Format): string {
+  return CANONICAL_MIME[format]
+}
+
 /**
  * Extension wins over mime: browsers report `application/octet-stream` for
  * plenty of real .pptx files, and Gmail attachments are worse.
@@ -72,7 +90,9 @@ export function detectFormat(
   filename?: string | null,
   mime?: string | null,
 ): Format | null {
-  const ext = filename?.toLowerCase().split('.').pop()
+  // A bare name is not an extension: a deck titled "MD" is not markdown.
+  const dot = filename?.lastIndexOf('.') ?? -1
+  const ext = dot > 0 ? filename?.slice(dot + 1).toLowerCase() : undefined
   const byExtension = ext ? BY_EXTENSION.get(ext) : undefined
   if (byExtension) return byExtension
 
@@ -89,7 +109,10 @@ export async function extractDocumentText(input: {
   filename?: string | null
   mime?: string | null
 }): Promise<ExtractOutcome> {
-  const format = detectFormat(input.filename, input.mime)
+  const declared = detectFormat(input.filename, input.mime)
+  const sniffed = declared === null
+  const format =
+    declared ?? (declaresNothing(input.mime) ? sniffFormat(input.bytes) : null)
   if (!format) {
     return {
       status: 'unsupported',
@@ -110,13 +133,92 @@ export async function extractDocumentText(input: {
             : 'File contains no extractable text',
       }
     }
-    return { status: 'done', format, text }
+    return { status: 'done', format, text, sniffed }
   } catch (err) {
     return {
       status: 'failed',
       format,
       reason: err instanceof Error ? err.message : String(err),
     }
+  }
+}
+
+/**
+ * Types a provider sends when it does not know. A specific type we cannot
+ * read (`image/png`, `image/svg+xml`) is still a statement about the file,
+ * so its bytes are not second-guessed.
+ */
+const GENERIC_MIMES = new Set([
+  'application/octet-stream',
+  'binary/octet-stream',
+  'application/unknown',
+  'application/x-download',
+  'application/download',
+  'application/force-download',
+])
+
+function declaresNothing(mime: string | null | undefined): boolean {
+  const type = mime?.toLowerCase().split(';')[0].trim()
+  return !type || GENERIC_MIMES.has(type)
+}
+
+/** Slice the UTF-8 check decodes at a time, so no one giant string is built. */
+const TEXT_SLICE_BYTES = 65_536
+
+/** The part each OOXML flavour cannot be opened without, by package path. */
+const OOXML_MAIN_PART = new Map<string, Format>([
+  ['word/document.xml', 'docx'],
+  ['ppt/presentation.xml', 'pptx'],
+  ['xl/workbook.xml', 'xlsx'],
+])
+const OOXML_MAIN_PATHS: ReadonlySet<string> = new Set(OOXML_MAIN_PART.keys())
+
+/**
+ * Format from the bytes alone, for a file whose name and declared type say
+ * nothing — a Drive item titled "Nimbus investor deck" with an octet-stream
+ * mime is still a real deck. Null when nothing is recognised; never throws,
+ * and reads a zip's directory rather than inflating it.
+ */
+export function sniffFormat(bytes: Uint8Array): Format | null {
+  if (startsWith(bytes, PDF_MAGIC)) return 'pdf'
+  if (startsWith(bytes, ZIP_MAGIC)) {
+    const part = findZipMember(bytes, OOXML_MAIN_PATHS)
+    return part === null ? null : (OOXML_MAIN_PART.get(part) ?? null)
+  }
+  return looksLikeText(bytes) ? 'text' : null
+}
+
+const PDF_MAGIC = [0x25, 0x50, 0x44, 0x46, 0x2d] // %PDF-
+const ZIP_MAGIC = [0x50, 0x4b, 0x03, 0x04] // PK\x03\x04
+
+function startsWith(bytes: Uint8Array, magic: Array<number>): boolean {
+  return magic.every((b, i) => bytes[i] === b)
+}
+
+/**
+ * Valid UTF-8 with no control bytes beyond tab, LF, FF and CR, over the whole
+ * file: what passes is stored as a text column, and Postgres refuses a NUL
+ * wherever it sits.
+ */
+function looksLikeText(bytes: Uint8Array): boolean {
+  if (bytes.length === 0) return false
+  for (const b of bytes) {
+    if (b < 0x20 && b !== 0x09 && b !== 0x0a && b !== 0x0c && b !== 0x0d) {
+      return false
+    }
+  }
+  const decoder = new TextDecoder('utf-8', { fatal: true })
+  try {
+    for (let at = 0; at < bytes.length; at += TEXT_SLICE_BYTES) {
+      decoder.decode(bytes.subarray(at, at + TEXT_SLICE_BYTES), {
+        stream: true,
+      })
+    }
+    // The flush is strict: a file that ends mid-character is not text.
+    decoder.decode()
+    return true
+  } catch {
+    return false
   }
 }
 
@@ -139,9 +241,15 @@ function runExtractor(format: Format, bytes: Uint8Array): Promise<string> {
  * Collapse the whitespace OOXML and pdf.js both produce in quantity — but
  * never across tabs. Tabs are the spreadsheet extractor's column separator;
  * folding them into spaces turns a cap table back into prose.
+ *
+ * Every extractor's text passes here, and Postgres refuses a NUL anywhere in
+ * a text column, so no outcome leaves with one.
  */
 function normalize(text: string): string {
   const cleaned = text
+    // Dropped, not spaced: a space would split a word a NUL sits inside
+    // (UTF-16 read as bytes), and a search must still find that word whole.
+    .replaceAll('\u0000', '')
     .replace(/\r\n?/g, '\n')
     .replace(/\u00a0/g, ' ')
     .replace(/ {2,}/g, ' ')

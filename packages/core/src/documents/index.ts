@@ -45,15 +45,58 @@ export const DOCUMENT_KIND_LABELS: Record<DocumentKind, string> = {
   other: 'Other',
 }
 
+interface KindRule {
+  readonly kind: DocumentKind
+  /** Short tokens that count only as a whole word, never inside a longer one. */
+  readonly words: ReadonlyArray<string>
+  /** Regex sources matched anywhere in the lower-cased filename. */
+  readonly fragments: ReadonlyArray<string>
+}
+
+/**
+ * The filename rules, checked in order; the first match wins. A short token
+ * goes in `words`, never in `fragments` with `\b`: `\b` counts `_` as part of
+ * a word, so `Nimbus_Deck_v2` would hide `deck`.
+ */
+export const KIND_RULES: ReadonlyArray<KindRule> = [
+  { kind: 'deck', words: ['deck'], fragments: ['pitch', '\\.pptx?$'] },
+  { kind: 'cap_table', words: [], fragments: ['cap[\\s_-]?table', 'captable'] },
+  // No `memo` rule: an exported memo is `other` plus a derived_from edge.
+  {
+    kind: 'dd',
+    words: ['dd'],
+    fragments: ['diligence', 'data[\\s_-]?room'],
+  },
+  {
+    kind: 'legal',
+    words: ['safe', 'sha', 'nda'],
+    fragments: ['term[\\s_-]?sheet', 'agreement'],
+  },
+]
+
+/**
+ * A whole word is bounded by anything that is neither a letter nor a digit:
+ * `_`, `-`, spaces, dots and brackets separate (`Nimbus_NDA`), letters and
+ * digits bind. Digits bind so an opaque id or hash (`3b2dd4e1-…`,
+ * `sha256.txt`) never guesses a kind and stays open to the classifier.
+ */
+function wholeWord(word: string): string {
+  const literal = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return `(?<![\\p{L}\\p{N}])${literal}(?![\\p{L}\\p{N}])`
+}
+
+const KIND_PATTERNS: ReadonlyArray<readonly [DocumentKind, RegExp]> =
+  KIND_RULES.map(({ kind, words, fragments }) => [
+    kind,
+    new RegExp([...words.map(wholeWord), ...fragments].join('|'), 'u'),
+  ])
+
 /** Filename → the kind a partner would have filed it under anyway. */
 export function guessDocumentKind(filename: string): DocumentKind {
   const name = filename.toLowerCase()
-  if (/\bdeck\b|pitch|\.pptx?$/.test(name)) return 'deck'
-  if (/cap[\s_-]?table|captable/.test(name)) return 'cap_table'
-  // No `memo` branch: an exported memo is `other` plus a derived_from edge.
-  if (/\bdd\b|diligence|data[\s_-]?room/.test(name)) return 'dd'
-  if (/\bsafe\b|\bsha\b|term[\s_-]?sheet|agreement|\bnda\b/.test(name))
-    return 'legal'
+  for (const [kind, pattern] of KIND_PATTERNS) {
+    if (pattern.test(name)) return kind
+  }
   return 'other'
 }
 

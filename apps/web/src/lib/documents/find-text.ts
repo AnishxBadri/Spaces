@@ -1,3 +1,8 @@
+import {
+  PAGE_MARKER,
+  SHEET_MARKER,
+  SLIDE_MARKER,
+} from '@spaces/core/documents/chunk'
 import type { Format } from '@spaces/core/documents/extract'
 
 /**
@@ -29,9 +34,9 @@ export type FindHits = {
 const MARKERS: Partial<
   Record<Format, { re: RegExp; unit: PageUnit; numbered: boolean }>
 > = {
-  pdf: { re: /^\[Page (\d+)\]$/, unit: 'page', numbered: true },
-  pptx: { re: /^\[Slide (\d+)\]$/, unit: 'slide', numbered: true },
-  xlsx: { re: /^\[(.+)\]$/, unit: 'sheet', numbered: false },
+  pdf: { re: PAGE_MARKER, unit: 'page', numbered: true },
+  pptx: { re: SLIDE_MARKER, unit: 'slide', numbered: true },
+  xlsx: { re: SHEET_MARKER, unit: 'sheet', numbered: false },
 }
 
 /** The query as a global, case-insensitive pattern; null when too short. */

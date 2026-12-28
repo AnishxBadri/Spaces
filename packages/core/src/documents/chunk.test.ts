@@ -234,3 +234,51 @@ describe('estimateTokens', () => {
     expect(MAX_CHARS).toBe(2400)
   })
 })
+
+describe('chunk — a row that only looks like a sheet name', () => {
+  // An empty row leaves a blank line, so the row after it starts a line
+  // where a sheet marker could; a long bracketed note there is still a row.
+  const note = `[Nimbus note: ${prose(400)}]`
+  const text = `[Cap Table]\nHolder\tShares\nAda\t100\n\n${note}\n${'Grace\t200\n'.repeat(400)}`
+
+  it('keeps every chunk under the ceiling and the count near the text’s size', () => {
+    const chunks = chunk(text, 'xlsx')
+    for (const c of chunks) expect(c.text.length).toBeLessThanOrEqual(MAX_CHARS)
+    expect(chunks.length).toBeLessThan((2 * text.length) / MAX_CHARS + 4)
+    expect(chunks.map((c) => c.text).join('\n')).toContain('Nimbus note')
+  })
+
+  // Seeded, so every run cuts the same inputs: lines of every shape the
+  // extractors leave, in random order, never break the ceiling or `idx`.
+  it('holds the ceiling and dense idx for any mix of lines, in every format', () => {
+    let seed = 7
+    const next = () => (seed = (seed * 48271) % 2147483647) / 2147483647
+    const shapes = [
+      () => '',
+      () => '[Page 2]',
+      () => '[Slide 3]',
+      () => '[Sheet1]',
+      () => `[${'x'.repeat(Math.floor(next() * 3000))}]`,
+      () => 'x'.repeat(Math.floor(next() * 3000)),
+      () => `Nimbus\t${'y '.repeat(Math.floor(next() * 900))}`,
+      () => 'Heading',
+    ]
+    for (let run = 0; run < 300; run++) {
+      const lines = Array.from({ length: Math.floor(next() * 20) }, () =>
+        shapes[Math.floor(next() * shapes.length)](),
+      )
+      const input = lines.join('\n')
+      for (const format of ['pdf', 'pptx', 'xlsx', 'docx', 'text'] as const) {
+        const chunks = chunk(input, format)
+        expect(chunks.map((c) => c.idx)).toEqual(chunks.map((_, i) => i))
+        for (const c of chunks)
+          expect(c.text.length, `${format} run ${run}`).toBeLessThanOrEqual(
+            MAX_CHARS,
+          )
+        expect(chunks.length).toBeLessThanOrEqual(
+          lines.length + (4 * input.length) / MAX_CHARS + 2,
+        )
+      }
+    }
+  })
+})

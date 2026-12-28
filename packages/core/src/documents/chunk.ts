@@ -63,9 +63,13 @@ type Section = {
   page: number | null
 }
 
-const PAGE_MARKER = /^\[Page (\d+)\]$/
-const SLIDE_MARKER = /^\[Slide (\d+)\]$/
-const SHEET_MARKER = /^\[(.+)\]$/
+/** The page markers `extractDocumentText` writes; the viewer's find reads these same ones. */
+export const PAGE_MARKER = /^\[Page (\d+)\]$/
+export const SLIDE_MARKER = /^\[Slide (\d+)\]$/
+// A sheet name: bracket-free and short (Excel caps it at 31, other writers
+// near 100). A long bracketed row is a row: read as a marker, it would lead
+// every block and leave no room for the rows under it.
+export const SHEET_MARKER = /^\[([^[\]\n]{1,100})\]$/
 
 export function chunk(text: string, format: Format): Array<TextChunk> {
   const clean = text.trim()
