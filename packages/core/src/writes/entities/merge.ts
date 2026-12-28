@@ -256,28 +256,32 @@ export async function mergeEntities(opts: {
     throw new Error('Cannot merge an entity into itself')
 
   return db.transaction(async (tx) => {
-    const winner = (
-      await tx
-        .select({
-          id: entity.id,
-          kind: entity.kind,
-          objectId: entity.objectId,
-          mergedIntoId: entity.mergedIntoId,
-        })
-        .from(entity)
-        .where(eq(entity.id, winnerId))
-    ).at(0)
-    const loser = (
-      await tx
-        .select({
-          id: entity.id,
-          kind: entity.kind,
-          objectId: entity.objectId,
-          mergedIntoId: entity.mergedIntoId,
-        })
-        .from(entity)
-        .where(eq(entity.id, loserId))
-    ).at(0)
+    // One merge at a time, across every pair. Two merges of different pairs
+    // still share rows (a link from one loser to the other, a referrer whose
+    // values name both) and each moves them from what it read, so running
+    // them together loses a move or deadlocks. Merges are rare and a person
+    // starts each one; the wait costs nothing that matters.
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext('entity merge'))`,
+    )
+    // Both rows are read under a row lock, lower id first, so a writer
+    // still holding either one is waited out and the row re-read as it
+    // committed: a side merged meanwhile is refused, never merged into. A
+    // late writer that locks either side waits for this commit, then sees
+    // the redirect.
+    const locked = await tx
+      .select({
+        id: entity.id,
+        kind: entity.kind,
+        objectId: entity.objectId,
+        mergedIntoId: entity.mergedIntoId,
+      })
+      .from(entity)
+      .where(inArray(entity.id, [winnerId, loserId]))
+      .orderBy(entity.id)
+      .for('update')
+    const winner = locked.find((r) => r.id === winnerId)
+    const loser = locked.find((r) => r.id === loserId)
     if (!winner || !loser) throw new Error('Entity not found')
     if (winner.mergedIntoId || loser.mergedIntoId)
       throw new Error('One side is already merged')
