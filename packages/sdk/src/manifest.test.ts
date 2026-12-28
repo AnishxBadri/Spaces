@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { Effect, Schema } from 'effect'
 import { DOMAIN_EVENTS, PORT_NAMES } from './contract.ts'
 import {
+  PLUGIN_ID_MAX_LENGTH,
   ROLES,
   STORAGE_SOURCE_WITHHELD,
   decodeManifest,
@@ -143,8 +144,21 @@ describe('manifestSchema', () => {
       },
     )
 
-    it.each(['apollo', 'google-drive', 'rss2'])('accepts %j', (id) => {
+    it.each([
+      'apollo',
+      'google-drive',
+      'rss2',
+      'a'.repeat(PLUGIN_ID_MAX_LENGTH),
+    ])('accepts %j', (id) => {
       expect(issues({ ...base(), id })).toEqual([])
+    })
+
+    it('refuses an id whose plugin_<id> schema name Postgres would truncate', () => {
+      const id = 'a'.repeat(PLUGIN_ID_MAX_LENGTH + 1)
+      expect(`plugin_${id}`.length).toBeGreaterThan(63)
+      expect(issues({ ...base(), id })).toEqual([
+        expect.stringMatching(/^id: id is at most 56 characters/),
+      ])
     })
   })
 

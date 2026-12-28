@@ -61,6 +61,13 @@ export type PluginRole = (typeof ROLES)[number]
  */
 const PLUGIN_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
 
+/**
+ * The longest id whose `plugin_<id>` schema name fits Postgres's 63-byte
+ * identifier. A longer one is truncated without an error, so two ids
+ * sharing a prefix would share one schema — and one uninstall's drop.
+ */
+export const PLUGIN_ID_MAX_LENGTH = 63 - 'plugin_'.length
+
 /** A job name: the last segment of `plugin.<id>.<job>`, so no dots either. */
 const JOB_NAME = /^[a-z][a-zA-Z0-9]*(?:[-_][a-zA-Z0-9]+)*$/
 
@@ -234,6 +241,9 @@ const manifestFields = Schema.Struct({
     Schema.isPattern(PLUGIN_ID, {
       message:
         'id is lowercase letters, digits and hyphens — no uppercase, and no dots (core.* is reserved for first-party channels)',
+    }),
+    Schema.isMaxLength(PLUGIN_ID_MAX_LENGTH, {
+      message: `id is at most ${PLUGIN_ID_MAX_LENGTH} characters — plugin_<id> is a Postgres schema name, and a longer one is truncated into another plugin's`,
     }),
   ),
   version: Schema.String.check(
