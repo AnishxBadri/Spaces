@@ -205,7 +205,7 @@ function DialogFooter({
       // - The note wraps, never truncates: it is a cost, privacy or
       //   irreversibility line, and a cut one says nothing.
       className={cn(
-        '-mx-4 mt-4 -mb-4 flex min-h-13 flex-row items-center justify-end gap-2 border-t border-rule bg-bone px-4 py-2.5',
+        '-mx-4 mt-4 -mb-4 flex min-h-13 flex-row items-center justify-end gap-2 border-t border-rule bg-bone px-4 py-2',
         className,
       )}
       {...props}
