@@ -17,6 +17,7 @@ import {
 import type { SourceClass } from '@spaces/db/schema'
 import type { RelationHalf } from '@spaces/core/writes/read/relations'
 import type { Tx } from '@spaces/core/writes/attributes/values'
+import { lockSpaceTree } from '@spaces/core/writes/entities/space'
 import { ServerQueryFailed, serverQueryFailed, serverQueryIn } from './query'
 
 const serverQuery = serverQueryIn('records')
@@ -120,6 +121,9 @@ const insertSpaceRowProgram = Effect.fn('insertSpaceRowProgram')(function* (
 ) {
   let parentPath: string | null = null
   if (parentId) {
+    // The child's path is built from the parent's, so no move may rewrite
+    // the parent's between this read and the commit.
+    yield* serverQuery(() => lockSpaceTree(tx), 'saveSpace')
     const parent = (yield* serverQuery(
       () =>
         tx

@@ -34,6 +34,12 @@ export class TermWriteFailed extends Schema.TaggedError<TermWriteFailed>()(
   override message = FAILURE_LINES.saveTerm
 }
 
+/** The term was deleted before, or while, it was edited. */
+export class TermNotFound extends Schema.TaggedError<TermNotFound>()(
+  'TermNotFound',
+  { message: Schema.String },
+) {}
+
 export type TermInput = {
   name: string
   aliases: Array<string>
@@ -157,13 +163,23 @@ export const createTermProgram = Effect.fn('createTermProgram')(function* (
 /**
  * A changed definition supersedes the live line through the standing-line
  * writer, as `actorId`; an unchanged one writes nothing.
+ * - The term row is locked first; a term already gone fails `TermNotFound`,
+ *   so an edit never answers saved for a deleted term.
  */
 export const updateTermProgram = Effect.fn('updateTermProgram')(function* (
   actorId: string,
   patch: TermPatch,
-): Effect.fn.Return<{ ok: true }, TermWriteFailed> {
-  yield* write(() =>
+): Effect.fn.Return<{ ok: true }, TermWriteFailed | TermNotFound> {
+  const found = yield* write(() =>
     db.transaction(async (tx) => {
+      const held = (
+        await tx
+          .select({ id: term.entityId })
+          .from(term)
+          .where(eq(term.entityId, patch.id))
+          .for('update')
+      ).at(0)
+      if (held === undefined) return false
       const fields = {
         ...(patch.name ? { name: patch.name } : {}),
         ...(patch.aliases ? { aliases: patch.aliases } : {}),
@@ -181,7 +197,10 @@ export const updateTermProgram = Effect.fn('updateTermProgram')(function* (
       }
       // A patch without aliases leaves them — and their rows — alone.
       if (patch.aliases) await syncTermAliases(tx, patch.id, patch.aliases)
+      return true
     }),
   )
+  if (!found)
+    return yield* new TermNotFound({ message: 'This term was deleted.' })
   return { ok: true }
 })

@@ -39,6 +39,22 @@ type Node = {
 
 export type Automaton = { nodes: Array<Node>; empty: boolean }
 
+/**
+ * Lowercase one code unit at a time, keeping a unit whose lowercase is longer
+ * ("İ" lowers to two), so the result indexes exactly like the input and match
+ * offsets land on the original string. Patterns and haystack share it.
+ */
+function lowerPerUnit(text: string): Array<string> {
+  // split('') yields code units, where for-of would yield code points.
+  return text.split('').map((unit) => {
+    const lowered = unit.toLowerCase()
+    // A whole-string lowercase writes a word-final sigma as "ς"; one unit
+    // alone always lowers to "σ", so both fold to "σ" to stay equal.
+    if (lowered === 'ς') return 'σ'
+    return lowered.length === 1 ? lowered : unit
+  })
+}
+
 function node(): Node {
   return { next: new Map(), fail: 0, out: [] }
 }
@@ -47,9 +63,11 @@ export function buildAutomaton(patterns: Array<Pattern>): Automaton {
   const nodes: Array<Node> = [node()]
 
   for (const p of patterns) {
-    const text = p.text.trim().toLowerCase()
-    if (!text) continue
+    const text = lowerPerUnit(p.text.trim())
+    if (text.length === 0) continue
     let cur = 0
+    // By code unit, as findMatches walks the haystack, so a pattern's length
+    // and edges count the same units the scan does.
     for (const ch of text) {
       let nxt = nodes[cur].next.get(ch)
       if (nxt === undefined) {
@@ -97,13 +115,10 @@ export function findMatches(
   haystack: string,
 ): Array<Match> {
   if (automaton.empty || !haystack) return []
-  const lower = haystack.toLowerCase()
+  const lower = lowerPerUnit(haystack)
   const raw: Array<Match> = []
 
   let cur = 0
-  // Index by code unit so offsets map back onto the original string. The
-  // automaton is built from code points, so this only diverges on astral
-  // characters, which cannot appear inside a word anyway.
   for (let i = 0; i < lower.length; i++) {
     const ch = lower[i]
     while (cur !== 0 && !automaton.nodes[cur].next.has(ch)) {

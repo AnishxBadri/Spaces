@@ -1,5 +1,5 @@
 import { Effect } from 'effect'
-import { and, eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@spaces/db'
 import {
@@ -20,6 +20,7 @@ import {
   SeededRootHasChildren,
   SpaceSlugCollision,
   archiveSpaceProgram,
+  lockSpaceTree,
   moveSpaceProgram,
   restoreSpaceProgram,
   spaceWriteMessage,
@@ -420,6 +421,204 @@ describe('move', () => {
     await Effect.runPromise(moveSpaceProgram(me, { id: dead, parentId: b }))
     expect((await spaceRow(dead)).archivedAt).not.toBeNull()
     expect((await spaceRow(dead)).parentId).toBe(b)
+  })
+})
+
+describe('concurrent moves', () => {
+  /** A move's outcome without rejecting, so a refusal can sit beside a success. */
+  const settle = (id: string, parentId: string | null) =>
+    Effect.runPromise(Effect.result(moveSpaceProgram(me, { id, parentId })))
+
+  /**
+   * Every row's path is its parent's path plus its slug, and walking up from
+   * any row reaches a root within `ids.length` hops — no cycle.
+   */
+  async function expectTreeHolds(ids: Array<string>) {
+    const rows = new Map(
+      await Promise.all(
+        ids.map(async (id) => [id, await spaceRow(id)] as const),
+      ),
+    )
+    for (const [id, row] of rows) {
+      const parent = row.parentId === null ? null : rows.get(row.parentId)
+      if (parent === undefined) throw new Error(`${id} left the set`)
+      expect(row.path).toBe(
+        parent === null ? row.slug : `${parent.path}.${row.slug}`,
+      )
+      let at: string | null = id
+      let hops = 0
+      while (at !== null && hops <= ids.length) {
+        at = rows.get(at)?.parentId ?? null
+        hops++
+      }
+      expect(at).toBeNull()
+    }
+  }
+
+  it('lets exactly one of two crossing moves through and refuses the other', async () => {
+    const names = [
+      ['Hypersonics', 'Scramjets'],
+      ['Batteries', 'Solid-state'],
+      ['Biofoundries', 'Cell lines'],
+      ['Geothermal', 'Deep drilling'],
+      ['Desalination', 'Membranes'],
+      ['Optics', 'Lidar'],
+      ['Agritech', 'Vertical farms'],
+      ['Mining', 'Asteroids'],
+    ] as const
+    for (const [left, right] of names) {
+      const a = await aSpace(left)
+      const b = await aSpace(right)
+
+      const outcomes = await Promise.all([settle(a, b), settle(b, a)])
+
+      const moved = outcomes.filter(
+        (o) => o._tag === 'Success' && o.success.moved,
+      )
+      const refused = outcomes.filter(
+        (o) => o._tag === 'Failure' && o.failure instanceof MoveUnderSelf,
+      )
+      expect([moved.length, refused.length]).toEqual([1, 1])
+      await expectTreeHolds([a, b])
+    }
+  })
+
+  /**
+   * Resolves once `move` has settled, or once another session of this
+   * database is queued on a lock: then the move cannot finish before the
+   * caller commits, whatever the timing.
+   */
+  async function settledOrQueued(move: Promise<unknown>) {
+    const state = { done: false }
+    void move.then(() => (state.done = true))
+    for (;;) {
+      if (state.done) return
+      const queued = await db.execute(
+        sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`,
+      )
+      if (queued.rows.length > 0) return
+      await new Promise((r) => setTimeout(r, 5))
+    }
+  }
+
+  it('gives a space created under a moving parent the parent’s new path', async () => {
+    for (const [a, b, c, d] of [
+      ['Robotics', 'Automation', 'Grippers', 'Soft grippers'],
+      ['Aerospace', 'Defence', 'Drones', 'Swarms'],
+      ['Climate', 'Carbon', 'Capture', 'Direct air'],
+    ] as const) {
+      const from = await aSpace(a)
+      const to = await aSpace(b)
+      const parent = await aSpace(c, from)
+      let move: ReturnType<typeof settle> | undefined
+      const child = await db.transaction(async (tx) => {
+        const id = await createSpaceRow(`${d} ${tag()}`, parent, me, tx)
+        move = settle(parent, to)
+        await settledOrQueued(move)
+        return id
+      })
+      const outcome = await move
+      expect(outcome?._tag).toBe('Success')
+      await expectTreeHolds([from, to, parent, child])
+    }
+  })
+
+  it('archives and restores the whole subtree of a space moved while the write waits', async () => {
+    for (const op of ['archive', 'restore'] as const) {
+      const to = await aSpace('Semiconductors')
+      const head = await aSpace('Lithography')
+      const child = await aSpace('EUV', head)
+      if (op === 'restore')
+        await Effect.runPromise(archiveSpaceProgram(me, head))
+      const program =
+        op === 'archive' ? archiveSpaceProgram : restoreSpaceProgram
+      let write: Promise<unknown> | undefined
+      // A move, by hand, so its locks stay held while the write starts.
+      await db.transaction(async (tx) => {
+        await lockSpaceTree(tx)
+        const from = (await spaceRow(head)).path
+        const under = (await spaceRow(to)).path
+        await tx.execute(
+          sql`update space set path = ${under}::ltree || path where path <@ ${from}::ltree`,
+        )
+        await tx
+          .update(space)
+          .set({ parentId: to })
+          .where(eq(space.entityId, head))
+        write = Effect.runPromise(Effect.result(program(me, head)))
+        await settledOrQueued(write)
+      })
+      const outcome = await write
+      const empty = await db
+        .select({ id: activity.id })
+        .from(activity)
+        .where(
+          and(
+            eq(activity.subjectEntityId, head),
+            sql`${activity.meta} ->> 'spaces' = '0'`,
+          ),
+        )
+      expect(empty, op).toEqual([])
+      expect(outcome, op).toMatchObject({ _tag: 'Success' })
+      await expectTreeHolds([to, head, child])
+      for (const id of [head, child]) {
+        const { archivedAt } = await spaceRow(id)
+        if (op === 'archive') expect(archivedAt, op).toBeInstanceOf(Date)
+        else expect(archivedAt, op).toBeNull()
+      }
+    }
+  })
+
+  it('refuses a seeded root that gains a child while its archive waits', async () => {
+    const root = await aSpace('Seeded root')
+    await db
+      .update(space)
+      .set({ isSeeded: true })
+      .where(eq(space.entityId, root))
+    let write: Promise<unknown> | undefined
+    const child = await db.transaction(async (tx) => {
+      const id = await createSpaceRow(`Seeded child ${tag()}`, root, me, tx)
+      write = Effect.runPromise(Effect.result(archiveSpaceProgram(me, root)))
+      await settledOrQueued(write)
+      return id
+    })
+    const outcome = await write
+    expect(outcome).toMatchObject({ _tag: 'Failure' })
+    expect((await spaceRow(root)).archivedAt).toBeNull()
+    expect((await spaceRow(child)).archivedAt).toBeNull()
+  })
+
+  it('keeps every path matching its parents under any two moves at once', async () => {
+    type Who = 'a' | 'b' | 'c'
+    const who: Array<Who> = ['a', 'b', 'c']
+    const moves = who.flatMap((mover) =>
+      [null, ...who.filter((w) => w !== mover)].map(
+        (target) => ({ mover, target }) as const,
+      ),
+    )
+    const pairs = moves.flatMap((first, i) =>
+      moves.filter((_, j) => j !== i).map((second) => [first, second] as const),
+    )
+    expect(pairs).toHaveLength(72)
+
+    for (const pair of pairs) {
+      const a = await aSpace('Fintech')
+      const ids: Record<Who, string> = {
+        a,
+        b: await aSpace('Payments', a),
+        c: await aSpace('Insurtech'),
+      }
+      const outcomes = await Promise.all(
+        pair.map((m) =>
+          settle(ids[m.mover], m.target === null ? null : ids[m.target]),
+        ),
+      )
+      for (const o of outcomes) {
+        if (o._tag === 'Failure')
+          expect(o.failure).toBeInstanceOf(MoveUnderSelf)
+      }
+      await expectTreeHolds([ids.a, ids.b, ids.c])
+    }
   })
 })
 

@@ -239,3 +239,26 @@ describe('term definition lines', () => {
     expect(await d.page(id)).toBe('')
   })
 })
+
+describe('editing a term that is gone', () => {
+  it('refuses every kind of edit and writes nothing', async () => {
+    const d = await deps()
+    const { deleteTermProgram } = await import('./delete')
+    const { id } = await d.create('Burn multiple', [])
+    await Effect.runPromise(deleteTermProgram(id))
+
+    for (const patch of [
+      { id, name: 'Burn ratio' },
+      { id, aliases: ['BM'] },
+      { id, definitionMd: 'Net burn over net new ARR.' },
+      { id, spaceId: null },
+    ]) {
+      await expect(d.update(patch), JSON.stringify(patch)).rejects.toThrow(
+        'This term was deleted.',
+      )
+    }
+    expect(await d.termRow(id)).toBeUndefined()
+    expect(await d.aliasRows(id)).toEqual([])
+    expect(await d.definitions(id)).toEqual([])
+  })
+})
