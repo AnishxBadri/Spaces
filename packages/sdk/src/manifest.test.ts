@@ -415,6 +415,27 @@ describe('manifestSchema', () => {
       expect(issues(m)).toEqual([])
     })
 
+    it('refuses a second action under an id already taken', () => {
+      const m = base()
+      m.jobs.enrichPerson = { trigger: 'action', uses: ['Facts'] }
+      expect(
+        issues({
+          ...m,
+          actions: [
+            { id: 'enrich', label: 'Enrich', on: 'company', job: 'enrich' },
+            {
+              id: 'enrich',
+              label: 'Enrich',
+              on: 'person',
+              job: 'enrichPerson',
+            },
+          ],
+        }),
+      ).toEqual([
+        'actions.1.id: action id enrich is already taken — each action needs its own',
+      ])
+    })
+
     it('refuses an action naming a job whose trigger is not action', () => {
       const m = base()
       m.jobs.sync = {

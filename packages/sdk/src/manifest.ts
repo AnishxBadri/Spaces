@@ -492,7 +492,16 @@ const crossChecks = (m: ManifestFields): Array<Schema.FilterIssue> => {
         ? 'a plugin with a webhook job needs ingress'
         : 'ingress is only for a plugin with a webhook job',
     )
+  // The host finds an action by its id, so a second one under the same id
+  // could never be pressed.
+  const actionIds = new Set<string>()
   m.actions?.forEach((action, i) => {
+    if (actionIds.has(action.id))
+      add(
+        ['actions', i, 'id'],
+        `action id ${action.id} is already taken — each action needs its own`,
+      )
+    actionIds.add(action.id)
     action.answers?.forEach((key, k) => {
       const entry = isVocabularyKey(key) ? ENRICHMENT_VOCABULARY[key] : null
       if (entry !== null && entry.kind !== action.on)
