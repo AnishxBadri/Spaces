@@ -14,6 +14,8 @@ import { canReadNoteSql } from '@spaces/core/writes/read/can-read-sql'
  * private note's title or a private file's name, as an entity or as the
  * name its line kept, is the author's alone; a line whose object is gone
  * keeps the name it was written with, as History does.
+ * - A `document.deleted` line has no object left to ask, so it prints the
+ *   name its writer kept, private or not; the writer decides.
  */
 export const workspaceActivityProgram = Effect.fn('workspaceActivity')(
   function* (viewer: { id: string }) {

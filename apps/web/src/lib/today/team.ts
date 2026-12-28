@@ -41,9 +41,8 @@ const PHRASES: Record<string, string> = {
   'note.unfiled': 'unfiled a note from',
   'note.kind_changed': 'changed the kind of',
   'note.visibility_changed': 'changed who reads',
-  'document.arrived': 'received a file on',
-  'document.kind_changed': 'changed a file on',
-  'document.reclassified': 'changed a file on',
+  'document.kind_changed': 'changed the kind of',
+  'document.reclassified': 'reclassified',
   'entity.merged': 'merged',
   'entity.enriched': 'enriched',
   'interaction.call': 'logged a call with',
@@ -71,6 +70,8 @@ function phraseOf(e: TeamEntry): string {
   // Filed to no record or to several, the file is its own line's subject.
   if (e.verb === 'document.filed' && e.subjectKind === 'document')
     return `added ${file}`
+  // A dedupe's arrival is written on the file's own stream.
+  if (e.verb === 'document.arrived') return `received ${subject} again`
   if (e.verb === 'document.refiled' && e.action === 'unfiled')
     return `took ${file} off ${subject}`
   if (e.verb === 'document.filed' || e.verb === 'document.refiled')

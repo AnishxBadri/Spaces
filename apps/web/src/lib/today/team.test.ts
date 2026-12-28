@@ -84,4 +84,23 @@ describe('teamLine', () => {
       'Anika Rao filed a file under Exponent',
     )
   })
+
+  it('reads a file’s own changes as acting on the file', () => {
+    const file = { subjectName: 'deck.pdf', subjectKind: 'document' }
+    expect(teamLine(entry({ ...file, verb: 'document.arrived' }))).toBe(
+      'Anika Rao received deck.pdf again',
+    )
+    expect(teamLine(entry({ ...file, verb: 'document.kind_changed' }))).toBe(
+      'Anika Rao changed the kind of deck.pdf',
+    )
+    expect(
+      teamLine(
+        entry({
+          verb: 'document.reclassified',
+          subjectName: null,
+          subjectKind: 'document',
+        }),
+      ),
+    ).toBe('Anika Rao reclassified a file')
+  })
 })
