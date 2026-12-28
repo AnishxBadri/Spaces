@@ -45,6 +45,12 @@ import type { JobDef } from '../run-job'
  *   holds text goes back to 'done' as it stands, one without text ends
  *   'failed' (JobPermanent); either only while the row is still remote on
  *   the same bytes, as a revision's own job owns a row moved off them
+ * - store unavailable → JobRetryable; the final attempt tries once to write
+ *   'failed' (`markStuck`), so text the store refuses every time never
+ *   leaves the row 'pending'. It lands only on a row still pending on the
+ *   same bytes, and a store too far gone to take it still ends JobRetryable.
+ *   A remote row holding text is the exception: 'failed' would hide text it
+ *   cannot read again, so it waits pending for "read again"
  * - a terminal write names the digest of the bytes it read and lands only
  *   while the row still names them (or names none); a row moved to other
  *   bytes, or gone, ends the job quietly, as the revision's job owns it
@@ -72,7 +78,15 @@ export interface DocumentForExtraction {
 /** The store read failed — Postgres or the blob backend, not the document. */
 export class StoreUnavailable extends Schema.TaggedError<StoreUnavailable>()(
   'StoreUnavailable',
-  { operation: Schema.String, message: Schema.String },
+  {
+    operation: Schema.String,
+    message: Schema.String,
+    /**
+     * The digest of the bytes the operation was about, so a final-attempt
+     * 'failed' lands only on a row still naming them; null before any were read.
+     */
+    sha: Schema.NullOr(Schema.String),
+  },
 ) {}
 
 /** The blob is not readable right now. May well be next attempt. */
@@ -120,6 +134,7 @@ export const mailBytesOf = Effect.fn('extractDocument.mailBytes')(function* (
         new StoreUnavailable({
           operation: 'mailBytes',
           message: causeText(e.cause),
+          sha: null,
         }),
     ),
   )
@@ -196,6 +211,18 @@ export class ExtractionStore extends Context.Service<
       reason: string,
     ) => Effect.Effect<boolean, StoreUnavailable>
     /**
+     * The final attempt's last word after the store refused a write: 'failed'
+     * with `reason`, landing only on a row still 'pending', still naming
+     * `sha` when one is given, and not a `remote` row that holds text (whose
+     * bytes are gone, so its text could not be read again). True when a row
+     * took it.
+     */
+    readonly markStuck: (
+      documentId: string,
+      sha: string | null,
+      reason: string,
+    ) => Effect.Effect<boolean, StoreUnavailable>
+    /**
      * Settles a pending `remote` row without reading anything: lands only
      * while the row is still remote, names `sha`, is pending, and holds text
      * exactly when the verdict is 'done'; true when a row took it.
@@ -243,6 +270,7 @@ export class ExtractionStore extends Context.Service<
             new StoreUnavailable({
               operation: 'read',
               message: causeText(err),
+              sha: null,
             }),
         }),
       bytes: (blobSha) =>
@@ -291,6 +319,7 @@ export class ExtractionStore extends Context.Service<
             new StoreUnavailable({
               operation: 'markExtracted',
               message: causeText(err),
+              sha,
             }),
         }),
       markFailed: (documentId, sha, status, reason) =>
@@ -315,6 +344,39 @@ export class ExtractionStore extends Context.Service<
             new StoreUnavailable({
               operation: 'markFailed',
               message: causeText(err),
+              sha,
+            }),
+        }),
+      markStuck: (documentId, sha, reason) =>
+        Effect.tryPromise({
+          try: async () => {
+            const wrote = await db
+              .update(document)
+              .set({
+                extractionStatus: 'failed',
+                extractionError: reason.slice(0, 500),
+                extractedAt: new Date(),
+              })
+              .where(
+                and(
+                  sha === null
+                    ? eq(document.entityId, documentId)
+                    : stillNames(documentId, sha),
+                  eq(document.extractionStatus, 'pending'),
+                  or(
+                    eq(document.bytesState, 'stored'),
+                    isNull(document.extractedText),
+                  ),
+                ),
+              )
+              .returning({ id: document.entityId })
+            return wrote.length > 0
+          },
+          catch: (err) =>
+            new StoreUnavailable({
+              operation: 'markStuck',
+              message: causeText(err),
+              sha,
             }),
         }),
       settleUnread: (documentId, sha, verdict) =>
@@ -348,6 +410,7 @@ export class ExtractionStore extends Context.Service<
             new StoreUnavailable({
               operation: 'settleUnread',
               message: causeText(err),
+              sha,
             }),
         }),
       // The one call site of `onDocumentExtracted`; a lane that runs after
@@ -573,6 +636,46 @@ const onBlobUnreadable = Effect.fn('extractDocument.onBlobUnreadable')(
   },
 )
 
+/** What a row the store would not settle shows; "extract again" retries it. */
+export const STUCK_REASON =
+  'Its text could not be saved after several attempts. Extract it again to retry.'
+
+/**
+ * A store failure is retried, but the final attempt tries once to write
+ * 'failed': a store that refuses this row's own text every time would
+ * otherwise leave it 'pending' for good. The store's message stays in the
+ * job's reason; the row gets a plain one, as `extraction_error` is shown in
+ * the app. A store that cannot take even that write ends JobRetryable all
+ * the same.
+ */
+const onStoreUnavailable = Effect.fn('extractDocument.onStoreUnavailable')(
+  function* (documentId: string, err: StoreUnavailable) {
+    const ctx = yield* JobContext
+    const retry = new JobRetryable({
+      reason: `document store unavailable during ${err.operation}: ${err.message}`,
+    })
+    if (!ctx.isFinalAttempt) return yield* retry
+    const store = yield* ExtractionStore
+    const wrote = yield* store
+      .markStuck(documentId, err.sha, STUCK_REASON)
+      .pipe(
+        Effect.catchTag('StoreUnavailable', (again) =>
+          Effect.sync(() => {
+            console.warn(
+              `[worker] ${documentId}: left pending, the store took no failure either: ${again.message}`,
+            )
+            return false
+          }),
+        ),
+      )
+    if (wrote)
+      console.warn(
+        `[worker] failed ${documentId}: store refused ${err.operation} on the last attempt: ${err.message}`,
+      )
+    return yield* retry
+  },
+)
+
 export const extractDocument: JobDef<ExtractDocumentData, ExtractionStore> = {
   name: QUEUES.extractDocument,
   schema: extractDocumentData,
@@ -590,12 +693,9 @@ export const extractDocument: JobDef<ExtractDocumentData, ExtractionStore> = {
       Effect.catchTag('BlobUnreadable', (err) =>
         onBlobUnreadable(data.documentId, err),
       ),
-      Effect.catchTag(
-        'StoreUnavailable',
-        (err) =>
-          new JobRetryable({
-            reason: `document store unavailable during ${err.operation}: ${err.message}`,
-          }),
+      // Last: a store failure inside either handler above lands here too.
+      Effect.catchTag('StoreUnavailable', (err) =>
+        onStoreUnavailable(data.documentId, err),
       ),
     ),
 }
