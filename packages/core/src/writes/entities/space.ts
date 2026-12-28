@@ -101,22 +101,6 @@ export const archiveSpaceProgram = Effect.fn('archiveSpaceProgram')(function* (
   if (head.archivedAt) {
     return { archivedAt: head.archivedAt.toISOString(), spaces: 0 }
   }
-  if (head.isSeeded && head.parentId === null) {
-    const children = yield* query(() =>
-      db
-        .select({ n: sql<number>`count(*)::int` })
-        .from(space)
-        .where(and(eq(space.parentId, id), isNull(space.archivedAt)))
-        .then((rows) => rows.at(0)?.n ?? 0),
-    )
-    if (children > 0) {
-      return yield* new SeededRootHasChildren({
-        id,
-        children,
-        message: `${head.name} is a seeded root with ${children} live subspace${children === 1 ? '' : 's'}; archive those first`,
-      })
-    }
-  }
   const archived = yield* query(() =>
     db.transaction(async (tx) => {
       // The subtree is found by path, so the path is read under the tree
@@ -126,6 +110,16 @@ export const archiveSpaceProgram = Effect.fn('archiveSpaceProgram')(function* (
       const live = await selectSpace(tx, id)
       if (!live) return null
       if (live.archivedAt) return { archivedAt: live.archivedAt, spaces: 0 }
+      // Counted under the lock, so a child moved or created in meanwhile
+      // is counted rather than archived with the root.
+      if (live.isSeeded && live.parentId === null) {
+        const children = await tx
+          .select({ n: sql<number>`count(*)::int` })
+          .from(space)
+          .where(and(eq(space.parentId, id), isNull(space.archivedAt)))
+          .then((rows) => rows.at(0)?.n ?? 0)
+        if (children > 0) return { seededChildren: children, name: live.name }
+      }
       const rows = await tx
         .update(space)
         .set({ archivedAt: sql`date_trunc('milliseconds', now())` })
@@ -148,6 +142,14 @@ export const archiveSpaceProgram = Effect.fn('archiveSpaceProgram')(function* (
     }),
   )
   if (!archived) return yield* notFound(id)
+  if ('seededChildren' in archived) {
+    const { seededChildren: children, name } = archived
+    return yield* new SeededRootHasChildren({
+      id,
+      children,
+      message: `${name} is a seeded root with ${children} live subspace${children === 1 ? '' : 's'}; archive those first`,
+    })
+  }
   return {
     archivedAt: archived.archivedAt.toISOString(),
     spaces: archived.spaces,

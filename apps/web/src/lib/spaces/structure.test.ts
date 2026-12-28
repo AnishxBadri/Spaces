@@ -569,6 +569,25 @@ describe('concurrent moves', () => {
     }
   })
 
+  it('refuses a seeded root that gains a child while its archive waits', async () => {
+    const root = await aSpace('Seeded root')
+    await db
+      .update(space)
+      .set({ isSeeded: true })
+      .where(eq(space.entityId, root))
+    let write: Promise<unknown> | undefined
+    const child = await db.transaction(async (tx) => {
+      const id = await createSpaceRow(`Seeded child ${tag()}`, root, me, tx)
+      write = Effect.runPromise(Effect.result(archiveSpaceProgram(me, root)))
+      await settledOrQueued(write)
+      return id
+    })
+    const outcome = await write
+    expect(outcome).toMatchObject({ _tag: 'Failure' })
+    expect((await spaceRow(root)).archivedAt).toBeNull()
+    expect((await spaceRow(child)).archivedAt).toBeNull()
+  })
+
   it('keeps every path matching its parents under any two moves at once', async () => {
     type Who = 'a' | 'b' | 'c'
     const who: Array<Who> = ['a', 'b', 'c']
