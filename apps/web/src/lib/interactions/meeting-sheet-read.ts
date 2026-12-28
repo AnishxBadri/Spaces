@@ -1,5 +1,6 @@
 import { Effect } from 'effect'
 import { and, desc, eq, inArray, isNull, lt, lte, ne, sql } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
 import { db } from '@spaces/db'
 import {
   accountConnection,
@@ -15,7 +16,10 @@ import { user as member } from '@spaces/db/schema/auth'
 import type { MeetingMeta } from '@spaces/db/schema/interactions'
 import { canRead } from '@spaces/core/read-policy'
 import { emailListing } from '@spaces/core/interactions/email-listing'
-import { noteWidenedSql } from '@spaces/core/writes/read/can-read-sql'
+import {
+  canReadNoteSql,
+  noteWidenedSql,
+} from '@spaces/core/writes/read/can-read-sql'
 import { normalizeEmail } from '@spaces/sdk/identity'
 import { MeetingReadFailed, meetingDetailProgram } from './meeting-read'
 import type { MeetingDetail, MeetingNotFound } from './meeting-read'
@@ -49,6 +53,13 @@ export const RECENT_ROWS = 3
 
 /** How far back `Recent` reads before it picks: enough to fold a thread. */
 const RECENT_READ = 20
+
+/**
+ * The entity `canReadNoteSql` reads as `e`: an interaction's body note, or
+ * the tagged note itself. Gating in SQL is what lets each `limit` count only
+ * rows the reader may read.
+ */
+const gated = alias(entity, 'e')
 
 const cancelledSql = sql`coalesce(${interaction.meta} ->> 'status', '') = 'cancelled'`
 
@@ -273,11 +284,15 @@ const recentOf = (
                 interaction,
                 eq(interaction.id, interactionEntity.interactionId),
               )
+              // No body note leaves `e` null, which the predicate reads as
+              // readable.
+              .leftJoin(gated, eq(gated.id, interaction.noteId))
               .where(
                 and(
                   inArray(interactionEntity.entityId, [...recordIds]),
                   ne(interaction.id, meetingId),
                   lte(interaction.occurredAt, sql`now()`),
+                  canReadNoteSql(reader.id),
                 ),
               )
               .orderBy(desc(interaction.occurredAt))
@@ -292,23 +307,24 @@ const recentOf = (
                 visibility: note.visibility,
                 authorId: note.authorId,
                 widened: noteWidenedSql(reader.id),
-                createdAt: entity.createdAt,
+                createdAt: gated.createdAt,
               })
               .from(link)
               .innerJoin(note, eq(note.entityId, link.fromEntityId))
-              .innerJoin(entity, eq(entity.id, note.entityId))
+              .innerJoin(gated, eq(gated.id, note.entityId))
               .where(
                 and(
                   inArray(link.toEntityId, [...recordIds]),
                   eq(link.relation, 'tagged_in'),
-                  isNull(entity.mergedIntoId),
+                  isNull(gated.mergedIntoId),
+                  canReadNoteSql(reader.id),
                   // A write-up or a meeting's own notes arrive with their
                   // interaction's row, not as a note of their own.
                   sql`not exists (select 1 from ${interaction} wi where wi.note_id = ${note.entityId})`,
                   sql`not exists (select 1 from ${interactionNote} wn where wn.note_id = ${note.entityId})`,
                 ),
               )
-              .orderBy(desc(entity.createdAt))
+              .orderBy(desc(gated.createdAt))
               .limit(RECENT_ROWS),
           ),
         ])
