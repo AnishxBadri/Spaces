@@ -47,6 +47,56 @@ describe('fmtMoney with a code Intl refuses', () => {
   )
 })
 
+describe('fmtMoney compact at a unit boundary', () => {
+  it.each([
+    [999_949, '$999.9K'],
+    [999_950, '$1M'],
+    [999_999, '$1M'],
+    [999_999_999, '$1B'],
+    [999.4, '$999'],
+    [999.5, '$1K'],
+    [999.6, '$1K'],
+    [-999_950, '-$1M'],
+    [1_000, '$1K'],
+    [1_000_000, '$1M'],
+  ])('prints %d as %s', (amount, expected) => {
+    expect(fmtMoney(amount, 'USD', { compact: true })).toBe(expected)
+  })
+
+  const unitSize: Record<string, number> = { '': 1, K: 1e3, M: 1e6, B: 1e9 }
+  const near = [0.999, 0.9994, 0.9995, 0.9999, 1, 1.0001, 1.04, 1.05]
+  const boundaries = [1e3, 1e6, 1e9].flatMap((u) => near.map((f) => u * f))
+  const ordinary = [0, 0.4, 7, 42.5, 512, 1_234, 87_650, 3_210_000, 4.5e10]
+  const amounts = [...boundaries, ...ordinary].flatMap((a) => [a, -a])
+
+  it('never prints four digits in a unit that has one above it', () => {
+    for (const amount of amounts) {
+      const out = fmtMoney(amount, 'USD', { compact: true })
+      const match = /^-?\$([\d.]+)([KMB]?)$/.exec(out)
+      expect(match, `${amount} → ${out}`).not.toBeNull()
+      const figure = Number(match?.[1])
+      const unit = match?.[2] ?? ''
+      if (unit !== 'B') expect(figure, `${amount} → ${out}`).toBeLessThan(1000)
+    }
+  })
+
+  it('prints a rounding of the amount, not a different number', () => {
+    for (const amount of amounts) {
+      const out = fmtMoney(amount, 'USD', { compact: true })
+      const match = /^-?\$([\d.]+)([KMB]?)$/.exec(out)
+      const unit = match?.[2] ?? ''
+      const size = unitSize[unit] ?? Number.NaN
+      const printed = Number(match?.[1]) * size
+      // A plain figure rounds to the whole unit; a lettered one to a tenth.
+      const tolerance = unit === '' ? 0.5 : 0.06 * size
+      expect(
+        Math.abs(printed - Math.abs(amount)),
+        `${amount} → ${out}`,
+      ).toBeLessThanOrEqual(tolerance)
+    }
+  })
+})
+
 describe('fmtMoney never throws', () => {
   const codes = [
     'USD',
