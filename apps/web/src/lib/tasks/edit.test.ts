@@ -76,3 +76,60 @@ describe('editTaskProgram', () => {
     )
   })
 })
+
+describe('setTaskDoneProgram', () => {
+  it('keeps the first close time over every sequence of done and reopen', async () => {
+    const { db } = await import('@spaces/db')
+    const { user } = await import('@spaces/db/schema/auth')
+    const { task } = await import('@spaces/db/schema/tasks')
+    const { eq } = await import('drizzle-orm')
+    const { createTaskProgram } = await import('./create')
+    const { setTaskDoneProgram } = await import('./edit')
+
+    const actor = (await db.select({ id: user.id }).from(user).limit(1)).at(0)
+    if (!actor) throw new Error('seed is missing its user')
+    const doneAt = async (id: string) =>
+      (
+        await db
+          .select({ doneAt: task.doneAt })
+          .from(task)
+          .where(eq(task.id, id))
+      ).at(0)?.doneAt ?? null
+
+    const sequences: Array<Array<boolean>> = [[]]
+    for (let len = 1; len <= 4; len++)
+      for (const prefix of sequences.filter((s) => s.length === len - 1))
+        for (const done of [true, false]) sequences.push([...prefix, done])
+
+    for (const seq of sequences) {
+      const { id } = await Effect.runPromise(
+        createTaskProgram({
+          content: `Chase the Halden Labs term sheet ${seq.join(' ')}`,
+          dueDate: null,
+          assigneeId: actor.id,
+          createdBy: actor.id,
+          entityIds: [],
+        }),
+      )
+      let closedAt: Date | null = null
+      for (const done of seq) {
+        await Effect.runPromise(setTaskDoneProgram(id, done))
+        const now = await doneAt(id)
+        const label = `${seq.join(',')} at ${String(done)}`
+        if (!done) expect(now, label).toBeNull()
+        else if (closedAt !== null) expect(now, label).toEqual(closedAt)
+        else expect(now, label).toBeInstanceOf(Date)
+        closedAt = now
+        // Space the calls apart, so a re-close that moved the time shows.
+        await new Promise((r) => setTimeout(r, 2))
+      }
+    }
+  })
+
+  it('refuses a task that is gone', async () => {
+    const { setTaskDoneProgram } = await import('./edit')
+    await expect(
+      Effect.runPromise(setTaskDoneProgram(randomUUID(), true)),
+    ).rejects.toThrow('Task not found')
+  })
+})

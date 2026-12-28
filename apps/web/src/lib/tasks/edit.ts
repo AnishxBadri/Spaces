@@ -1,6 +1,6 @@
 import { Effect, Schema } from 'effect'
 import { FAILURE_LINES } from '#/lib/failures'
-import { and, eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { task, taskEntity } from '@spaces/db/schema/tasks'
 import { user } from '@spaces/db/schema/auth'
@@ -44,6 +44,24 @@ export const setTaskDueProgram = Effect.fn('setTaskDueProgram')(function* (
     db
       .update(task)
       .set({ dueDate })
+      .where(eq(task.id, id))
+      .returning({ id: task.id }),
+  )
+  return yield* updated(rows)
+})
+
+/**
+ * Close or reopen a task. Closing a closed task keeps its first close time,
+ * so a second "done" never moves it to another day's band.
+ */
+export const setTaskDoneProgram = Effect.fn('setTaskDoneProgram')(function* (
+  id: string,
+  done: boolean,
+) {
+  const rows = yield* query(() =>
+    db
+      .update(task)
+      .set({ doneAt: done ? sql`coalesce(${task.doneAt}, now())` : null })
       .where(eq(task.id, id))
       .returning({ id: task.id }),
   )

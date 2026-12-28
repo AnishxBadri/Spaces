@@ -133,25 +133,11 @@ export const listEntityTasks = createServerFn()
     return { ...read, readerId: u.id }
   })
 
-const setTaskDoneProgram = Effect.fn('setTaskDoneProgram')(function* (
-  id: string,
-  done: boolean,
-) {
-  yield* serverQuery(
-    () =>
-      db
-        .update(task)
-        .set({ doneAt: done ? new Date() : null })
-        .where(eq(task.id, id)),
-    'saveTask',
-  )
-  return { ok: true }
-})
-
 export const setTaskDone = createServerFn({ method: 'POST' })
   .validator(input(Schema.Struct({ id: uuid, done: Schema.Boolean })))
   .handler(async ({ data }) => {
     await requireUser()
+    const { setTaskDoneProgram } = await import('#/lib/tasks/edit')
     const { effectFn } = await import('./effect')
     return effectFn(setTaskDoneProgram)(data.id, data.done)
   })
