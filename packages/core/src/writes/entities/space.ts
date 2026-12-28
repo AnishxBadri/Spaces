@@ -119,28 +119,39 @@ export const archiveSpaceProgram = Effect.fn('archiveSpaceProgram')(function* (
   }
   const archived = yield* query(() =>
     db.transaction(async (tx) => {
+      // The subtree is found by path, so the path is read under the tree
+      // lock: a move between this read and the update would leave it
+      // naming another place.
+      await lockSpaceTree(tx)
+      const live = await selectSpace(tx, id)
+      if (!live) return null
+      if (live.archivedAt) return { archivedAt: live.archivedAt, spaces: 0 }
       const rows = await tx
         .update(space)
         .set({ archivedAt: sql`date_trunc('milliseconds', now())` })
         .where(
           and(
-            sql`${space.path} <@ ${head.path}::ltree`,
+            sql`${space.path} <@ ${live.path}::ltree`,
             isNull(space.archivedAt),
           ),
         )
         .returning({ archivedAt: space.archivedAt })
+      const at = rows.at(0)?.archivedAt
+      if (!at) return null
       await tx.insert(activity).values({
         actorId,
         verb: 'space.archived',
         subjectEntityId: id,
         meta: { spaces: rows.length },
       })
-      return rows
+      return { archivedAt: at, spaces: rows.length }
     }),
   )
-  const at = archived.at(0)?.archivedAt
-  if (!at) return yield* notFound(id)
-  return { archivedAt: at.toISOString(), spaces: archived.length }
+  if (!archived) return yield* notFound(id)
+  return {
+    archivedAt: archived.archivedAt.toISOString(),
+    spaces: archived.spaces,
+  }
 })
 
 /**
@@ -157,12 +168,17 @@ export const restoreSpaceProgram = Effect.fn('restoreSpaceProgram')(function* (
   if (!head.archivedAt) return { spaces: 0 }
   const restored = yield* query(() =>
     db.transaction(async (tx) => {
+      // As archive: the path is read under the tree lock.
+      await lockSpaceTree(tx)
+      const live = await selectSpace(tx, id)
+      if (!live) return null
+      if (!live.archivedAt) return 0
       const rows = await tx
         .update(space)
         .set({ archivedAt: null })
         .where(
           and(
-            sql`${space.path} <@ ${head.path}::ltree`,
+            sql`${space.path} <@ ${live.path}::ltree`,
             eq(space.archivedAt, archivedAtOf(id)),
           ),
         )
@@ -176,6 +192,7 @@ export const restoreSpaceProgram = Effect.fn('restoreSpaceProgram')(function* (
       return rows.length
     }),
   )
+  if (restored === null) return yield* notFound(id)
   return { spaces: restored }
 })
 

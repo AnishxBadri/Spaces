@@ -20,6 +20,7 @@ import {
   SeededRootHasChildren,
   SpaceSlugCollision,
   archiveSpaceProgram,
+  lockSpaceTree,
   moveSpaceProgram,
   restoreSpaceProgram,
   spaceWriteMessage,
@@ -519,6 +520,52 @@ describe('concurrent moves', () => {
       const outcome = await move
       expect(outcome?._tag).toBe('Success')
       await expectTreeHolds([from, to, parent, child])
+    }
+  })
+
+  it('archives and restores the whole subtree of a space moved while the write waits', async () => {
+    for (const op of ['archive', 'restore'] as const) {
+      const to = await aSpace('Semiconductors')
+      const head = await aSpace('Lithography')
+      const child = await aSpace('EUV', head)
+      if (op === 'restore')
+        await Effect.runPromise(archiveSpaceProgram(me, head))
+      const program =
+        op === 'archive' ? archiveSpaceProgram : restoreSpaceProgram
+      let write: Promise<unknown> | undefined
+      // A move, by hand, so its locks stay held while the write starts.
+      await db.transaction(async (tx) => {
+        await lockSpaceTree(tx)
+        const from = (await spaceRow(head)).path
+        const under = (await spaceRow(to)).path
+        await tx.execute(
+          sql`update space set path = ${under}::ltree || path where path <@ ${from}::ltree`,
+        )
+        await tx
+          .update(space)
+          .set({ parentId: to })
+          .where(eq(space.entityId, head))
+        write = Effect.runPromise(Effect.result(program(me, head)))
+        await settledOrQueued(write)
+      })
+      const outcome = await write
+      const empty = await db
+        .select({ id: activity.id })
+        .from(activity)
+        .where(
+          and(
+            eq(activity.subjectEntityId, head),
+            sql`${activity.meta} ->> 'spaces' = '0'`,
+          ),
+        )
+      expect(empty, op).toEqual([])
+      expect(outcome, op).toMatchObject({ _tag: 'Success' })
+      await expectTreeHolds([to, head, child])
+      for (const id of [head, child]) {
+        const { archivedAt } = await spaceRow(id)
+        if (op === 'archive') expect(archivedAt, op).toBeInstanceOf(Date)
+        else expect(archivedAt, op).toBeNull()
+      }
     }
   })
 
