@@ -90,4 +90,15 @@ describe('the plugin build fence', () => {
       /A plugin bundles only its own modules.*sdk\/src\/version\.ts/s,
     )
   })
+
+  it('refuses foreign source reached through an inline worker', async () => {
+    await expect(
+      buildPlugin({
+        'src/index.ts': `import Leak from './leak.ts?worker&inline'\nexport const leak = Leak\n${PLUGIN}`,
+        'src/leak.ts': `import { SDK_VERSION } from '${foreignSource}'\nconsole.log(SDK_VERSION)\n`,
+      }),
+    ).rejects.toThrow(
+      /A plugin bundles only its own modules.*sdk\/src\/version\.ts/s,
+    )
+  })
 })

@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, realpathSync } from 'node:fs'
 import { copyFile, mkdir, readdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -100,7 +100,8 @@ const ownModulesOnly = (): VitePlugin => {
     name: 'spaces-plugin-fence',
     apply: 'build',
     configResolved(config) {
-      root = config.root
+      // Module ids are real paths, so the root must be one too.
+      root = realpathSync(config.root)
     },
     buildEnd(error) {
       if (error !== undefined) return
@@ -164,5 +165,8 @@ export const pluginBuildConfig = (
       output: { format: 'esm', entryFileNames: 'bundle.mjs' },
     },
   },
+  // An inline worker is bundled by a build of its own, which the top-level
+  // plugins do not reach.
+  worker: { plugins: () => [ownModulesOnly()] },
   plugins: [ownModulesOnly(), emitManifest(), copyMigrations()],
 })
