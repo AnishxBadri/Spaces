@@ -22,6 +22,7 @@ import { LOCK_FILE, bundleSha256, lockSchema } from '@spaces/core/plugins/lock'
 import type { Lock } from '@spaces/core/plugins/lock'
 import { jsonObject } from '@spaces/core/json'
 import { CORE_VERSION } from '@spaces/core/plugins/core-version'
+import { compareVersions } from '@spaces/core/plugins/registry'
 import { verifyPlugin } from '@spaces/core/plugins/verify'
 import type {
   EntryToVerify,
@@ -101,7 +102,7 @@ export type InstallerResult = {
   readonly pluginId: string
   /** The version now current; null after an uninstall. */
   readonly version: string | null
-  /** The version `current` pointed at before an upgrade, kept one back. */
+  /** The row's version before an upgrade, kept one back; null when nothing moved or its directory is gone. */
   readonly previous: string | null
   /** Set when the archive verified with a caveat (unsigned, allowed). */
   readonly warning: string | null
@@ -194,9 +195,9 @@ const prune = async (
 }
 
 /**
- * Places `version`, swaps `current` to it and pins `lock`, then removes the
- * version before last. A lock.json that cannot be written swaps `current`
- * back, so `current` and lock.json never disagree.
+ * Places `version`, swaps `current` to it and pins `lock`. A lock.json that
+ * cannot be written swaps `current` back to `previous`, so `current` and
+ * lock.json never disagree. It removes nothing: pruning waits for the commit.
  */
 const land = async (
   root: string,
@@ -215,7 +216,12 @@ const land = async (
       await swapCurrent(dir, previous)
     throw error
   }
-  await prune(dir, [version, previous])
+}
+
+/** The version directories a committed install or upgrade keeps; the rest go. */
+type Pruning = {
+  readonly dir: string
+  readonly keep: ReadonlyArray<string | null>
 }
 
 const notifyChanged = (pluginId: string) =>
@@ -251,14 +257,21 @@ const lockedRows = async (tx: Tx, pluginId: string) => {
   }
 }
 
-/** Install or upgrade, once the bytes have verified. */
+/**
+ * Install or upgrade, once the bytes have verified. Returns what to prune
+ * rather than pruning: a removal cannot be rolled back, so it runs only once
+ * the row naming the kept version has committed.
+ */
 const put = async (
   op: Extract<InstallerOp, { kind: 'install' | 'upgrade' }>,
   files: ReadonlyMap<string, Uint8Array>,
   manifest: IntegrationManifest | null,
   root: string,
   core: string,
-): Promise<Omit<InstallerResult, 'warning'>> => {
+): Promise<{
+  readonly done: Omit<InstallerResult, 'warning'>
+  readonly pruning: Pruning | null
+}> => {
   const { id, version } = op.entry
   const bundle = files.get('bundle.mjs')
   if (bundle === undefined)
@@ -273,6 +286,27 @@ const put = async (
       })
     if (op.kind === 'upgrade' && !live)
       throw new InstallRefused({ message: `${id} is not installed` })
+    // The locked row, not `current`, says which version the plugin is at: a
+    // caller compared versions on a row read before the lock, so another run
+    // may have landed this version, or a newer one, since.
+    if (op.kind === 'upgrade' && live) {
+      const order = compareVersions(version, live.version)
+      if (order < 0)
+        throw new InstallRefused({
+          message: `${id} is already at ${live.version}, newer than ${version}`,
+        })
+      // Already there: re-landing would only prune the rollback directory.
+      if (order === 0)
+        return {
+          done: {
+            integrationId: live.id,
+            pluginId: id,
+            version,
+            previous: null,
+          },
+          pruning: null,
+        }
+    }
 
     const lock = await readLock(root)
     const dir = path.join(root, id)
@@ -290,31 +324,38 @@ const put = async (
 
     if (op.kind === 'upgrade' && live) {
       const tripped = live.status === 'disabled'
-      const moved = previous !== null && previous !== version
+      // The row's version is kept one back, even when `current` ran ahead of
+      // it, but only a directory still on disk is a version to go back to.
+      const from = existsSync(path.join(dir, live.version))
+        ? live.version
+        : null
+      // `current` already at `version` with the row behind: an upgrade landed
+      // and never committed, so the worker may have loaded it and migrated
+      // with no record to mark. Unknown counts as migrated.
+      const migrated = previous === version ? true : null
       await tx
         .update(integration)
         .set({
           version,
           manifest,
           ...(tripped ? {} : { status: 'installing', lastError: null }),
-          // A new upgrade record; the loader answers `upgradeMigrated`.
-          ...(moved
-            ? {
-                upgradedFrom: previous,
+          // A new upgrade record, or none; the loader answers `upgradeMigrated`.
+          ...(from === null
+            ? { upgradedFrom: null, upgradedAt: null, upgradeMigrated: null }
+            : {
+                upgradedFrom: from,
                 upgradedAt: new Date(),
-                upgradeMigrated: null,
-              }
-            : {}),
+                upgradeMigrated: migrated,
+              }),
         })
         .where(eq(integration.id, live.id))
       await landed()
       return {
-        integrationId: live.id,
-        pluginId: id,
-        version,
-        previous: moved ? previous : null,
+        done: { integrationId: live.id, pluginId: id, version, previous: from },
+        pruning: { dir, keep: [version, from] },
       }
     }
+    const pruning = { dir, keep: [version, previous] }
     const fresh = {
       version,
       manifest,
@@ -334,10 +375,13 @@ const put = async (
         .where(eq(integration.id, removed.id))
       await landed()
       return {
-        integrationId: removed.id,
-        pluginId: id,
-        version,
-        previous: null,
+        done: {
+          integrationId: removed.id,
+          pluginId: id,
+          version,
+          previous: null,
+        },
+        pruning,
       }
     }
     const inserted = (
@@ -352,7 +396,15 @@ const put = async (
     ).at(0)
     if (!inserted) throw new Error('integration insert returned no row')
     await landed()
-    return { integrationId: inserted.id, pluginId: id, version, previous: null }
+    return {
+      done: {
+        integrationId: inserted.id,
+        pluginId: id,
+        version,
+        previous: null,
+      },
+      pruning,
+    }
   })
 }
 
@@ -434,11 +486,26 @@ export const runInstaller = Effect.fn('runInstaller')(function* (
   const manifest = decodeManifest(verified.manifest).success
     ? Schema.decodeUnknownSync(storedManifest)(verified.manifest)
     : null
-  const done = yield* Effect.tryPromise({
+  const { done, pruning } = yield* Effect.tryPromise({
     try: () =>
       put(op, verified.files, manifest, root, options.core ?? CORE_VERSION),
     catch: failed,
   })
+  // Committed by now: a prune that fails leaves only spare directories, which
+  // the next prune takes, so it is logged rather than failing a run that
+  // landed and would be retried as if it had not.
+  if (pruning !== null)
+    yield* Effect.tryPromise({
+      try: () => prune(pruning.dir, pruning.keep),
+      catch: (cause) =>
+        cause instanceof Error ? cause.message : String(cause),
+    }).pipe(
+      Effect.catch((why) =>
+        Effect.logWarning(
+          `[plugins] ${pluginId} ${done.version}: older versions were not removed — ${why}`,
+        ),
+      ),
+    )
   yield* notifyChanged(pluginId)
   return { ...done, warning: verified.warning }
 })

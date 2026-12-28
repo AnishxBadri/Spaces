@@ -6,6 +6,7 @@ import {
   readFileSync,
   readdirSync,
   readlinkSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -274,7 +275,56 @@ describe('a refused tarball writes nothing', () => {
   )
 })
 
+/**
+ * A deferred constraint trigger that fails the commit of any `integration`
+ * update to a refused version: a commit failure after `land` ran, as real as
+ * the database can make it.
+ */
+const commitGate = {
+  create: () =>
+    db.execute(
+      sql.raw(`
+        create table if not exists install_test_commit_gate (version text primary key);
+        create or replace function install_test_refuse_commit() returns trigger
+        language plpgsql as $$
+        begin
+          if exists (select 1 from install_test_commit_gate where version = new.version) then
+            raise exception 'commit refused for %', new.version;
+          end if;
+          return null;
+        end $$;
+        drop trigger if exists install_test_refuse_commit on integration;
+        create constraint trigger install_test_refuse_commit
+          after update on integration deferrable initially deferred
+          for each row execute function install_test_refuse_commit();
+      `),
+    ),
+  refuse: (version: string) =>
+    db.execute(
+      sql`insert into install_test_commit_gate (version) values (${version})`,
+    ),
+  open: () => db.execute(sql`delete from install_test_commit_gate`),
+  drop: () =>
+    db.execute(
+      sql.raw(`
+        drop trigger if exists install_test_refuse_commit on integration;
+        drop function if exists install_test_refuse_commit();
+        drop table if exists install_test_commit_gate;
+      `),
+    ),
+}
+
 describe('upgrade', () => {
+  beforeAll(async () => {
+    await commitGate.create()
+  })
+  afterAll(async () => {
+    await commitGate.drop()
+  })
+  beforeEach(async () => {
+    await commitGate.open()
+  })
+
   it('adds a version directory, swaps current, keeps one back and prunes the rest', async () => {
     const { integrationId } = await install(echo('1.0.0'))
     const v2 = echo('1.1.0', { bundle: 'export default { two: true }\n' })
@@ -370,6 +420,236 @@ describe('upgrade', () => {
       upgradeMigrated: null,
     })
   })
+
+  it('a repeat of the version the row is at changes neither disk nor row and keeps the rollback directory', async () => {
+    await install(echo('1.0.0'))
+    await upgrade(echo('1.1.0'))
+    const dir = path.join(plugins(), 'echo')
+    const rowBefore = (await rowsOf('echo')).at(0)
+    const lockBefore = readFileSync(path.join(plugins(), 'lock.json'), 'utf8')
+
+    // A double click, or boot autoupdate racing the button: both passed the
+    // caller's check on a row read before the first landed.
+    const again = await upgrade(echo('1.1.0'))
+
+    expect(again).toMatchObject({ version: '1.1.0', previous: null })
+    expect(existsSync(path.join(dir, '1.0.0', 'bundle.mjs'))).toBe(true)
+    expect(readdirSync(dir).sort()).toEqual(['1.0.0', '1.1.0', 'current'])
+    expect(readlinkSync(path.join(dir, 'current'))).toBe('1.1.0')
+    expect(readFileSync(path.join(plugins(), 'lock.json'), 'utf8')).toBe(
+      lockBefore,
+    )
+    expect((await rowsOf('echo')).at(0)).toEqual(rowBefore)
+  })
+
+  it('a retry after disk landed but the row did not records the upgrade from the row’s version, migrated', async () => {
+    const { integrationId } = await install(echo('1.0.0'))
+    await upgrade(echo('1.1.0'))
+    // Disk at 1.1.0, the row back at 1.0.0 with no upgrade record: what an
+    // upgrade whose transaction failed after `land` leaves behind.
+    await db
+      .update(integration)
+      .set({
+        version: '1.0.0',
+        upgradedFrom: null,
+        upgradedAt: null,
+        upgradeMigrated: null,
+      })
+      .where(eq(integration.id, integrationId))
+    const dir = path.join(plugins(), 'echo')
+    expect(readlinkSync(path.join(dir, 'current'))).toBe('1.1.0')
+
+    const retried = await upgrade(echo('1.1.0'))
+
+    expect(retried).toMatchObject({ version: '1.1.0', previous: '1.0.0' })
+    const row = (await rowsOf('echo')).at(0)
+    // The worker may have loaded 1.1.0 and migrated with no record to mark:
+    // the retry cannot claim a safe swap back.
+    expect(row).toMatchObject({
+      version: '1.1.0',
+      upgradedFrom: '1.0.0',
+      upgradeMigrated: true,
+    })
+    expect(row?.upgradedAt).toBeInstanceOf(Date)
+    expect(existsSync(path.join(dir, '1.0.0', 'bundle.mjs'))).toBe(true)
+    expect(readlinkSync(path.join(dir, 'current'))).toBe('1.1.0')
+    expect(lockJson()).toMatchObject({
+      plugins: { echo: { version: '1.1.0' } },
+    })
+  })
+
+  it('a commit that fails after the files landed keeps the directory the row’s upgrade record names', async () => {
+    await install(echo('1.0.0'))
+    await upgrade(echo('1.1.0'))
+    const dir = path.join(plugins(), 'echo')
+    await commitGate.refuse('1.2.0')
+
+    const exit = await Effect.runPromiseExit(
+      upgradePlugin({ ...echo('1.2.0'), trust }, { dataDir: data }),
+    )
+
+    expect(failureOf(exit)).toMatchObject({ _tag: 'InstallFailed' })
+    expect((await rowsOf('echo')).at(0)).toMatchObject({
+      version: '1.1.0',
+      upgradedFrom: '1.0.0',
+    })
+    expect(existsSync(path.join(dir, '1.0.0', 'bundle.mjs'))).toBe(true)
+    expect(existsSync(path.join(dir, '1.1.0', 'bundle.mjs'))).toBe(true)
+
+    // The retry, once commits go through, records the move from the row's
+    // version and prunes only after it commits.
+    await commitGate.open()
+    await upgrade(echo('1.2.0'))
+    expect((await rowsOf('echo')).at(0)).toMatchObject({
+      version: '1.2.0',
+      upgradedFrom: '1.1.0',
+      upgradeMigrated: true,
+    })
+    expect(readdirSync(dir).sort()).toEqual(['1.1.0', '1.2.0', 'current'])
+  })
+
+  it('records no upgrade when the row’s version has no directory to go back to', async () => {
+    await install(echo('1.0.0'))
+    // A database restored without data/plugins.
+    rmSync(path.join(plugins(), 'echo'), { recursive: true, force: true })
+
+    const result = await upgrade(echo('1.1.0'))
+
+    expect(result).toMatchObject({ version: '1.1.0', previous: null })
+    expect((await rowsOf('echo')).at(0)).toMatchObject({
+      version: '1.1.0',
+      upgradedFrom: null,
+      upgradedAt: null,
+      upgradeMigrated: null,
+    })
+    const dir = path.join(plugins(), 'echo')
+    expect(readlinkSync(path.join(dir, 'current'))).toBe('1.1.0')
+    expect(existsSync(path.join(dir, '1.0.0'))).toBe(false)
+  })
+
+  it('refuses a version older than the row’s, touching neither disk nor row', async () => {
+    await install(echo('1.0.0'))
+    await upgrade(echo('1.2.0'))
+    const dir = path.join(plugins(), 'echo')
+    const rowBefore = (await rowsOf('echo')).at(0)
+    const lockBefore = readFileSync(path.join(plugins(), 'lock.json'), 'utf8')
+    notified = []
+
+    // A caller that read the row at 1.0.0 and offered 1.1.0, landing after
+    // another caller took 1.2.0.
+    const exit = await Effect.runPromiseExit(
+      upgradePlugin({ ...echo('1.1.0'), trust }, { dataDir: data }),
+    )
+
+    expect(failureOf(exit)).toMatchObject({
+      _tag: 'InstallRefused',
+      message: expect.stringContaining('1.2.0'),
+    })
+    expect(readdirSync(dir).sort()).toEqual(['1.0.0', '1.2.0', 'current'])
+    expect(readlinkSync(path.join(dir, 'current'))).toBe('1.2.0')
+    expect(readFileSync(path.join(plugins(), 'lock.json'), 'utf8')).toBe(
+      lockBefore,
+    )
+    expect((await rowsOf('echo')).at(0)).toEqual(rowBefore)
+    expect(notified).toEqual([])
+  })
+
+  it('across every run of upgrades, some failing at commit, the row, current, lock.json and the rollback directory agree', async () => {
+    type State = {
+      readonly row: {
+        readonly version: string
+        readonly from: string | null
+        readonly migrated: boolean | null
+      }
+      // The version `current` and lock.json name.
+      readonly disk: string
+    }
+    // A reference model: older is refused, the same is nothing, newer lands
+    // on disk and, if it commits, moves the row; a move onto a version
+    // already on disk cannot know what migrated.
+    const model = (state: State, next: string, fails: boolean) =>
+      next < state.row.version
+        ? { outcome: 'InstallRefused', state }
+        : next === state.row.version
+          ? { outcome: 'ok', state }
+          : fails
+            ? { outcome: 'InstallFailed', state: { ...state, disk: next } }
+            : {
+                outcome: 'ok',
+                state: {
+                  row: {
+                    version: next,
+                    from: state.row.version,
+                    migrated: state.disk === next ? true : null,
+                  },
+                  disk: next,
+                },
+              }
+    const built = new Map(
+      ['1.0.0', '1.1.0', '1.2.0'].map((v) => [v, echo(v)] as const),
+    )
+    const bytes = (v: string) => {
+      const p = built.get(v)
+      if (p === undefined) throw new Error(`no fixture for ${v}`)
+      return p
+    }
+    // Every three-step run (each two-step run is a prefix), with no failed
+    // commit, or one at the first or second step so later steps retry it.
+    const steps = ['1.1.0', '1.2.0']
+    const runs = steps.flatMap((a) =>
+      steps.flatMap((b) =>
+        steps.flatMap((c) =>
+          [null, 0, 1].map((failAt) => ({ run: [a, b, c], failAt })),
+        ),
+      ),
+    )
+    expect(runs).toHaveLength(24)
+
+    for (const { run, failAt } of runs) {
+      await db.execute(sql`truncate integration cascade`)
+      data = mkdtempSync(path.join(tmpdir(), 'spaces-install-'))
+      const dir = path.join(plugins(), 'echo')
+      await install(bytes('1.0.0'))
+      let state: State = {
+        row: { version: '1.0.0', from: null, migrated: null },
+        disk: '1.0.0',
+      }
+      for (const [i, next] of run.entries()) {
+        const fails = i === failAt
+        const label = `${run.join(' → ')}${failAt === null ? '' : ` failing step ${failAt + 1}`} at step ${i + 1}`
+        const expected = model(state, next, fails)
+        if (fails) await commitGate.refuse(next)
+        const exit = await Effect.runPromiseExit(
+          upgradePlugin({ ...bytes(next), trust }, { dataDir: data }),
+        )
+        await commitGate.open()
+        expect(Exit.isSuccess(exit) ? 'ok' : failureOf(exit)._tag, label).toBe(
+          expected.outcome,
+        )
+        state = expected.state
+
+        const row = (await rowsOf('echo')).at(0)
+        expect(
+          {
+            version: row?.version,
+            from: row?.upgradedFrom,
+            migrated: row?.upgradeMigrated,
+          },
+          label,
+        ).toEqual(state.row)
+        if (state.row.from !== null)
+          expect(
+            existsSync(path.join(dir, state.row.from, 'bundle.mjs')),
+            label,
+          ).toBe(true)
+        expect(readlinkSync(path.join(dir, 'current')), label).toBe(state.disk)
+        expect(lockJson(), label).toMatchObject({
+          plugins: { echo: { version: state.disk } },
+        })
+      }
+    }
+    // Some ninety real installer runs: a ceiling for a loaded machine, not a pace.
+  }, 60_000)
 
   it('refuses a plugin that is not installed', async () => {
     const exit = await Effect.runPromiseExit(
