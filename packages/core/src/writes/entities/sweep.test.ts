@@ -363,6 +363,8 @@ describe('similarNames ranks the best matches', () => {
     expect(again).toEqual(got)
   })
 
+  // About ninety records are born, each swept against the rest: seconds of
+  // real writes, past the default limit when every suite runs at once.
   it('creating a company with more than ten similar names suggests the best one', async () => {
     const { normalizeName } = await import('@spaces/sdk/identity')
     const { objectId } = await companyScope()
@@ -391,7 +393,7 @@ describe('similarNames ranks the best matches', () => {
     )
     expect(hit.length).toBe(1)
     expect(Number(hit[0].score)).toBeCloseTo(ref.at(0)?.score ?? 0, 5)
-  })
+  }, 20_000)
 })
 
 /**
