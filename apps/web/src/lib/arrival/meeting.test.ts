@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { Effect } from 'effect'
-import { and, count, eq, inArray } from 'drizzle-orm'
+import { and, count, eq, inArray, sql } from 'drizzle-orm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@spaces/db'
 import {
@@ -938,5 +938,92 @@ describe('a recorder note that arrives before its calendar event', () => {
       messageId: expect.stringMatching(/^rec:/),
     })
     expect(await normalForm(recorder)).toEqual(before)
+  })
+})
+
+describe('a bare cancellation', () => {
+  const cancel: MeetingInput = {
+    _tag: 'meeting-cancelled',
+    eventId: 'acme-catchup',
+    uid: null,
+  }
+
+  const marked = {
+    nothing_to_note: true as const,
+    recorder_events: [
+      {
+        provider_event_id: 'rec-quillwort-1',
+        receipt_id: randomUUID(),
+        web_url: 'https://notes.example/d/quillwort',
+      },
+    ],
+  }
+
+  /** The meeting's meta with another writer's marks added. */
+  const markIn = async (
+    tx: Pick<typeof db, 'select' | 'update'>,
+    id: string,
+  ) => {
+    const held = (
+      await tx
+        .select({ meta: interaction.meta })
+        .from(interaction)
+        .where(eq(interaction.id, id))
+        .for('update')
+    ).at(0)
+    if (held?.meta?.kind !== 'meeting') throw new Error('no meeting meta')
+    await tx
+      .update(interaction)
+      .set({ meta: { ...held.meta, ...marked } })
+      .where(eq(interaction.id, id))
+  }
+
+  it('sets only the status, keeping every other writer’s marks, and is the same the second time', async () => {
+    const ctx = await anIntegration()
+    const born = await log(ctx, meeting())
+    if (born.outcome !== 'created') throw new Error('not born')
+    await db.transaction((tx) => markIn(tx, born.interactionId))
+
+    expect(await log(ctx, cancel)).toEqual({
+      outcome: 'updated',
+      interactionId: born.interactionId,
+    })
+    const once = await rowOf('acme-catchup@google.com')
+    expect(once.meta).toMatchObject({ status: 'cancelled', ...marked })
+
+    await log(ctx, cancel)
+    const twice = await rowOf('acme-catchup@google.com')
+    expect(twice.meta).toEqual(once.meta)
+  })
+
+  it('does not undo a write that commits while it waits for the row', async () => {
+    const ctx = await anIntegration()
+    const born = await log(ctx, meeting())
+    if (born.outcome !== 'created') throw new Error('not born')
+
+    // Hold the row locked with the marks written but not committed, start
+    // the cancellation, and commit only once Postgres shows it waiting on a
+    // lock: whatever it read before blocking is what it writes back.
+    let cancelled: Promise<unknown> = Promise.resolve()
+    await db.transaction(async (tx) => {
+      await markIn(tx, born.interactionId)
+      cancelled = log(ctx, cancel)
+      const giveUp = Date.now() + 10_000
+      for (;;) {
+        if (Date.now() > giveUp)
+          throw new Error('the cancellation never waited')
+        const waiting = await db.execute<{ n: number }>(sql`
+          select count(*)::int as n from pg_stat_activity
+          where datname = current_database() and wait_event_type = 'Lock'
+        `)
+        if ((waiting.rows.at(0)?.n ?? 0) > 0) break
+      }
+    })
+    await cancelled
+
+    expect((await rowOf('acme-catchup@google.com')).meta).toMatchObject({
+      status: 'cancelled',
+      ...marked,
+    })
   })
 })

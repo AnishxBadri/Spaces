@@ -465,17 +465,42 @@ const logFull = Effect.fn('logMeeting.full')(function* (
   return { outcome: 'updated', interactionId: row.id }
 })
 
+/**
+ * Mark the meeting `id` cancelled, setting only its status on the meta read
+ * under the row lock, so a recorder attach or a "Nothing to note" that
+ * committed first survives. False when the row is no meeting.
+ */
+async function cancelMeetingIn(tx: Tx, id: string): Promise<boolean> {
+  const locked = (
+    await tx
+      .select({ kind: interaction.kind, meta: interaction.meta })
+      .from(interaction)
+      .where(eq(interaction.id, id))
+      .for('update')
+  ).at(0)
+  if (locked?.kind !== 'meeting' || locked.meta?.kind !== 'meeting')
+    return false
+  await updateInteraction(tx, id, {
+    meta: { ...locked.meta, status: 'cancelled' },
+  })
+  return true
+}
+
 const logCancellation = Effect.fn('logMeeting.cancellation')(function* (
   input: Extract<MeetingInput, { _tag: 'meeting-cancelled' }>,
 ): Effect.fn.Return<MeetingResult, MeetingWriteFailed> {
+  // Only the id is taken from this unlocked read; the meta is read again
+  // under the lock.
   const held = yield* write(() => heldMeeting(input.uid, input.eventId))
-  if (held === null || held.kind !== 'meeting' || held.meta === null)
-    return { outcome: 'refused', reason: 'no meeting holds this event' }
-  const meta: MeetingMeta = { ...held.meta, status: 'cancelled' }
-  yield* write(() =>
-    db.transaction((tx) => updateInteraction(tx, held.id, { meta })),
+  const refused: MeetingResult = {
+    outcome: 'refused',
+    reason: 'no meeting holds this event',
+  }
+  if (held === null) return refused
+  const cancelled = yield* write(() =>
+    db.transaction((tx) => cancelMeetingIn(tx, held.id)),
   )
-  return { outcome: 'updated', interactionId: held.id }
+  return cancelled ? { outcome: 'updated', interactionId: held.id } : refused
 })
 
 export const logMeetingProgram = (
