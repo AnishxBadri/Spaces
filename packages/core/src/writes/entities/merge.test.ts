@@ -1678,3 +1678,337 @@ describe('mergeEntities', () => {
     expect(hits.map((r) => r.id)).toEqual([winner.id])
   })
 })
+
+/**
+ * A duplicate candidate is a decision about a pair of records, so at merge
+ * it follows the loser to the winner with its status. Records are born with
+ * unrelated random names so the create-time sweep proposes nothing itself;
+ * every pair in these tests is one the test wrote.
+ */
+describe('mergeEntities: candidates follow the loser', () => {
+  type Status = 'open' | 'dismissed' | 'merged'
+
+  async function fixture() {
+    const { resolveEntity } = await import('./resolve')
+    const { mergeEntities } = await import('./merge')
+    const { suggestDuplicate } = await import('./sweep')
+    const { db } = await import('@spaces/db')
+    const { duplicateCandidate, mergeEvent } = await import('@spaces/db/schema')
+    const { user } = await import('@spaces/db/schema/auth')
+    const { and, eq, or } = await import('drizzle-orm')
+    const [actor] = await db.select({ id: user.id }).from(user).limit(1)
+    const dismissedAt = new Date(Date.UTC(2020, 0, 2, 3, 4, 5))
+
+    const ordered = (x: string, y: string) => (x < y ? [x, y] : [y, x])
+    const touching = (id: string) =>
+      db
+        .select()
+        .from(duplicateCandidate)
+        .where(
+          or(
+            eq(duplicateCandidate.entityA, id),
+            eq(duplicateCandidate.entityB, id),
+          ),
+        )
+    const company = async () => {
+      const r = await resolveEntity({
+        kind: 'company',
+        name: `Rec ${randomUUID().replaceAll('-', '').slice(0, 14)}`,
+        source: { class: 'manual' },
+      })
+      expect(await touching(r.entityId)).toEqual([])
+      return r.entityId
+    }
+    // Each side's pair carries its own score, reason and decision time, so
+    // a surviving row says which side it came from.
+    const sides = {
+      loser: { score: 0.61, resolvedAt: dismissedAt },
+      winner: {
+        score: 0.83,
+        resolvedAt: new Date(Date.UTC(2021, 5, 6, 7, 8, 9)),
+      },
+    }
+    const setPair = async (
+      x: string,
+      y: string,
+      status: Status,
+      side: keyof typeof sides = 'loser',
+    ) => {
+      const [a, b] = ordered(x, y)
+      const decided = status !== 'open'
+      const [row] = await db
+        .insert(duplicateCandidate)
+        .values({
+          entityA: a,
+          entityB: b,
+          score: sides[side].score,
+          reason: { name_similarity: `${side} ${status}` },
+          status,
+          resolvedBy: decided ? actor.id : null,
+          resolvedAt: decided ? sides[side].resolvedAt : null,
+        })
+        .returning()
+      return row
+    }
+    const byId = (id: string) =>
+      db.select().from(duplicateCandidate).where(eq(duplicateCandidate.id, id))
+    const pairRows = (x: string, y: string) => {
+      const [a, b] = ordered(x, y)
+      return db
+        .select()
+        .from(duplicateCandidate)
+        .where(
+          and(
+            eq(duplicateCandidate.entityA, a),
+            eq(duplicateCandidate.entityB, b),
+          ),
+        )
+    }
+    const liveNaming = async (id: string) =>
+      (await touching(id)).filter((c) => c.status !== 'merged')
+    const merge = (winnerId: string, loserId: string) =>
+      mergeEntities({ winnerId, loserId, mergedBy: actor.id })
+    const snapshotOf = async (mergeEventId: string) =>
+      (
+        await db
+          .select({ snapshot: mergeEvent.snapshot })
+          .from(mergeEvent)
+          .where(eq(mergeEvent.id, mergeEventId))
+      )[0].snapshot.filter((e) => e.table === 'duplicate_candidate')
+    return {
+      actor,
+      byId,
+      company,
+      dismissedAt,
+      liveNaming,
+      merge,
+      pairRows,
+      setPair,
+      snapshotOf,
+      suggestDuplicate,
+    }
+  }
+
+  it('a dismissed pair survives a chain of merges and is never asked again', async () => {
+    const f = await fixture()
+    const a = await f.company()
+    const b = await f.company()
+    const c = await f.company()
+    const x = await f.company()
+    await f.setPair(a, x, 'dismissed')
+
+    await f.merge(b, a)
+    await f.merge(c, b)
+
+    expect(await f.liveNaming(a)).toEqual([])
+    expect(await f.liveNaming(b)).toEqual([])
+    const [cx] = await f.pairRows(c, x)
+    expect(cx).toMatchObject({
+      status: 'dismissed',
+      resolvedBy: f.actor.id,
+      resolvedAt: f.dismissedAt,
+      score: 0.61,
+      reason: { name_similarity: 'loser dismissed' },
+    })
+
+    // The next proposer — the nightly sweep, an identity collision — finds
+    // the reviewer's answer already given.
+    await f.suggestDuplicate(c, x, 0.9, { name_similarity: 'again' })
+    const after = await f.pairRows(c, x)
+    expect(after).toHaveLength(1)
+    expect(after[0].status).toBe('dismissed')
+  })
+
+  // Small-scope exhaustive: every status the two pairs that meet at the
+  // winner can hold, fresh records per case. A merged pair is history on
+  // either side; an existing winner's pair is kept as it is, except that a
+  // dismissal following the loser replaces an open question.
+  const statuses: Array<Status | 'none'> = [
+    'none',
+    'open',
+    'dismissed',
+    'merged',
+  ]
+  const cases = statuses.flatMap((loserX) =>
+    statuses.map((winnerX) => ({ loserX, winnerX })),
+  )
+  it.each(cases)(
+    '(loser, X) $loserX and (winner, X) $winnerX',
+    async ({ loserX, winnerX }) => {
+      const f = await fixture()
+      const winner = await f.company()
+      const loser = await f.company()
+      const x = await f.company()
+      const loserRow =
+        loserX === 'none' ? null : await f.setPair(loser, x, loserX, 'loser')
+      const winnerRow =
+        winnerX === 'none'
+          ? null
+          : await f.setPair(winner, x, winnerX, 'winner')
+
+      const { mergeEventId } = await f.merge(winner, loser)
+
+      expect(await f.liveNaming(loser)).toEqual([])
+      // A merged pair on the loser is untouched: same row, same ids.
+      if (loserRow?.status === 'merged')
+        expect(await f.byId(loserRow.id)).toEqual([loserRow])
+
+      const rows = await f.pairRows(winner, x)
+      const follows =
+        loserRow !== null && loserRow.status !== 'merged' ? loserRow : null
+      const replaces = loserX === 'dismissed' && winnerX === 'open'
+      if (winnerRow && !replaces) {
+        expect(rows).toEqual([winnerRow])
+      } else if (follows) {
+        expect(rows).toHaveLength(1)
+        expect(rows[0]).toMatchObject({
+          status: follows.status,
+          score: follows.score,
+          reason: follows.reason,
+          resolvedBy: follows.resolvedBy,
+          resolvedAt: follows.resolvedAt,
+        })
+      } else {
+        expect(rows).toEqual([])
+      }
+
+      // Every row the merge removed or wrote is in the snapshot; a merged
+      // pair, which nothing touched, is not.
+      const snap = await f.snapshotOf(mergeEventId)
+      const dropped = snap.filter((e) => e.action === 'dropped')
+      const inserted = snap.filter((e) => e.action === 'inserted')
+      if (follows) expect(dropped.map((e) => e.pk.id)).toContain(follows.id)
+      if (loserRow?.status === 'merged')
+        expect(snap.map((e) => e.pk.id)).not.toContain(loserRow.id)
+      if (winnerRow && rows.at(0)?.id !== winnerRow.id)
+        expect(dropped).toContainEqual(
+          expect.objectContaining({
+            pk: { id: winnerRow.id },
+            old: expect.objectContaining({ status: winnerRow.status }),
+          }),
+        )
+      if (rows.length === 1 && rows[0].id !== winnerRow?.id)
+        expect(inserted.map((e) => e.pk.id)).toEqual([rows[0].id])
+
+      // Proposed again, a decided pair stays decided and stays one row.
+      await f.suggestDuplicate(winner, x, 0.9, { name_similarity: 'again' })
+      const again = await f.pairRows(winner, x)
+      expect(again).toHaveLength(1)
+      expect(again[0].status).toBe(rows.at(0)?.status ?? 'open')
+    },
+  )
+
+  it('a dismissed pair between the two sides closes as merged and makes no self-pair', async () => {
+    const f = await fixture()
+    const winner = await f.company()
+    const loser = await f.company()
+    const row = await f.setPair(winner, loser, 'dismissed')
+
+    const { mergeEventId } = await f.merge(winner, loser)
+
+    expect(await f.liveNaming(loser)).toEqual([])
+    expect(await f.pairRows(winner, winner)).toEqual([])
+    const [closed] = await f.pairRows(winner, loser)
+    expect(closed.id).toBe(row.id)
+    expect(closed.status).toBe('merged')
+    const snap = await f.snapshotOf(mergeEventId)
+    expect(snap).toContainEqual(
+      expect.objectContaining({
+        pk: { id: row.id },
+        old: expect.objectContaining({ status: 'dismissed' }),
+      }),
+    )
+  })
+
+  it('an identity claim against a merged-away holder still finds the record that lost it', async () => {
+    const { Effect } = await import('effect')
+    const { resolveEntity } = await import('./resolve')
+    const { mergeEntities } = await import('./merge')
+    const { createObjectProgram, createRecordProgram } =
+      await import('../attributes/object-registry')
+    const { db } = await import('@spaces/db')
+    const { duplicateCandidate } = await import('@spaces/db/schema')
+    const { user } = await import('@spaces/db/schema/auth')
+    const { eq, or } = await import('drizzle-orm')
+
+    const tag = randomUUID().slice(0, 8)
+    const domain = `holder-${tag}.com`
+    const [actor] = await db.select({ id: user.id }).from(user).limit(1)
+    const funds = await Effect.runPromise(
+      createObjectProgram({
+        singular: `Pool ${tag}`,
+        plural: `Pools ${tag}`,
+        identityKeys: ['domain'],
+        createdBy: actor.id,
+      }),
+    )
+    const holder = await Effect.runPromise(
+      createRecordProgram({
+        objectId: funds.id,
+        name: `Larkspur ${tag}`,
+        values: { domain },
+        actor: { type: 'user', id: actor.id },
+        source: 'manual',
+      }),
+    )
+    const survivor = await Effect.runPromise(
+      createRecordProgram({
+        objectId: funds.id,
+        name: `Ombudsquill ${randomUUID().slice(0, 8)}`,
+        actor: { type: 'user', id: actor.id },
+        source: 'manual',
+      }),
+    )
+
+    // A company asks for the key the Pool holds; the reviewer says they
+    // are different records.
+    const claimant = await resolveEntity({
+      kind: 'company',
+      name: `Larkspur ${tag}`,
+      keys: { domain },
+      source: { class: 'manual' },
+    })
+    expect(claimant.action).toBe('created')
+    await db
+      .update(duplicateCandidate)
+      .set({
+        status: 'dismissed',
+        resolvedBy: actor.id,
+        resolvedAt: new Date(),
+      })
+      .where(
+        or(
+          eq(duplicateCandidate.entityA, holder.id),
+          eq(duplicateCandidate.entityB, holder.id),
+        ),
+      )
+
+    // The holder is merged away; its key moves to the survivor.
+    await mergeEntities({
+      winnerId: survivor.id,
+      loserId: holder.id,
+      mergedBy: actor.id,
+    })
+
+    // Asked again, the record that lost the claim — not a second loser.
+    const again = await resolveEntity({
+      kind: 'company',
+      keys: { domain },
+      source: { class: 'manual' },
+    })
+    expect(again).toMatchObject({
+      entityId: claimant.entityId,
+      action: 'attached',
+    })
+    const claims = await db
+      .select({ status: duplicateCandidate.status })
+      .from(duplicateCandidate)
+      .where(
+        or(
+          eq(duplicateCandidate.entityA, survivor.id),
+          eq(duplicateCandidate.entityB, survivor.id),
+        ),
+      )
+    expect(claims).toEqual([{ status: 'dismissed' }])
+  })
+})
