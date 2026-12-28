@@ -63,3 +63,24 @@ describe('a migration that ends the transaction itself', () => {
       expect(tables).toEqual([])
     })
 })
+
+describe('a migration that uses a savepoint', () => {
+  it('is not refused for rolling back to it, in any spelling', async () => {
+    const done = await migrate(
+      migrations({
+        '0001.sql': [
+          'savepoint a;',
+          'create table first (id int);',
+          'rollback to savepoint a;',
+          'savepoint b;',
+          'rollback work to savepoint b;',
+          'savepoint c;',
+          'rollback transaction to c;',
+          'release savepoint c;',
+          'create table second (id int);',
+        ].join('\n'),
+      }),
+    )
+    expect(done._tag === 'Failure' ? done.failure.reason : 'ok').toBe('ok')
+  })
+})

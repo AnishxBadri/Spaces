@@ -129,7 +129,7 @@ const withClient = <TValue, TError>(
  * outside the transaction and the role.
  */
 const TRANSACTION_CONTROL =
-  /^(begin|start\s+transaction|commit|end|abort|rollback(?!\s+to\b)|prepare\s+transaction)\b/i
+  /^(begin|start\s+transaction|commit|end|abort|rollback(?!\s+((work|transaction)\s+)?to\b)|prepare\s+transaction)\b/i
 
 const inTransaction = <TValue, TError>(
   client: PoolClient,
