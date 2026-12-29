@@ -75,11 +75,15 @@ export const aiRoute = pgTable(
  * - The row exists before the outcome does, so a run whose process died is
  *   left `running` and the Usage page shows it so.
  * - Nothing sweeps it to `failed`, because nothing knows it failed.
+ * - `parked` stopped at the daily cap and `waiting` on a person's answer;
+ *   both resume a chain from its first unfinished step.
  */
 export const aiRunStatus = pgEnum('ai_run_status', [
   'running',
   'done',
   'failed',
+  'parked',
+  'waiting',
 ])
 export type AiRunStatus = (typeof aiRunStatus.enumValues)[number]
 

@@ -14,16 +14,20 @@ function schemaTables(): Array<PgTable> {
  * Discover every column that references an entity, from drizzle's own FK
  * metadata. Direct: target is entity.id. One step removed: target is a side
  * table's entity_id PK (note, space, document, ...). A side table's own
- * single-column PK is excluded — that row *is* the entity.
+ * single-column PK is excluded — that row *is* the entity. A table keyed by
+ * an entity id that is not a kind's side table (state held per record) is a
+ * reference like any other.
  */
 function entityRefColumnsFromSchema(): Set<string> {
   const tables = schemaTables()
   const entityName = getTableConfig(schema.entity).name
+  const kinds = new Set<string>(schema.entityKind.enumValues)
 
-  // side tables: single-column PK that is itself an FK to entity.id
+  // side tables: a kind's table whose single-column PK is an FK to entity.id
   const sideTables = new Set<string>()
   for (const t of tables) {
     const c = getTableConfig(t)
+    if (!kinds.has(c.name)) continue
     const pkCols = c.columns.filter((col) => col.primary)
     if (pkCols.length !== 1) continue
     const pk = pkCols[0]
@@ -38,6 +42,7 @@ function entityRefColumnsFromSchema(): Set<string> {
   for (const t of tables) {
     const c = getTableConfig(t)
     const singlePk =
+      sideTables.has(c.name) &&
       c.columns.filter((col) => col.primary).length === 1
         ? c.columns.find((col) => col.primary)
         : undefined

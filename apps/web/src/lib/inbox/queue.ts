@@ -31,6 +31,7 @@ import {
 } from '@spaces/db/schema'
 import type { AttributeOptions } from '@spaces/db/schema/attributes'
 import type { DuplicateReason } from '@spaces/db/schema/entities'
+import type { AiRunStatus } from '@spaces/db/schema/ai'
 import { toObjectKind } from '@spaces/core/attributes/registry'
 import { objectIdForKindAsync } from '@spaces/core/writes/attributes/objects'
 import { getRegistryByObjectId } from '@spaces/core/writes/attributes/values'
@@ -195,7 +196,7 @@ export type SuggestionRow = {
 export type ColumnRunSummary = {
   id: string
   task: string
-  status: 'running' | 'done' | 'failed'
+  status: AiRunStatus
   /** The stop line: why the run ended early, with rows done and left. */
   error: string | null
   /** Rows the model was asked about so far — the run's steps. */

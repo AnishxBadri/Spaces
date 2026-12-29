@@ -83,6 +83,8 @@ export const SUGGESTION_KIND_WORD: Record<SuggestionKind, string> = {
   refile_document: 'Re-file',
   space_untag: 'Remove from space',
   guidance_line: 'Memory',
+  space_propose: 'New space',
+  space_split: 'Split space',
 }
 
 /**

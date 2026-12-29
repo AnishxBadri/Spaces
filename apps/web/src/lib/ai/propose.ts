@@ -150,6 +150,8 @@ const KIND_LABEL: Record<SuggestionKind, string> = {
   refile_document: 're-file',
   space_untag: 'removal from a space',
   guidance_line: 'memory',
+  space_propose: 'new space',
+  space_split: 'split of a space',
 }
 
 const isKind = (k: string): k is SuggestionKind => k in KIND_LABEL

@@ -35,11 +35,14 @@ export function columnRunStatusLine(
   const rows = `${String(run.rowsRun)} row${run.rowsRun === 1 ? '' : 's'} run`
   const waiting = `${String(open)} waiting`
   switch (run.status) {
+    // A column run never waits on a person; a run that did is still going.
     case 'running':
+    case 'waiting':
       return `running · ${rows} so far · ${waiting}`
     case 'done':
       return `done · ${rows} · ${waiting}`
     case 'failed':
+    case 'parked':
       return `stopped · ${rows} · ${waiting}`
   }
 }

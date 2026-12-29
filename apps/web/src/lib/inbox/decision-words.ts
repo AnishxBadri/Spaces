@@ -69,6 +69,10 @@ export function decisionWords(
     }
     case 'guidance_line':
       return words('Remember')
+    case 'space_propose':
+      return words('Add space')
+    case 'space_split':
+      return words('Split space')
     case 'attribute_patch':
     case 'document_kind':
       return words('Accept')

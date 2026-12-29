@@ -4,6 +4,7 @@ import { and, asc, desc, eq, inArray, isNull, like, ne, sql } from 'drizzle-orm'
 import type { LanguageModel } from 'ai'
 import { db } from '@spaces/db'
 import { aiRun, entity, entitySpace, suggestion } from '@spaces/db/schema'
+import type { AiRunStatus } from '@spaces/db/schema'
 import { ref } from '@spaces/core/context/ref'
 import {
   criteriaHistoryOn,
@@ -755,7 +756,7 @@ export type RecheckStatus =
   | { state: 'failed'; message: string; at: string }
 
 type RunRead = {
-  status: 'running' | 'done' | 'failed'
+  status: AiRunStatus
   error: string | null
   startedAt: Date
   steps: ReadonlyArray<{ output_ref: string | null; skipped?: string }>

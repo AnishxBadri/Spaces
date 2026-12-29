@@ -25,6 +25,7 @@ import {
   mandate,
   mergeEvent,
   noteStar,
+  placementCheck,
   round,
   roundCoInvestor,
   signal,
@@ -214,6 +215,31 @@ export const ENTITY_REFS: ReadonlyArray<EntityRef> = [
     merge: { kind: 'none', why: 'space kind is not mergeable' },
     del: { kind: 'cascade' },
     context: { role: 'traverse', hop: 1 }, // space scope → members
+  },
+  {
+    // The pinned example a placement resembles: it follows the survivor, so
+    // the reason names the record the example now is.
+    key: 'entity_space.reason_example',
+    table: entitySpace,
+    column: entitySpace.reasonExampleId,
+    merge: { kind: 'repoint' },
+    del: {
+      kind: 'orphan',
+      why: 'the filing stands on its criteria line; the example was only part of its reason',
+    },
+    context: null, // the filing edge itself is what the walk follows
+  },
+  {
+    // The last placement decision for a company, one per record.
+    key: 'placement_check.entity',
+    table: placementCheck,
+    column: placementCheck.entityId,
+    // The loser's check moves to a survivor that has none; a survivor with
+    // its own keeps it. Either way the merged material no longer matches the
+    // stored hash, so the decision is asked again.
+    merge: { kind: 'repoint-or-drop', uniqueWith: [] },
+    del: { kind: 'cascade' }, // a decision about a deleted record is moot
+    context: null, // host state for placement, never AI-visible
   },
 
   // --- history + sourced facts -------------------------------------------

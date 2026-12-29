@@ -288,6 +288,10 @@ export function proposalLine(item: SuggestionItem, at: LineContext): string {
     }
     case 'guidance_line':
       return memoryOfferLines(item.payload)?.join(' · ') ?? 'Memory'
+    case 'space_propose':
+      return 'New space'
+    case 'space_split':
+      return 'Split space'
   }
 }
 

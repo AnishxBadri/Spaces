@@ -88,6 +88,31 @@ export const space = pgTable(
 export const tagSource = pgEnum('tag_source', ['manual', 'ai', 'inherited'])
 
 /**
+ * How a company sits in a space: `does` serves that market today,
+ * `adjacent` could and does not. An adjacent filing is left out of every
+ * count.
+ */
+export const placementStrength = pgEnum('placement_strength', [
+  'does',
+  'adjacent',
+])
+
+/**
+ * Why a filing stands, as the app read it. Every key is optional: a hand
+ * filing carries none, and a placement carries what its decision read.
+ * - `lineId`: the criteria line the company was judged against.
+ * - `passage`: the citation ref that was read (`doc:<id>#<idx>`, a note ref).
+ * - `model`: the model that decided.
+ * - `batchId`: the run that placed it, so one run's placements read together.
+ */
+export type PlacementReason = {
+  lineId?: string
+  passage?: string
+  model?: string
+  batchId?: string
+}
+
+/**
  * Tags outlive pipelines: a company is tagged Aerospace whether or not it
  * sits in any list. "Tracking, not evaluating" is a first-class state.
  * AI tags land with source='ai' in a review queue, never silently written.
@@ -107,12 +132,56 @@ export const entitySpace = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
+    strength: placementStrength('strength').notNull().default('does'),
+    reason: jsonb('reason').$type<PlacementReason>(),
+    /** The pinned example in this space the company resembles, when one does. */
+    reasonExampleId: uuid('reason_example_id').references(() => entity.id),
+    /**
+     * When the filing was last placed or confirmed; a placement rebuilt on a
+     * criteria change moves it, `created_at` never does.
+     */
+    placedAt: timestamp('placed_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    /** One of the space's examples: a pinned company, five at most a space. */
+    isExample: boolean('is_example').notNull().default(false),
   },
   (t) => [
     primaryKey({ columns: [t.entityId, t.spaceId] }),
     index('entity_space_space_idx').on(t.spaceId),
   ],
 )
+
+// ---------- placement checks ----------
+
+/**
+ * What the last placement decision for a company found: `placed` in at
+ * least one space, `no_match` read and matched none (fits nowhere), or
+ * `no_material` nothing to read (unfiled).
+ */
+export const placementOutcome = pgEnum('placement_outcome', [
+  'placed',
+  'no_match',
+  'no_material',
+])
+
+/**
+ * The last placement decision per company. The decision is asked again only
+ * when `material_hash` (what was read of the company) or `criteria_hash`
+ * (the criteria it was read against) no longer matches. A hash is null
+ * when there was nothing of that side to read.
+ */
+export const placementCheck = pgTable('placement_check', {
+  entityId: uuid('entity_id')
+    .primaryKey()
+    .references(() => entity.id),
+  outcome: placementOutcome('outcome').notNull(),
+  materialHash: text('material_hash'),
+  criteriaHash: text('criteria_hash'),
+  checkedAt: timestamp('checked_at', { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+})
 
 // ---------- note ----------
 
@@ -382,6 +451,8 @@ export const chunkSourceKind = pgEnum('chunk_source_kind', [
   'document',
   'note',
   'attribute',
+  // A space's fingerprint: its path, live criteria and examples.
+  'space',
 ])
 
 /**

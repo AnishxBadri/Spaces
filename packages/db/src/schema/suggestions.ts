@@ -57,13 +57,18 @@ export const suggestionKind = pgEnum('suggestion_kind', [
   // record: accepting moves its filing edge from one to the other, by the
   // accepter. Never a silent re-file.
   'refile_document',
-  // A space a record may no longer belong in: accepting would remove the
-  // filing. No accept path yet.
+  // A space a record may no longer belong in: accepting removes the filing.
   'space_untag',
-  // A guidance line for the fund, a space or a person: accepting would write
-  // it through the standing-line writer. No accept path yet. The fund's and
-  // a person's have no record, so `entity_id` is null.
+  // A guidance line for the fund, a space or a person: accepting writes it
+  // through the standing-line writer. The fund's and a person's have no
+  // record, so `entity_id` is null.
   'guidance_line',
+  // A space the map is missing, drafted from companies that fit nowhere.
+  // No accept path yet: accept refuses it by name.
+  'space_propose',
+  // A split of a crowded space into a child. No accept path yet: accept
+  // refuses it by name.
+  'space_split',
 ])
 
 export const suggestionStatus = pgEnum('suggestion_status', [
@@ -79,7 +84,8 @@ export const suggestion = pgTable(
     /**
      * The record the proposal is about. Null only for a kind with no record
      * yet (`add_record`, whose space is `payload.spaceId`) or none at all (a
-     * `guidance_line` for the fund or a person).
+     * `guidance_line` for the fund or a person, a `space_propose` or
+     * `space_split`, whose subject is a space).
      */
     entityId: uuid('entity_id').references(() => entity.id),
     kind: suggestionKind('kind').notNull(),
