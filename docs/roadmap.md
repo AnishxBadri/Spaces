@@ -60,6 +60,21 @@ MCP server (project 47, D127, D130, D131, D135): every `tools/call` a token make
 - `SPA-602` `mcp-10` — the owner's thirty real questions, kept outside the repo (D131). Project 47; `hitl` (only the owner writes them), after `SPA-601`.
 - `SPA-603` `mcp-11` — sign-in for web assistants, after launch; reopens D101. Project 47; `hitl`.
 - `SPA-608` `mcp-13` — the server speaks MCP 2026-07-28: the v2 SDK, and requests without `initialize`. Project 47; `hitl` (the v2 SDK brings `zod`; one endpoint for both eras).
+- `SPA-612` `placement-1` — the one migration project 52 needs: a filing's strength, reason, day and example mark, the `space` chunk kind, the `space_propose` and `space_split` kinds, a run's `parked` and `waiting`, `placement_check` and the event outbox (D141, D142, D144, D146, D147). Project 52; `afk`, `migration`, `touches:entity-refs`. First, alone.
+- `SPA-613` `placement-2` — one writer for `entity_space`; pin, wrong and example; adjacent out of every count (D141, D142). Project 52; `afk`, after `SPA-612`.
+- `SPA-614` `decide-1` — `decideProgram`: a decision is a closed answer on the `classify` lane, and an AI field's type picks decision or creation (D145). Project 52; `afk`.
+- `SPA-615` `steps-1` — typed steps (fetch, decide, create, act, ask) and a chain that runs under one run, parks, waits, resumes and runs as a member (D146). Project 52; `afk`, after `SPA-612`.
+- `SPA-616` `placement-3` — a space's fingerprint and the shortlist of five (D143). Project 52; `afk`, after `SPA-613`.
+- `SPA-617` `placement-4` — the filing chain: the app places a company with its reason, on new material and on `Suggest spaces` (D141, D143). Project 52; `afk`, after `SPA-613`, `SPA-614`, `SPA-615`, `SPA-616`.
+- `SPA-618` `events-1` — the event outbox and `value.changed` (D147). Project 52; `afk`, after `SPA-612`, `SPA-615`.
+- `SPA-619` `placement-5` — a criteria change re-places the app's own filings and asks only about pins (D141, amends D126). Project 52; `afk`, after `SPA-617`.
+- `SPA-620` `placement-6` — fits nowhere, and a proposed space an admin accepts (D144). Project 52; `afk`, after `SPA-617`.
+- `SPA-621` `placement-7` — a crowded space proposes a split (D144). Project 52; `afk`, after `SPA-620`.
+- `SPA-622` `placement-8` — import places what it could not map, behind one press (D141, amends D128). Project 52; `afk`, after `SPA-617`.
+- `SPA-623` `placement-9` — a company's Spaces rows show why, with Keep and Wrong, and an adjacent fold (D141, D142). Project 52; `afk`, after `SPA-617`.
+- `SPA-624` `placement-10` — the space page by fit, examples in the rail, Fits nowhere in the tree, notes and files through companies. Project 52; `hitl` (no board: the Paper page Spaces), after `SPA-620`, `SPA-623`.
+- `SPA-625` `decide-2` — a provider that serves decisions only (D145). Project 52; `hitl` (which provider, its API read from its docs, the owner's key), after `SPA-614`.
+- `SPA-626` `placement-11` — `pnpm eval:placement`: how often the app agrees with a person's pins, run with a key on the owner's machine (D143). Project 52; `afk`, after `SPA-617`.
 
 ## Next, in order
 
