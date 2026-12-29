@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { Effect } from 'effect'
+import { Effect, Exit } from 'effect'
 import { and, eq, inArray } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import { db } from '@spaces/db'
@@ -8,7 +8,8 @@ import { activity } from '@spaces/db/schema/activity'
 import { user } from '@spaces/db/schema/auth'
 import { createSpaceRow } from '#/lib/server/shared'
 import { getSpaceProgram } from './read'
-import { MoveHereRefused, moveHereProgram } from './split'
+import { ExampleLimitReached } from '@spaces/core/writes/filings/write'
+import { MoveHereRefused, moveHereMessage, moveHereProgram } from './split'
 import { FIXTURE_ACTOR } from '../../../vitest.seed'
 
 /**
@@ -219,5 +220,83 @@ describe('Move here', () => {
     // Its author finds it filed in the subspace it followed.
     const theirs = await Effect.runPromise(getSpaceProgram(d.child, other))
     expect(theirs.filed.map((f) => f.id)).toEqual([memo])
+  })
+})
+
+describe('Move here and a placement', () => {
+  it('moves an adjacent placement with its strength and reason, as the mover’s pin', async () => {
+    const parent = await createSpaceRow('Energy', null, me)
+    const child = await createSpaceRow('Storage', parent, me)
+    const id = await aCompany('Orbit Resale')
+    await db.insert(entitySpace).values({
+      entityId: id,
+      spaceId: parent,
+      source: 'ai',
+      createdBy: null,
+      strength: 'adjacent',
+      reason: { model: 'stand-in', passage: 'doc:x#0' },
+    })
+    await Effect.runPromise(
+      moveHereProgram(me, {
+        fromSpaceId: parent,
+        toSpaceId: child,
+        entityIds: [id],
+      }),
+    )
+    const moved = await db
+      .select()
+      .from(entitySpace)
+      .where(eq(entitySpace.entityId, id))
+    expect(moved).toEqual([
+      expect.objectContaining({
+        spaceId: child,
+        source: 'manual',
+        createdBy: me,
+        strength: 'adjacent',
+        reason: { model: 'stand-in', passage: 'doc:x#0' },
+      }),
+    ])
+    expect((await lines([id])).map((l) => [l.verb, l.object]).sort()).toEqual([
+      ['space.tagged', child],
+      ['space.untagged', parent],
+    ])
+  })
+
+  it('refuses a sixth example in the subspace as itself, moving nothing', async () => {
+    const parent = await createSpaceRow('Energy', null, me)
+    const child = await createSpaceRow('Storage', parent, me)
+    const mark = (entityId: string, spaceId: string) =>
+      db
+        .update(entitySpace)
+        .set({ isExample: true })
+        .where(
+          and(
+            eq(entitySpace.entityId, entityId),
+            eq(entitySpace.spaceId, spaceId),
+          ),
+        )
+    for (let i = 0; i < 5; i++) {
+      const id = await aCompany(`Cobalt ${i}`)
+      await file(id, child)
+      await mark(id, child)
+    }
+    const sixth = await aCompany('Dynamo')
+    await file(sixth, parent)
+    await mark(sixth, parent)
+    const exit = await Effect.runPromiseExit(
+      moveHereProgram(me, {
+        fromSpaceId: parent,
+        toSpaceId: child,
+        entityIds: [sixth],
+      }),
+    )
+    if (Exit.isSuccess(exit)) throw new Error('expected a refusal')
+    const reason = exit.cause.reasons.find((r) => r._tag === 'Fail')
+    if (reason?._tag !== 'Fail') throw new Error('expected a typed failure')
+    expect(reason.error).toBeInstanceOf(ExampleLimitReached)
+    expect(moveHereMessage(reason.error)).toBe(
+      'A space marks 5 examples at most',
+    )
+    expect(await filedIn(sixth)).toEqual([parent])
   })
 })

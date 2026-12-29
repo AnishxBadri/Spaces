@@ -113,7 +113,7 @@ const receiptFilings = (batchId: string) =>
       ),
   )
 
-/** A space the batch filed into: how many it filed, and how many are still there. */
+/** A space the batch filed into: how many it filed, and how many still count there. */
 export type ReceiptSpace = SpaceLine & { standing: number }
 
 /** The batch report's per-space lines; empty when the batch filed nothing. */
@@ -131,6 +131,8 @@ export const loadReceiptSpaces = Effect.fn('loadReceiptSpaces')(function* (
       .from(entitySpace)
       .where(
         and(
+          // An adjacent filing counts nowhere, here as in the space's head.
+          eq(entitySpace.strength, 'does'),
           inArray(entitySpace.entityId, [
             ...new Set(filings.map((f) => f.entityId)),
           ]),

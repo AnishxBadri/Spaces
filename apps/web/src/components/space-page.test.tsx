@@ -204,6 +204,7 @@ const company = (
   stage,
   geo: 'London',
   taggedVia: 'manual',
+  strength: 'does',
   filedAt,
   deals,
 })
@@ -679,6 +680,20 @@ describe('the Overview tab', () => {
     expect(text(cells.at(0)?.firstElementChild ?? null)).toBe('1 of 3')
     expect(text(cells.at(1)?.firstElementChild ?? null)).toBe('6 Oct')
     expect(cells.at(2)?.querySelector('[data-stage-bar]')).not.toBeNull()
+  })
+
+  it('counts no adjacent filing in the tab, the readouts or the pipeline split', async () => {
+    const adjacent: Space['companies'][number] = {
+      ...company('c4', 'Lintel', 'seed', 3, '2026-10-02T09:00:00.000Z'),
+      strength: 'adjacent',
+    }
+    await mount('overview', undefined, noWatches, {
+      space: { ...spc, companies: [...spc.companies, adjacent] },
+    })
+    const cells = Array.from(document.querySelectorAll('[data-readout]'))
+    expect(text(cells.at(0)?.firstElementChild ?? null)).toBe('1 of 3')
+    const tabs = Array.from(document.querySelectorAll('[role="tab"]'))
+    expect(text(tabs.at(1) ?? null)).toBe('Companies3')
   })
 
   it('stacks the readouts below md, one ruled row each, and runs them as a strip from md', async () => {

@@ -4,12 +4,16 @@ import { and, eq, inArray } from 'drizzle-orm'
 import { db } from '@spaces/db'
 import { entitySpace, space } from '@spaces/db/schema'
 import type { DomainEvent } from '@spaces/sdk'
-import { tagByHand, untagByHand } from './tag'
+import { activity } from '@spaces/db/schema/activity'
+import { isFilingRefusal, moveFiling } from '@spaces/core/writes/filings/write'
+import type { FilingRefusal } from '@spaces/core/writes/filings/write'
 
 /**
- * Split by hand: Move here untags each chosen company from a space and tags
- * it into one of that space's subspaces. Filings never move on their own;
- * this is the explicit choice that moves them.
+ * Split by hand: Move here moves each chosen company's filing from a space
+ * into one of that space's subspaces, through the filing writer's
+ * `moveFiling`: the moved row is the mover's pin, with its strength, reason
+ * and example mark kept. Filings never move on their own; this is the
+ * explicit choice that moves them.
  * Outside the server-fn module so tests call the program directly.
  */
 
@@ -38,16 +42,19 @@ export type MovedHere = {
   emits: Array<DomainEvent>
 }
 
+/** A filing refusal (a sixth example) stays typed; anything else is the area's line. */
 const query = <T>(run: () => Promise<T>) =>
   Effect.tryPromise({
     try: run,
-    catch: (cause) => new MoveHereFailed({ cause }),
+    catch: (cause): FilingRefusal | MoveHereFailed =>
+      isFilingRefusal(cause) ? cause : new MoveHereFailed({ cause }),
   })
 
 const refuse = (message: string) => new MoveHereRefused({ message })
 
 /**
- * Untag then tag, per company, in one transaction, through the hand writers.
+ * One move per company, in one transaction, with the untag and tag history
+ * lines a hand untag and tag write.
  * - The target must be a direct subspace of the source.
  * - Only the source's own filings move; one filed through a subspace is
  *   already in a child, and the whole move refuses rather than half-run.
@@ -58,7 +65,10 @@ const refuse = (message: string) => new MoveHereRefused({ message })
 export const moveHereProgram = Effect.fn('moveHereProgram')(function* (
   actorId: string,
   input: MoveHereInput,
-): Effect.fn.Return<MovedHere, MoveHereRefused | MoveHereFailed> {
+): Effect.fn.Return<
+  MovedHere,
+  MoveHereRefused | MoveHereFailed | FilingRefusal
+> {
   const ids = [...new Set(input.entityIds)]
   if (ids.length === 0) return yield* refuse('Nothing is selected')
   const target = (yield* query(() =>
@@ -86,16 +96,31 @@ export const moveHereProgram = Effect.fn('moveHereProgram')(function* (
     db.transaction(async (tx) => {
       const owed: Array<DomainEvent> = []
       for (const entityId of ids) {
-        await untagByHand(tx, {
+        const { moved, fresh, emit } = await moveFiling(tx, {
           entityId,
-          spaceId: input.fromSpaceId,
+          fromSpaceId: input.fromSpaceId,
+          toSpaceId: input.toSpaceId,
           actorId,
         })
-        const { emit } = await tagByHand(tx, {
-          entityId,
-          spaceId: input.toSpaceId,
-          actorId,
-        })
+        if (!moved) continue
+        await tx.insert(activity).values([
+          {
+            actorId,
+            verb: 'space.untagged',
+            subjectEntityId: entityId,
+            objectEntityId: input.fromSpaceId,
+          },
+          ...(!fresh
+            ? []
+            : [
+                {
+                  actorId,
+                  verb: 'space.tagged',
+                  subjectEntityId: entityId,
+                  objectEntityId: input.toSpaceId,
+                },
+              ]),
+        ])
         if (emit !== null) owed.push(emit)
       }
       return owed
@@ -106,7 +131,7 @@ export const moveHereProgram = Effect.fn('moveHereProgram')(function* (
 
 /** The sentence a failed move shows. */
 export function moveHereMessage(failure: unknown): string {
-  return failure instanceof MoveHereRefused
+  return failure instanceof MoveHereRefused || isFilingRefusal(failure)
     ? failure.message
     : 'Could not move the companies'
 }

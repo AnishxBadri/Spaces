@@ -1,41 +1,34 @@
 import { Effect } from 'effect'
 import { and, eq, isNull } from 'drizzle-orm'
 import { db } from '@spaces/db'
-import { entity, entitySpace, space } from '@spaces/db/schema'
-import type { tagSource } from '@spaces/db/schema'
+import { entity, space } from '@spaces/db/schema'
 import { activity } from '@spaces/db/schema/activity'
-import {
-  raiseSensitivity,
-  stampedSensitive,
-} from '@spaces/core/writes/ai/stamp-sensitivity'
-import { filed } from '@spaces/core/writes/events/dispatch'
+import { stampedSensitive } from '@spaces/core/writes/ai/stamp-sensitivity'
+import { fileByPerson, unfileByPerson } from '@spaces/core/writes/filings/write'
 import type { DomainEvent } from '@spaces/sdk'
 import type { Tx } from '@spaces/core/writes/attributes/values'
 import { spacesQuery } from './query'
 
 /**
- * The one insert that tags a record into a space. Callers: `tagByHand`
- * (`source: 'manual'`), the `space_tag` accept branch in `acceptProgram`
- * (`source: 'ai'` with the model's confidence) and the discovery-card
+ * A person tags a record into a space, through the filing writer's
+ * `fileByPerson`. Callers: `tagByHand`, the `space_tag` accept branch in
+ * `acceptProgram` (with the model's confidence) and the discovery-card
  * accepts (`fileDiscovered`).
- * - `created_by` is always the person: a model never tags; the accepter does.
+ * - The row is the person's pin: a model never tags; the accepter does.
  * - A record already in the space keeps its row (`(entity_id, space_id)` is
- *   the primary key) and the answer is `tagged: false`.
+ *   the primary key) and the answer is `tagged: false`; an app placement
+ *   there becomes the person's pin.
  * - A new tag hands back the `filed` event its caller dispatches after the
  *   commit, and raises the record's chunks to `sensitive` in the caller's
  *   transaction when the space or an ancestor is sensitive.
- * - Tests grep that tagging reaches `entity_space` through here only.
  * - Outside the server-fn module so the accept path can call it without a
  *   request, and nothing here reaches the client bundle.
  */
 
-export type TagSource = (typeof tagSource.enumValues)[number]
-
 export type TagIntoSpaceInput = {
   entityId: string
   spaceId: string
-  source: TagSource
-  /** The model's confidence for an AI tag; null for a person's. */
+  /** The model's confidence for an accepted proposal; null for a person's own. */
   confidence: number | null
   createdBy: string
 }
@@ -51,39 +44,8 @@ export type SpaceTagged = {
 
 export const insertSpaceTagProgram = Effect.fn('insertSpaceTagProgram')(
   function* (tx: Tx, input: TagIntoSpaceInput) {
-    const inserted = yield* spacesQuery(() =>
-      tx
-        .insert(entitySpace)
-        .values({
-          entityId: input.entityId,
-          spaceId: input.spaceId,
-          source: input.source,
-          confidence: input.confidence,
-          createdBy: input.createdBy,
-        })
-        .onConflictDoNothing()
-        .returning({ entityId: entitySpace.entityId }),
-    )
-    const none: SpaceTagged = { tagged: false, emit: null }
-    if (inserted.length === 0) return none
-    yield* Effect.promise(() =>
-      raiseSensitivity(tx, {
-        kind: 'filed',
-        entityId: input.entityId,
-        spaceId: input.spaceId,
-      }),
-    )
-    const kind = (yield* spacesQuery(() =>
-      tx
-        .select({ kind: entity.kind })
-        .from(entity)
-        .where(eq(entity.id, input.entityId)),
-    )).at(0)?.kind
-    const tagged: SpaceTagged = {
-      tagged: true,
-      emit:
-        kind === undefined ? null : filed(input.entityId, kind, input.spaceId),
-    }
+    const { outcome, emit } = yield* spacesQuery(() => fileByPerson(tx, input))
+    const tagged: SpaceTagged = { tagged: outcome === 'new', emit }
     return tagged
   },
 )
@@ -140,7 +102,6 @@ export async function tagByHand(tx: Tx, f: HandFiling): Promise<SpaceTagged> {
   const tagged = await insertSpaceTag(tx, {
     entityId: f.entityId,
     spaceId: f.spaceId,
-    source: 'manual',
     confidence: null,
     createdBy: f.actorId,
   })
@@ -169,17 +130,9 @@ export const untagByHandProgram = Effect.fn('untagByHandProgram')(function* (
   f: HandFiling & { suggestionId?: string },
 ) {
   const removed = yield* spacesQuery(() =>
-    tx
-      .delete(entitySpace)
-      .where(
-        and(
-          eq(entitySpace.entityId, f.entityId),
-          eq(entitySpace.spaceId, f.spaceId),
-        ),
-      )
-      .returning({ entityId: entitySpace.entityId }),
+    unfileByPerson(tx, { entityId: f.entityId, spaceId: f.spaceId }),
   )
-  if (removed.length === 0) return
+  if (!removed) return
   yield* spacesQuery(() =>
     tx.insert(activity).values({
       actorId: f.actorId,

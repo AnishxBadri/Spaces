@@ -84,7 +84,6 @@ const tagIntoSpace = async (entityId: string, spaceId: string) => {
     insertSpaceTag(tx, {
       entityId,
       spaceId,
-      source: 'manual',
       confidence: null,
       createdBy: FIXTURE_ACTOR.id,
     }),

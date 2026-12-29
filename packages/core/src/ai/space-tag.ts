@@ -12,8 +12,8 @@ import {
 /**
  * The `suggestion(kind: 'space_tag')` payload: one space a record
  * may belong in, as the classify lane read it off the live space tree.
- * Accepting writes `entity_space(source: 'ai', confidence)` for the record
- * and this space, by the accepter.
+ * Accepting files the record in this space as the accepter's pin, with the
+ * model's confidence kept.
  *
  * `label` is the space's path as the tree named it when the suggestion was
  * made ("Energy / Storage / Grid batteries") — what the inbox card shows. It

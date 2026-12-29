@@ -2,8 +2,8 @@ import type { NoteKind } from './ordering'
 import { Effect, Schema } from 'effect'
 import { FAILURE_LINES } from '#/lib/failures'
 import { db } from '@spaces/db'
-import { entity, entitySpace, link, note } from '@spaces/db/schema'
-import { raiseSensitivity } from '@spaces/core/writes/ai/stamp-sensitivity'
+import { entity, link, note } from '@spaces/db/schema'
+import { fileByPerson } from '@spaces/core/writes/filings/write'
 import { activity } from '@spaces/db/schema/activity'
 import type { NoteBody } from '@spaces/db/schema/kinds'
 import { noteBodyFromMarkdown } from '@spaces/core/notes/markdown-blocks'
@@ -136,19 +136,10 @@ export const createNoteProgram = Effect.fn('createNoteProgram')(function* (
           if (about.kind === 'space') {
             // Filed in the space through entity_space, like every other kind.
             // No link row: `link` cannot express `source` + `confidence`.
-            await tx
-              .insert(entitySpace)
-              .values({
-                entityId: ent.id,
-                spaceId: about.entityId,
-                source: 'manual',
-                createdBy: userId,
-              })
-              .onConflictDoNothing()
-            await raiseSensitivity(tx, {
-              kind: 'filed',
+            await fileByPerson(tx, {
               entityId: ent.id,
               spaceId: about.entityId,
+              createdBy: userId,
             })
           } else {
             // The filing, first: the act the button names.

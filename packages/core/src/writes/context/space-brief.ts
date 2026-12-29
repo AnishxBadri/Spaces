@@ -217,6 +217,8 @@ const readBrief = Effect.fn('readBrief')(function* (
           and(
             inArray(entitySpace.spaceId, kept),
             eq(entity.kind, 'company'),
+            // An adjacent filing counts nowhere.
+            eq(entitySpace.strength, 'does'),
             isNull(entity.mergedIntoId),
             isNull(entity.archivedAt),
           ),
@@ -256,6 +258,9 @@ const readBrief = Effect.fn('readBrief')(function* (
         and(
           inArray(entitySpace.spaceId, kept),
           eq(entity.kind, 'company'),
+          // An adjacent filing is no member: a company counts by the spaces
+          // it does serve, once however many of those hold it.
+          eq(entitySpace.strength, 'does'),
           isNull(entity.mergedIntoId),
           isNull(entity.archivedAt),
           watch

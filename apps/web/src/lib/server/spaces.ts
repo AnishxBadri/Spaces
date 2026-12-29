@@ -289,3 +289,60 @@ export const moveIntoSubspace = createServerFn({ method: 'POST' })
       await restampUntagged(entityId, data.fromSpaceId)
     return { moved: result.moved.length }
   })
+
+const placementInput = input(Schema.Struct({ entityId: uuid, spaceId: uuid }))
+
+/** `Keep`: the app's placement of a record in a space becomes the caller's pin. */
+export const pinPlacement = createServerFn({ method: 'POST' })
+  .validator(placementInput)
+  .handler(async ({ data }) => {
+    const u = await requireUser()
+    const { pinPlacementProgram, placementMessage } =
+      await import('../spaces/placement')
+    const { effectFn } = await import('./effect')
+    return effectFn(pinPlacementProgram)({ ...data, actorId: u.id }).catch(
+      (failure: unknown) => {
+        throw new Error(placementMessage(failure))
+      },
+    )
+  })
+
+/** `Wrong`: the app's placement goes, and stays out until the criteria change. */
+export const markPlacementWrong = createServerFn({ method: 'POST' })
+  .validator(placementInput)
+  .handler(async ({ data }) => {
+    const u = await requireUser()
+    const { markPlacementWrongProgram, placementMessage } =
+      await import('../spaces/placement')
+    const { effectFn } = await import('./effect')
+    return effectFn(markPlacementWrongProgram)({
+      ...data,
+      actorId: u.id,
+    }).catch((failure: unknown) => {
+      throw new Error(placementMessage(failure))
+    })
+  })
+
+/** Mark a pinned company one of a space's five examples, or unmark it. */
+export const setPlacementExample = createServerFn({ method: 'POST' })
+  .validator(
+    input(
+      Schema.Struct({
+        entityId: uuid,
+        spaceId: uuid,
+        isExample: Schema.Boolean,
+      }),
+    ),
+  )
+  .handler(async ({ data }) => {
+    const u = await requireUser()
+    const { setPlacementExampleProgram, placementMessage } =
+      await import('../spaces/placement')
+    const { effectFn } = await import('./effect')
+    return effectFn(setPlacementExampleProgram)({
+      ...data,
+      actorId: u.id,
+    }).catch((failure: unknown) => {
+      throw new Error(placementMessage(failure))
+    })
+  })

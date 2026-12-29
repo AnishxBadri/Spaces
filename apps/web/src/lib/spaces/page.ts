@@ -18,6 +18,14 @@ export const SPACE_TABS = [
 ] as const
 export type SpaceTab = (typeof SPACE_TABS)[number]
 
+/**
+ * The companies a space's counts take. An `adjacent` filing could serve the
+ * market and does not today, so it is listed and counted nowhere.
+ */
+export const countedCompanies = <T extends { strength: 'does' | 'adjacent' }>(
+  companies: ReadonlyArray<T>,
+): Array<T> => companies.filter((c) => c.strength === 'does')
+
 /** A space opens on Overview every time, as a record does. */
 export const DEFAULT_SPACE_TAB: SpaceTab = 'overview'
 

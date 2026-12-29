@@ -11,6 +11,7 @@ import {
 import { activity } from '@spaces/db/schema/activity'
 import { documentFilingRefusal } from '../../documents/filing'
 import { raiseSensitivity } from '../ai/stamp-sensitivity'
+import { fileByPerson } from '../filings/write'
 import { Enqueue } from '../../queue/enqueue'
 import { QUEUES } from '../../queue/names'
 import { isUploadArrival, writeThroughBindingOf } from '../bindings/export'
@@ -268,8 +269,9 @@ const existingFiling = Effect.fn('birth.existingFiling')(function* (
 
 /**
  * Add whatever edges this document does not already carry. Idempotence is the
- * database's, not a read's: `onConflictDoNothing` against `link_edge_unique`
- * and against `entity_space`'s composite primary key, so two drops racing produce one edge rather than one edge and one violation.
+ * database's, not a read's: `onConflictDoNothing` against `link_edge_unique`,
+ * and `fileByPerson`'s upsert on `entity_space`'s composite primary key, so
+ * two drops racing produce one edge rather than one edge and one violation.
  */
 export async function addEdges(
   tx: BirthTx,
@@ -292,23 +294,12 @@ export async function addEdges(
         })
         .onConflictDoNothing()
     } else {
-      // `source: 'manual'` and a `created_by`: a person put this file in this
-      // space, the same provenance an AI-suggested tag carries with
-      // `source: 'ai'` and a confidence.
-      await tx
-        .insert(entitySpace)
-        .values({
-          entityId: documentId,
-          spaceId: target.entityId,
-          source: 'manual',
-          createdBy: userId,
-        })
-        .onConflictDoNothing()
-      // A deduped document may already carry chunks; a fresh one has none.
-      await raiseSensitivity(tx, {
-        kind: 'filed',
+      // A person put this file in this space: their pin, which raises the
+      // chunks a deduped document may already carry.
+      await fileByPerson(tx, {
         entityId: documentId,
         spaceId: target.entityId,
+        createdBy: userId,
       })
     }
   }

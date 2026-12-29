@@ -720,7 +720,7 @@ export type SpaceMapAnswer = SpaceMap & {
  * - Sensitivity is `resolveSensitivity` over each space's own flag, its
  *   ancestors' and the workspace default, read from the same rows.
  * - A space's count is the live companies filed in it or below it, each
- *   once. A filing in a sensitive space adds to no count, so an ancestor's
+ *   once, an `adjacent` filing never. A filing in a sensitive space adds to no count, so an ancestor's
  *   number says nothing about what a sensitive branch holds.
  */
 export const spaceMapProgram = Effect.fn('spaceMapProgram')(function* (input: {
@@ -767,6 +767,8 @@ export const spaceMapProgram = Effect.fn('spaceMapProgram')(function* (input: {
           .where(
             and(
               eq(entity.kind, 'company'),
+              // An adjacent filing counts nowhere.
+              eq(entitySpace.strength, 'does'),
               isNull(entity.mergedIntoId),
               isNull(entity.archivedAt),
               liveSpaceSql,

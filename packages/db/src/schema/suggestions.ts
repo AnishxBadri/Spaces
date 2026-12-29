@@ -36,8 +36,9 @@ export const suggestionKind = pgEnum('suggestion_kind', [
   'ledger_event',
   'identity',
   'document_kind',
-  // A space the record may belong in — accepting writes
-  // `entity_space(source: 'ai')` through the one tag insert.
+  // A space the record may belong in — accepting files the record there as
+  // the accepter's pin, through the filing writer. Rejected, it is also how
+  // a `Wrong` on a placement is kept.
   'space_tag',
   // An action item — from a recorder or from Ask. Accepting writes one task
   // through the task writer, by the accepter.

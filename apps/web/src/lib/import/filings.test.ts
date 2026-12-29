@@ -355,6 +355,37 @@ describe('a deal CSV', () => {
   })
 })
 
+describe("the batch report's counts", () => {
+  it('count no adjacent filing as standing', async () => {
+    const fintech = await spaceId('Fintech')
+    const batchId = await plannedBatch(
+      ['Name', 'Domain', 'Sector'],
+      companySheet('adjacent'),
+      await objectId('companies'),
+    )
+    await commit(batchId)
+    const standing = async () =>
+      (
+        await Effect.runPromise(
+          loadImportReceiptProgram({ batchId, filter: 'all' }),
+        )
+      )?.spaces.find((s) => s.id === fintech)
+    expect(await standing()).toMatchObject({ count: 2, standing: 2 })
+    const [acme] = await rowsOf(batchId)
+    if (!acme.entityId) throw new Error('no record')
+    await db
+      .update(entitySpace)
+      .set({ strength: 'adjacent' })
+      .where(
+        and(
+          eq(entitySpace.entityId, acme.entityId),
+          eq(entitySpace.spaceId, fintech),
+        ),
+      )
+    expect(await standing()).toMatchObject({ count: 2, standing: 1 })
+  })
+})
+
 describe('Remove these filings', () => {
   it("removes exactly the batch's own filings in one space, once", async () => {
     const fintech = await spaceId('Fintech')

@@ -192,6 +192,22 @@ describe('list_spaces', () => {
   })
 })
 
+describe('list_spaces counts', () => {
+  it('count no adjacent filing, and a company held below still once', async () => {
+    const before = await call({ under: energy.id, depth: 3 })
+    const grid = await idOf(`Grid${tag}`)
+    if (grid === undefined) throw new Error('no grid')
+    const reseller = await aCompany('Reseller', [])
+    await db.insert(entitySpace).values([
+      { entityId: reseller, spaceId: grid, strength: 'adjacent' },
+      { entityId: reseller, spaceId: storage.id, strength: 'adjacent' },
+    ])
+    expect((await call({ under: energy.id, depth: 3 })).outline).toBe(
+      before.outline,
+    )
+  })
+})
+
 async function idOf(name: string) {
   return (
     await db

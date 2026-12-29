@@ -23,6 +23,7 @@ import type { Json } from '@spaces/db/json'
 import { activity } from '@spaces/db/schema/activity'
 import { identityForm } from '../../attributes/registry'
 import { recomputeInteractionStats } from '../interactions/stats'
+import { pinWinsOnMerge } from '../filings/write'
 import type { CoreIdentityKey } from '../../attributes/registry'
 import {
   distribution,
@@ -239,6 +240,15 @@ export async function repointRegistryInTx(
   winnerId: string,
   snapshot: Array<SnapshotEntry>,
 ): Promise<void> {
+  // A loser's pin wins over the survivor's placement in the same space; the
+  // repoint-or-drop below then drops the loser's row, not the pin's columns.
+  for (const placed of await pinWinsOnMerge(tx, loserId, winnerId))
+    snapshot.push({
+      table: 'entity_space',
+      action: 'field_filled',
+      pk: { entityId: placed.entityId, spaceId: placed.spaceId },
+      old: { ...placed },
+    })
   for (const ref of ENTITY_REFS) {
     if (ref.merge.kind === 'repoint' || ref.merge.kind === 'repoint-or-drop')
       await repointGeneric(tx, ref, loserId, winnerId, snapshot)

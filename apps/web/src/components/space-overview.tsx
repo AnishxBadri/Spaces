@@ -10,7 +10,7 @@ import type { Space } from '#/components/space-tabs'
 import { TasksBand } from '#/components/tasks-rail'
 import type { SpaceHeadline, SpaceMoving, SpaceSignal } from '#/lib/server-fns'
 import { recordPath } from '#/lib/record-path'
-import { stageLabel, stageMix } from '#/lib/spaces/page'
+import { countedCompanies, stageLabel, stageMix } from '#/lib/spaces/page'
 import type { SpaceTab, StageSegment } from '#/lib/spaces/page'
 import { cn } from '#/lib/utils'
 
@@ -33,16 +33,17 @@ export type SpaceReadout = { label: string; value: ReactNode }
  * page's one dither. A 0, a dash or an empty mix is left out.
  */
 export function spaceReadouts(spc: Space, today: string): Array<SpaceReadout> {
-  const inPipeline = spc.companies.filter((c) => c.deals > 0).length
+  const counted = countedCompanies(spc.companies)
+  const inPipeline = counted.filter((c) => c.deals > 0).length
   const segments = stageMix(
-    spc.companies.map((c) => c.stage),
+    counted.map((c) => c.stage),
     spc.stageOptions,
   )
   const out: Array<SpaceReadout> = []
   if (inPipeline > 0)
     out.push({
       label: 'In pipeline',
-      value: `${String(inPipeline)} of ${String(spc.companies.length)}`,
+      value: `${String(inPipeline)} of ${String(counted.length)}`,
     })
   if (spc.lastFiled !== null)
     out.push({

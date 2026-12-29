@@ -66,7 +66,10 @@ const query = <T>(run: () => Promise<T>) =>
     catch: (cause) => new SpaceQueryFailed({ cause }),
   })
 
-/** Live companies tagged into each space, one grouped query. */
+/**
+ * Live companies tagged into each space, one grouped query. An `adjacent`
+ * filing could serve the market and does not, so it counts nowhere.
+ */
 const companyCountsBySpace = Effect.fn('companyCountsBySpace')(function* () {
   const rows = yield* query(() =>
     db
@@ -79,6 +82,7 @@ const companyCountsBySpace = Effect.fn('companyCountsBySpace')(function* () {
       .where(
         and(
           eq(entity.kind, 'company'),
+          eq(entitySpace.strength, 'does'),
           isNull(entity.mergedIntoId),
           isNull(entity.archivedAt),
         ),
@@ -328,6 +332,7 @@ export const getSpaceProgram = Effect.fn('getSpaceProgram')(function* (
         name: entity.canonicalName,
         values: entity.values,
         taggedVia: entitySpace.source,
+        strength: entitySpace.strength,
         filedAt: entitySpace.createdAt,
       })
       .from(entitySpace)
@@ -383,6 +388,7 @@ export const getSpaceProgram = Effect.fn('getSpaceProgram')(function* (
       stage: jsonString(v.funding_stage),
       geo: jsonString(v.location),
       taggedVia: c.taggedVia,
+      strength: c.strength,
       filedAt: c.filedAt.toISOString(),
       deals: dealCounts.get(c.id) ?? 0,
     }

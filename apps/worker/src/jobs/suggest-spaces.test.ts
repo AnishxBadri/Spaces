@@ -510,7 +510,7 @@ describe('suggest spaces — the decision', () => {
     const tags = await tagsOf(company)
     expect(tags).toHaveLength(1)
     const gridTag = tags.find((t) => t.spaceId === grid)
-    expect(gridTag?.source).toBe('ai')
+    expect(gridTag?.source).toBe('manual')
     expect(gridTag?.confidence).toBeCloseTo(0.82)
     expect(gridTag?.createdBy).toBe(USER)
 

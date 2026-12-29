@@ -1,6 +1,6 @@
 import { ref } from '@spaces/core/context/ref'
-import { rejectionStands } from './rejection'
-import type { CriteriaLineDates } from './rejection'
+import { rejectionStands } from '@spaces/core/standing/rejection'
+import type { CriteriaLineDates } from '@spaces/core/standing/rejection'
 
 /**
  * Who a space's re-check would ask, pure so the offer, the press and the run

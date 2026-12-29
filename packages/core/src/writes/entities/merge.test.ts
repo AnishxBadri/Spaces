@@ -2481,3 +2481,98 @@ describe('mergeEntities: a single-valued identity key', () => {
     expect(claims).toEqual([loserDomain])
   })
 })
+
+describe('mergeEntities and a filing in one space', () => {
+  it('keeps the loser’s pin over the survivor’s placement, and snapshots the placement', async () => {
+    const { resolveEntity } = await import('./resolve')
+    const { mergeEntities } = await import('./merge')
+    const { db } = await import('@spaces/db')
+    const { entity, entitySpace, mergeEvent, space } =
+      await import('@spaces/db/schema')
+    const { user } = await import('@spaces/db/schema/auth')
+    const { eq } = await import('drizzle-orm')
+
+    const tag = randomUUID().slice(0, 8)
+    const actor = (await db.select({ id: user.id }).from(user).limit(1)).at(0)
+    if (!actor) throw new Error('no user')
+    const winner = await resolveEntity({
+      kind: 'company',
+      name: `PinCo ${tag} W`,
+      keys: { domain: `pinco-w-${tag}.com` },
+      source: { class: 'manual' },
+    })
+    const loser = await resolveEntity({
+      kind: 'company',
+      name: `PinCo ${tag} L`,
+      keys: { domain: `pinco-l-${tag}.com` },
+      source: { class: 'manual' },
+    })
+    const spc = (
+      await db
+        .insert(entity)
+        .values({ kind: 'space', canonicalName: `PinSpace ${tag}` })
+        .returning({ id: entity.id })
+    ).at(0)
+    if (!spc) throw new Error('no space')
+    await db.insert(space).values({
+      entityId: spc.id,
+      slug: `pinspace_${tag}`,
+      path: `pinspace_${tag}`,
+    })
+    const placedAt = new Date('2026-11-01T09:00:00Z')
+    await db.insert(entitySpace).values([
+      {
+        entityId: winner.entityId,
+        spaceId: spc.id,
+        source: 'ai',
+        createdBy: null,
+        strength: 'adjacent',
+        reason: { model: 'stand-in' },
+      },
+      {
+        entityId: loser.entityId,
+        spaceId: spc.id,
+        source: 'manual',
+        createdBy: actor.id,
+        isExample: true,
+        placedAt,
+      },
+    ])
+
+    const { mergeEventId } = await mergeEntities({
+      winnerId: winner.entityId,
+      loserId: loser.entityId,
+      mergedBy: actor.id,
+    })
+
+    const rows = await db
+      .select()
+      .from(entitySpace)
+      .where(eq(entitySpace.spaceId, spc.id))
+    expect(rows).toEqual([
+      expect.objectContaining({
+        entityId: winner.entityId,
+        source: 'manual',
+        createdBy: actor.id,
+        strength: 'does',
+        reason: null,
+        isExample: true,
+        placedAt,
+      }),
+    ])
+    const snap = (
+      await db
+        .select({ snapshot: mergeEvent.snapshot })
+        .from(mergeEvent)
+        .where(eq(mergeEvent.id, mergeEventId))
+    ).at(0)?.snapshot
+    expect(
+      snap?.filter((s) => s.table === 'entity_space').map((s) => s.action),
+    ).toEqual(['field_filled', 'dropped'])
+    expect(snap?.find((s) => s.action === 'field_filled')?.old).toMatchObject({
+      source: 'ai',
+      createdBy: null,
+      strength: 'adjacent',
+    })
+  })
+})

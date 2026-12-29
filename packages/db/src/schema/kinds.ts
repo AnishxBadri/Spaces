@@ -115,7 +115,8 @@ export type PlacementReason = {
 /**
  * Tags outlive pipelines: a company is tagged Aerospace whether or not it
  * sits in any list. "Tracking, not evaluating" is a first-class state.
- * AI tags land with source='ai' in a review queue, never silently written.
+ * A person's filing is a pin (`source: 'manual'`); the app's placement of a
+ * company is `source: 'ai'` with no `created_by`. One writer owns the table.
  */
 export const entitySpace = pgTable(
   'entity_space',

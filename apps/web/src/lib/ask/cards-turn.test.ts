@@ -302,7 +302,7 @@ describe('Ask action cards', () => {
         and(eq(entitySpace.entityId, acme), eq(entitySpace.spaceId, climate)),
       )
     expect(filed).toHaveLength(1)
-    expect(filed.at(0)?.source).toBe('ai')
+    expect(filed.at(0)?.source).toBe('manual')
     expect(filed.at(0)?.createdBy).toBe(FIXTURE_ACTOR.id)
 
     // Reopened, the thread reads each outcome back.

@@ -20,6 +20,7 @@ import {
   COMPANY_FOLD,
   COMPANY_SORTS,
   SPACE_TABS,
+  countedCompanies,
   filterCompanies,
   foldStages,
   moveTarget,
@@ -65,7 +66,7 @@ type CountedTab = Exclude<SpaceTab, 'overview'>
 /** Each listing tab's count: what the tab lists, so an empty one reads 0. */
 export function spaceTabCounts(spc: Space): Record<CountedTab, number> {
   return {
-    companies: spc.companies.length,
+    companies: countedCompanies(spc.companies).length,
     notes: spc.filed.length + spc.notes.length,
     files: spc.sources.length,
     people: spacePeople(spc.contacts, spc.inheritedContacts).length,
@@ -252,8 +253,9 @@ function CompaniesTab({ spc, into }: { spc: Space; into: string | null }) {
   const target = moveTarget(spc.children, picked, into)
   const chosen = spc.companies.filter((c) => selected.has(c.id))
 
-  const inPipeline = spc.companies.filter((c) => c.deals > 0).length
-  const watching = spc.companies.length - inPipeline
+  const counted = countedCompanies(spc.companies)
+  const inPipeline = counted.filter((c) => c.deals > 0).length
+  const watching = counted.length - inPipeline
   const sorted = sortCompanies(
     filterCompanies(spc.companies, filter),
     sort,

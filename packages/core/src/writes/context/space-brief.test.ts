@@ -398,3 +398,30 @@ describe('a space as the assembler’s subject (D71)', () => {
     expect(b.members.map((m) => m.name)).toEqual(['Rocket Lab', 'Varda'])
   })
 })
+
+describe('the brief’s counts', () => {
+  it('count no adjacent filing in the tree or the members, and a company once', async () => {
+    const before = await ok(ids.launch)
+    const reseller = await aCompany('Orbit Resale', 'orbitresale.example')
+    await db
+      .insert(entitySpace)
+      .values({ entityId: reseller, spaceId: ids.small, strength: 'adjacent' })
+    const after = await ok(ids.launch)
+    expect(after.tree).toEqual(before.tree)
+    expect(after.members).toEqual(before.members)
+    expect(after.memberCount).toBe(before.memberCount)
+
+    // Serving one space and adjacent to another below it: one member.
+    const maker = await aCompany('Orbit Works', 'orbitworks.example')
+    await db.insert(entitySpace).values([
+      { entityId: maker, spaceId: ids.launch },
+      { entityId: maker, spaceId: ids.small, strength: 'adjacent' },
+    ])
+    const both = await ok(ids.launch)
+    expect(both.memberCount).toBe(before.memberCount + 1)
+    expect(both.members.filter((m) => m.entityId === maker)).toEqual([
+      expect.objectContaining({ spaceId: ids.launch }),
+    ])
+    expect(both.tree.children).toEqual(before.tree.children)
+  })
+})

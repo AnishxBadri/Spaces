@@ -3,15 +3,13 @@ import { documentsQueryFailed } from './query'
 import type { DocumentsQueryFailed } from './query'
 import { and, eq } from 'drizzle-orm'
 import { db } from '@spaces/db'
-import { document, entity, entitySpace, link } from '@spaces/db/schema'
+import { document, entity, link } from '@spaces/db/schema'
 import { activity } from '@spaces/db/schema/activity'
 import { QUEUES } from '@spaces/core/queue/names'
 import { proposeNewerVersionProgram } from '@spaces/core/writes/documents/newer-version'
 import { exportsOnRefile } from '@spaces/core/writes/bindings/export'
-import {
-  raiseSensitivity,
-  stampedSensitive,
-} from '@spaces/core/writes/ai/stamp-sensitivity'
+import { stampedSensitive } from '@spaces/core/writes/ai/stamp-sensitivity'
+import { fileByPerson, unfileByPerson } from '@spaces/core/writes/filings/write'
 import { enqueueRestamp } from '#/lib/ai/enqueue-restamp'
 import { enqueue } from '#/lib/queue'
 import { documentFilingRefusal } from '#/lib/server/shared'
@@ -174,36 +172,29 @@ export async function fileDocumentInTx(
   input: { documentId: string; target: DocumentFilingTarget },
 ): Promise<{ filed: boolean }> {
   const { documentId, target } = input
-  const added =
+  const filed =
     target.kind === 'record'
-      ? await tx
-          .insert(link)
-          .values({
-            fromEntityId: documentId,
-            toEntityId: target.entityId,
-            relation: 'tagged_in',
-            source: 'manual',
-            createdBy: userId,
-          })
-          .onConflictDoNothing()
-          .returning({ id: link.id })
-      : await tx
-          .insert(entitySpace)
-          .values({
+      ? (
+          await tx
+            .insert(link)
+            .values({
+              fromEntityId: documentId,
+              toEntityId: target.entityId,
+              relation: 'tagged_in',
+              source: 'manual',
+              createdBy: userId,
+            })
+            .onConflictDoNothing()
+            .returning({ id: link.id })
+        ).length > 0
+      : (
+          await fileByPerson(tx, {
             entityId: documentId,
             spaceId: target.entityId,
-            source: 'manual',
             createdBy: userId,
           })
-          .onConflictDoNothing()
-          .returning({ id: entitySpace.entityId })
-  if (added.length === 0) return { filed: false }
-  if (target.kind === 'space')
-    await raiseSensitivity(tx, {
-      kind: 'filed',
-      entityId: documentId,
-      spaceId: target.entityId,
-    })
+        ).outcome === 'new'
+  if (!filed) return { filed: false }
 
   // Subject is the target, object is the document — the shape
   // `document.filed` already writes, so the record's timeline and the
@@ -263,26 +254,23 @@ export async function unfileDocumentInTx(
   const { documentId, target } = input
   const removed =
     target.kind === 'record'
-      ? await tx
-          .delete(link)
-          .where(
-            and(
-              eq(link.fromEntityId, documentId),
-              eq(link.toEntityId, target.entityId),
-              eq(link.relation, 'tagged_in'),
-            ),
-          )
-          .returning({ id: link.id })
-      : await tx
-          .delete(entitySpace)
-          .where(
-            and(
-              eq(entitySpace.entityId, documentId),
-              eq(entitySpace.spaceId, target.entityId),
-            ),
-          )
-          .returning({ id: entitySpace.entityId })
-  if (removed.length === 0) return { unfiled: false, lowered: [] }
+      ? (
+          await tx
+            .delete(link)
+            .where(
+              and(
+                eq(link.fromEntityId, documentId),
+                eq(link.toEntityId, target.entityId),
+                eq(link.relation, 'tagged_in'),
+              ),
+            )
+            .returning({ id: link.id })
+        ).length > 0
+      : await unfileByPerson(tx, {
+          entityId: documentId,
+          spaceId: target.entityId,
+        })
+  if (!removed) return { unfiled: false, lowered: [] }
 
   await tx.insert(activity).values({
     actorId: userId,

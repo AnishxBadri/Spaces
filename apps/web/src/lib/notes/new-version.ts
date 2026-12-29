@@ -4,7 +4,7 @@ import { db } from '@spaces/db'
 import { entity, entitySpace, link, note } from '@spaces/db/schema'
 import { activity } from '@spaces/db/schema/activity'
 import { canRead } from '@spaces/core/read-policy'
-import { raiseSensitivity } from '@spaces/core/writes/ai/stamp-sensitivity'
+import { fileByPerson } from '@spaces/core/writes/filings/write'
 import { noteSource } from '@spaces/core/writes/ai/chunk-sources'
 import { insertSupersedes } from '@spaces/core/writes/links/supersedes'
 import { enqueueSourceEmbed } from '#/lib/ai/enqueue-embed'
@@ -107,26 +107,13 @@ export const saveNoteAsNewVersionProgram = Effect.fn(
           )
           .onConflictDoNothing()
 
+      // The newer version is filed where the older one is, by its writer.
       const spaces = await tx
         .select({ spaceId: entitySpace.spaceId })
         .from(entitySpace)
         .where(eq(entitySpace.entityId, oldId))
-      for (const { spaceId } of spaces) {
-        await tx
-          .insert(entitySpace)
-          .values({
-            entityId: ent.id,
-            spaceId,
-            source: 'manual',
-            createdBy: userId,
-          })
-          .onConflictDoNothing()
-        await raiseSensitivity(tx, {
-          kind: 'filed',
-          entityId: ent.id,
-          spaceId,
-        })
-      }
+      for (const { spaceId } of spaces)
+        await fileByPerson(tx, { entityId: ent.id, spaceId, createdBy: userId })
 
       await insertSupersedes(tx, {
         newerId: ent.id,

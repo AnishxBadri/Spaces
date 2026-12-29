@@ -816,9 +816,8 @@ async function acceptNoteInTx(
 // ---------- space tag ----------
 
 /**
- * Accept a space tag through `insertSpaceTag` (the one `entity_space`
- * insert) with `source: 'ai'`, the model's confidence and the **accepter**
- * as `created_by`. A model proposes; a person tags.
+ * Accept a space tag through `insertSpaceTag`: the **accepter**'s pin, with
+ * the model's confidence kept. A model proposes; a person tags.
  *
  * - A merged record is tagged on its survivor; a space merged or gone
  *   refuses, and the row stays open.
@@ -840,7 +839,6 @@ async function acceptSpaceTagInTx(
   const { tagged, emit } = await insertSpaceTag(tx, {
     entityId: recordId,
     spaceId,
-    source: 'ai',
     confidence: confidence ?? null,
     createdBy: actor.id,
   })
@@ -1044,7 +1042,6 @@ async function fileDiscovered(
   const { tagged, emit } = await insertSpaceTag(tx, {
     entityId: recordId,
     spaceId,
-    source: 'ai',
     confidence: null,
     createdBy: actor.id,
   })

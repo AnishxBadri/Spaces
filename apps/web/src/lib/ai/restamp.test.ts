@@ -154,7 +154,6 @@ describe('raising is synchronous', () => {
       insertSpaceTag(tx, {
         entityId: company,
         spaceId: child,
-        source: 'manual',
         confidence: null,
         createdBy: FIXTURE_ACTOR.id,
       }),
@@ -192,7 +191,6 @@ describe('raising is synchronous', () => {
       insertSpaceTag(tx, {
         entityId: company,
         spaceId: space,
-        source: 'manual',
         confidence: null,
         createdBy: FIXTURE_ACTOR.id,
       }),
