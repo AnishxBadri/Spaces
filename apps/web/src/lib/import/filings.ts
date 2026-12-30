@@ -10,6 +10,7 @@ import {
   space,
 } from '@spaces/db/schema'
 import { tallySpaces } from '@spaces/core/import/spaces'
+import { unplaceByApp } from '@spaces/core/writes/filings/write'
 import { liveSpaceSql } from '#/lib/spaces/live'
 import { restampUntagged, untagByHand } from '#/lib/spaces/tag'
 import { ImportFailed, ImportNotFound, ImportRefused } from './stage'
@@ -113,42 +114,80 @@ const receiptFilings = (batchId: string) =>
       ),
   )
 
-/** A space the batch filed into: how many it filed, and how many still count there. */
-export type ReceiptSpace = SpaceLine & { standing: number }
+/**
+ * The app's own rows the batch's `Place n companies` wrote: an `ai` row with
+ * no person on it whose reason names the batch. A person's pin since is not
+ * one, so nothing here reaches it.
+ */
+const batchPlacedSql = (batchId: string) =>
+  and(
+    eq(entitySpace.source, 'ai'),
+    isNull(entitySpace.createdBy),
+    sql`${entitySpace.reason} ->> 'batchId' = ${batchId}`,
+  )
 
-/** The batch report's per-space lines; empty when the batch filed nothing. */
-export const loadReceiptSpaces = Effect.fn('loadReceiptSpaces')(function* (
-  batchId: string,
-): Effect.fn.Return<Array<ReceiptSpace>, ImportFailed> {
-  const filings = yield* receiptFilings(batchId)
-  if (filings.length === 0) return []
-  const standing = yield* query(() =>
+const batchPlacements = (batchId: string) =>
+  query(() =>
     db
       .select({
         entityId: entitySpace.entityId,
         spaceId: entitySpace.spaceId,
       })
       .from(entitySpace)
-      .where(
-        and(
-          // An adjacent filing counts nowhere, here as in the space's head.
-          eq(entitySpace.strength, 'does'),
-          inArray(entitySpace.entityId, [
-            ...new Set(filings.map((f) => f.entityId)),
-          ]),
-          inArray(entitySpace.spaceId, [
-            ...new Set(filings.map((f) => f.spaceId)),
-          ]),
-        ),
-      ),
+      .where(batchPlacedSql(batchId)),
   )
+
+/**
+ * A space the batch filed into: how many its receipts filed, how many of
+ * those still count there, and how many the batch's placement run has there.
+ */
+export type ReceiptSpace = SpaceLine & { standing: number; placed: number }
+
+/** The batch report's per-space lines; empty when the batch filed nothing. */
+export const loadReceiptSpaces = Effect.fn('loadReceiptSpaces')(function* (
+  batchId: string,
+): Effect.fn.Return<Array<ReceiptSpace>, ImportFailed> {
+  const filings = yield* receiptFilings(batchId)
+  const placements = yield* batchPlacements(batchId)
+  const counts = new Map<
+    string,
+    { count: number; standing: number; placed: number }
+  >()
+  const line = (spaceId: string) => {
+    const c = counts.get(spaceId) ?? { count: 0, standing: 0, placed: 0 }
+    counts.set(spaceId, c)
+    return c
+  }
+  for (const p of placements) line(p.spaceId).placed += 1
+  if (filings.length === 0 && placements.length === 0) return []
+  const standing =
+    filings.length === 0
+      ? []
+      : yield* query(() =>
+          db
+            .select({
+              entityId: entitySpace.entityId,
+              spaceId: entitySpace.spaceId,
+            })
+            .from(entitySpace)
+            .where(
+              and(
+                // An adjacent filing counts nowhere, here as in the space's head.
+                eq(entitySpace.strength, 'does'),
+                inArray(entitySpace.entityId, [
+                  ...new Set(filings.map((f) => f.entityId)),
+                ]),
+                inArray(entitySpace.spaceId, [
+                  ...new Set(filings.map((f) => f.spaceId)),
+                ]),
+              ),
+            ),
+        )
   const there = new Set(standing.map((s) => `${s.entityId}:${s.spaceId}`))
-  const counts = new Map<string, { count: number; standing: number }>()
   for (const f of filings) {
-    const c = counts.get(f.spaceId) ?? { count: 0, standing: 0 }
+    const c = line(f.spaceId)
     c.count += 1
     if (there.has(`${f.entityId}:${f.spaceId}`)) c.standing += 1
-    counts.set(f.spaceId, c)
   }
   const names = yield* namesOf([...counts.keys()])
   return [...counts]
@@ -165,9 +204,11 @@ export function filingsMessage(failure: unknown): string {
 
 /**
  * `Remove these filings`: of the filings the batch's receipts name in one
- * space, those still there come out through the one untag writer, in one
- * transaction, and each record's sensitivity is restamped after it. Nothing
- * the batch did not file is touched. Answers how many came out.
+ * space, those still there come out through the one untag writer, and the
+ * app's rows the batch's placement run wrote there through the app's own,
+ * in one transaction; each record's sensitivity is restamped after it.
+ * Nothing the batch did not file is touched, and a placement a person has
+ * pinned since stays. Answers how many came out.
  */
 export const removeImportFilingsProgram = Effect.fn(
   'removeImportFilingsProgram',
@@ -191,9 +232,22 @@ export const removeImportFilingsProgram = Effect.fn(
         .map((f) => f.entityId),
     ),
   ]
-  if (ids.length === 0) return { removed: 0 }
   const removed = yield* query(() =>
     db.transaction(async (tx) => {
+      const placed = await tx
+        .select({ entityId: entitySpace.entityId })
+        .from(entitySpace)
+        .where(
+          and(
+            eq(entitySpace.spaceId, input.spaceId),
+            batchPlacedSql(input.batchId),
+          ),
+        )
+      const unplaced: Array<string> = []
+      for (const { entityId } of placed)
+        if (await unplaceByApp(tx, { entityId, spaceId: input.spaceId }))
+          unplaced.push(entityId)
+      if (ids.length === 0) return unplaced
       const present = await tx
         .select({ entityId: entitySpace.entityId })
         .from(entitySpace)
@@ -210,7 +264,7 @@ export const removeImportFilingsProgram = Effect.fn(
           spaceId: input.spaceId,
           actorId: input.actorId,
         })
-      return present.map((p) => p.entityId)
+      return [...unplaced, ...present.map((p) => p.entityId)]
     }),
   )
   for (const entityId of removed)

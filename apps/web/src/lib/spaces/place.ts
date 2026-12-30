@@ -32,7 +32,9 @@ import type { PlaceOutput } from './place-chain'
  *   hand. A sensitive company on a cloud route is skipped, as Suggest spaces
  *   refuses it.
  * - Before a run is opened, the chain's own read: with both hashes as the
- *   last check left them, nothing is asked and no run is recorded.
+ *   last check left them, nothing is asked and no run is recorded. A run an
+ *   import sent is always recorded, with no call when nothing changed, so
+ *   the batch report counts the company placed.
  * - The cap parks the run; the outcome says so and nothing is retried. A
  *   company has one parked run at most: a newer run supersedes it.
  * - A run that fails (a provider error, an unreadable answer) fails here
@@ -85,6 +87,8 @@ export type PlaceCompanyInput = {
   companyId: string
   /** The member the chain runs as: every read is theirs. */
   memberId: string
+  /** The import whose batch report sent the run: its placements carry it. */
+  batchId?: string
   /** The test seam: an injected model replaces the vault lookup. */
   model?: LanguageModel
   jobRunId?: string
@@ -271,19 +275,22 @@ export const placeCompanyProgram = Effect.fn('placeCompany')(function* (
       'classify',
       sensitivity.sensitivity,
     ),
+    ...(input.batchId === undefined ? {} : { batchId: input.batchId }),
   }
   const member = { id: input.memberId }
-  const before = yield* readPlacementProgram(chainInput).pipe(
-    Effect.provideService(Reader, memberReader(member)),
-  )
-  if (before.skip === 'unchanged')
-    return {
-      status: 'unchanged',
-      line: yield* standingLine(company.id),
-      runId: null,
-    }
-  if (before.skip === 'sensitive')
-    return { status: 'sensitive', line: SENSITIVE_LINE, runId: null }
+  if (input.batchId === undefined) {
+    const before = yield* readPlacementProgram(chainInput).pipe(
+      Effect.provideService(Reader, memberReader(member)),
+    )
+    if (before.skip === 'unchanged')
+      return {
+        status: 'unchanged',
+        line: yield* standingLine(company.id),
+        runId: null,
+      }
+    if (before.skip === 'sensitive')
+      return { status: 'sensitive', line: SENSITIVE_LINE, runId: null }
+  }
   // One stopped run per company: a run the cap parked read what is now
   // stale, so this one supersedes it rather than queueing beside it.
   for (const parked of yield* parkedRuns(company.id))

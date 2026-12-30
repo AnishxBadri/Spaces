@@ -103,7 +103,8 @@ export const placementStrength = pgEnum('placement_strength', [
  * - `lineId`: the criteria line the company was judged against.
  * - `passage`: the citation ref that was read (`doc:<id>#<idx>`, a note ref).
  * - `model`: the model that decided.
- * - `batchId`: the run that placed it, so one run's placements read together.
+ * - `batchId`: the run that placed it, so one run's placements read together;
+ *   for a run an import's batch report sent, that import batch.
  */
 export type PlacementReason = {
   lineId?: string

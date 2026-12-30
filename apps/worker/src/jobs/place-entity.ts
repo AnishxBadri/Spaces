@@ -8,8 +8,8 @@ import type { JobDef } from '../run-job'
 
 /**
  * entity.place: the filing chain for one company, as the member its trigger
- * named. Sent after commit by the company's triggers and its Suggest spaces
- * press, keyed on the company.
+ * named. Sent after commit by the company's triggers, its Suggest spaces
+ * press and an import's `Place n companies`, keyed on the company.
  * - Its summary is the run's line, which the press toasts.
  * - Never retried: a failure is reported, and a retry would re-spend.
  */
@@ -17,6 +17,8 @@ import type { JobDef } from '../run-job'
 const placeEntityData = Schema.Struct({
   entityId: uuid,
   userId: nonEmpty,
+  /** Set by an import's batch report: the batch its placements carry. */
+  batchId: Schema.optional(uuid),
 })
 
 export type PlaceEntityData = typeof placeEntityData.Type
@@ -29,6 +31,7 @@ export const runPlaceEntity = (
   placeCompanyProgram({
     companyId: data.entityId,
     memberId: data.userId,
+    ...(data.batchId === undefined ? {} : { batchId: data.batchId }),
     ...seam,
   }).pipe(
     Effect.tap((r) =>

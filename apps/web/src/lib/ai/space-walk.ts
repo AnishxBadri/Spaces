@@ -66,7 +66,7 @@ export function leadsSomewhere(
 /** At most this many picks at one level. */
 export const PICKS_PER_LEVEL = 3
 /** At most this many model calls for one walk. */
-const CALLS_MAX = 12
+export const WALK_CALLS_MAX = 12
 const CRITERIA_CHARS = 200
 const CONTAINS_MAX = 8
 /** The answer that ends a branch at the space above the options. */
@@ -234,7 +234,7 @@ export const walkTreeProgram = Effect.fn('walkTree')(function* <TError>(
   for (let b = open.shift(); b !== undefined; b = open.shift()) {
     const parent = b.path.at(-1) ?? null
     const options = tree.children(parent?.id ?? null).filter(leads)
-    if (parent !== null && (options.length === 0 || calls >= CALLS_MAX)) {
+    if (parent !== null && (options.length === 0 || calls >= WALK_CALLS_MAX)) {
       ends.push({ ...b, at: parent })
       continue
     }

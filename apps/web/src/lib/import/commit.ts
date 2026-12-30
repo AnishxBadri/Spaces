@@ -54,6 +54,8 @@ import { emitDomainEvent } from '#/lib/events/emit'
 import { recordPath } from '#/lib/record-path'
 import { tagByHand } from '#/lib/spaces/tag'
 import { liveImportSpaces, loadReceiptSpaces } from './filings'
+import { PLACED_OUTCOMES, batchOutcomeSql } from './place-batch'
+import type { PlacedOutcome } from './place-batch'
 import { mappingObjectOf } from './mapping'
 import { commitLedgerProgram, loadLedgerReceiptProgram } from './ledger-commit'
 import { ImportFailed, ImportNotFound, ImportRefused } from './stage'
@@ -868,7 +870,8 @@ export const commitImportProgram = Effect.fn('commitImportProgram')(function* (
 /** Rows the receipt draws before its `+ N more` fold. */
 export const RECEIPT_ROWS = 200
 
-export const RECEIPT_FILTERS = ['all', 'failed'] as const
+/** Every row, the failed ones, or the rows whose company ended so after `Place n companies`. */
+export const RECEIPT_FILTERS = ['all', 'failed', ...PLACED_OUTCOMES] as const
 
 export type ReceiptFilter = (typeof RECEIPT_FILTERS)[number]
 
@@ -977,7 +980,11 @@ export const loadImportReceiptProgram = Effect.fn('loadImportReceiptProgram')(
 
     const where = and(
       inBatch,
-      input.filter === 'failed' ? isNotNull(importRow.error) : undefined,
+      input.filter === 'failed'
+        ? isNotNull(importRow.error)
+        : input.filter === 'all'
+          ? undefined
+          : rowCompanyOutcome(batch.id, input.filter),
     )
     const found = yield* query(() =>
       db
@@ -1080,6 +1087,28 @@ export const loadImportReceiptProgram = Effect.fn('loadImportReceiptProgram')(
     }
   },
 )
+
+/**
+ * A row any of whose companies (its record, a deal's company, one its
+ * references created) ended in `outcome` after the batch's placement run.
+ */
+const rowCompanyOutcome = (batchId: string, outcome: PlacedOutcome) => sql`
+  exists (
+    select 1 from entity rc
+    where (
+      rc.id = ${importRow.entityId}
+      or rc.id::text = (
+        select rd.values ->> 'company' from entity rd
+        where rd.id = ${importRow.entityId} and rd.kind = 'deal'
+      )
+      or rc.id::text in (
+        select made.value from jsonb_each_text(
+          coalesce(${importRow.plan} -> 'alsoCreated', '{}'::jsonb)
+        ) made
+      )
+    )
+    and ${batchOutcomeSql(batchId, sql`rc.id`, outcome)}
+  )`
 
 /** The run's line without the batch id it was found by. */
 function lineOf(prefix: string, text: string | null): string | null {

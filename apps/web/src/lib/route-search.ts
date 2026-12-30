@@ -53,8 +53,11 @@ export const importBatchSearch = searchValidator(
       Schema.Literals(['all', 'create', 'attach', 'decide', 'noland']),
       'all',
     ),
-    /** Step 4's filter: every row, or the ones that failed. */
-    outcome: fallback(Schema.Literals(['all', 'failed']), 'all'),
+    /** Step 4's filter: every row, the failed ones, or how their companies were placed. */
+    outcome: fallback(
+      Schema.Literals(['all', 'failed', 'placed', 'no_match', 'no_material']),
+      'all',
+    ),
   }),
 )
 

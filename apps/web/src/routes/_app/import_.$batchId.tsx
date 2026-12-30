@@ -30,7 +30,7 @@ import {
   MissingRateLine,
   ReceiptHeader,
   ReceiptLedger,
-  ReceiptSpaceQuestion,
+  ReceiptPlacement,
   ReceiptSpaces,
   ReceiptStrip,
   VoidLine,
@@ -52,7 +52,7 @@ import {
   getImportMapping,
   getImportPreview,
   getImportReceipt,
-  getImportSpaceQuestion,
+  getImportPlacement,
   getLedgerImport,
   listObjects,
   mapImportColumn,
@@ -99,14 +99,14 @@ export const Route = createFileRoute('/_app/import_/$batchId')({
     const receiptRead = getImportReceipt({
       data: { batchId, filter: deps.outcome },
     })
-    // The space question is offered once the commit has settled; while it
+    // `Place n companies` is offered once the commit has settled; while it
     // runs the receipt is re-read every 1.5 s and the offer is not drawn.
-    const questionRead = receiptRead.then((r) =>
+    const placementRead = receiptRead.then((r) =>
       r === null || r.running
         ? null
-        : getImportSpaceQuestion({ data: { batchId } }),
+        : getImportPlacement({ data: { batchId } }),
     )
-    const [batch, objects, mapping, preview, ledger, receipt, question] =
+    const [batch, objects, mapping, preview, ledger, receipt, placement] =
       await Promise.all([
         batchRead,
         listObjects(),
@@ -114,9 +114,9 @@ export const Route = createFileRoute('/_app/import_/$batchId')({
         getImportPreview({ data: { batchId, filter: deps.show } }),
         ledgerRead,
         receiptRead,
-        questionRead,
+        placementRead,
       ])
-    return { batch, objects, mapping, preview, ledger, receipt, question }
+    return { batch, objects, mapping, preview, ledger, receipt, placement }
   },
   component: ImportBatchPage,
 })
@@ -127,7 +127,7 @@ function extensionOf(filename: string): string {
 }
 
 function ImportBatchPage() {
-  const { batch, objects, mapping, preview, ledger, receipt, question } =
+  const { batch, objects, mapping, preview, ledger, receipt, placement } =
     Route.useLoaderData()
   const router = useRouter()
   const navigate = useNavigate()
@@ -444,7 +444,7 @@ function ImportBatchPage() {
               batchId={batch.id}
               running={receipt.running}
             />
-            <ReceiptSpaceQuestion question={question} batchId={batch.id} />
+            <ReceiptPlacement placement={placement} batchId={batch.id} />
           </div>
           <div className="px-(--inset)">
             {receipt.ledger ? (

@@ -201,8 +201,8 @@ describe('a company CSV with a sector column', () => {
       loadImportReceiptProgram({ batchId, filter: 'all' }),
     )
     expect(receipt?.spaces).toEqual([
-      { id: cooling, name: 'Cooling', count: 2, standing: 2 },
-      { id: fintech, name: 'Fintech', count: 2, standing: 2 },
+      { id: cooling, name: 'Cooling', count: 2, standing: 2, placed: 0 },
+      { id: fintech, name: 'Fintech', count: 2, standing: 2, placed: 0 },
     ])
 
     // The committed batch run again, and the same file imported again.

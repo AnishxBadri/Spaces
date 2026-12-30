@@ -137,12 +137,16 @@ export const PlaceInput = Schema.Struct({
   companyId: Schema.String,
   /** The classify route is not local: sensitive chunks stay out of the read. */
   excludeSensitive: Schema.Boolean,
+  /** The import whose batch report sent the run: its placements carry it. */
+  batchId: Schema.optionalKey(Schema.String),
 })
 export type PlaceInput = typeof PlaceInput.Type
 
 const Read = Schema.Struct({
   companyId: Schema.String,
   name: Schema.String,
+  /** Handed on from the input, so the act step and the batch report read it. */
+  batchId: Schema.optionalKey(Schema.String),
   /** Set when the run asks nothing: the hashes match, or there is nothing to read. */
   skip: Schema.NullOr(
     Schema.Literals(['unchanged', 'no_material', 'sensitive']),
@@ -719,6 +723,7 @@ export const readPlacementProgram = Effect.fn('place.read')(function* (
   const base = {
     companyId: seed.id,
     name: seed.name,
+    ...(input.batchId === undefined ? {} : { batchId: input.batchId }),
     readAt,
     sensitivity,
     mandate,
@@ -1022,7 +1027,9 @@ const actStep = step.act('act', { input: Decided, output: PlaceOutput }, (d) =>
       return nothing
     }
     const { actor } = yield* Writer
-    const batchId = actor.via.runId
+    // An import's run files under its batch, so the batch report can take
+    // its placements back; any other run's placements read together by run.
+    const batchId = d.batchId ?? actor.via.runId
     const candidates = new Map((d.candidates ?? []).map((c) => [c.spaceId, c]))
     const written = yield* Effect.tryPromise({
       try: () =>

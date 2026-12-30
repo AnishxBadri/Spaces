@@ -11,8 +11,8 @@ import { formatWhen } from '@spaces/core/format'
 import { useClock } from '#/components/clock'
 import { cn } from '#/lib/utils'
 import { heldDecisions, useHeldDecisions } from '#/lib/held-decisions'
-import { removeImportFilings, suggestImportSpaces } from '#/lib/server-fns'
-import type { ImportSpaceQuestion, ImportSpacesPressed } from '#/lib/server-fns'
+import { placeImportCompanies, removeImportFilings } from '#/lib/server-fns'
+import type { ImportPlacement, ImportPlacementPressed } from '#/lib/server-fns'
 import { missingRateLine } from '@spaces/core/import/ledger-commit'
 import type { CommitCounts } from '@spaces/core/import/commit'
 import type {
@@ -288,9 +288,10 @@ const removalKey = (batchId: string, spaceId: string) =>
   `import-filings:${batchId}:${spaceId}`
 
 /**
- * Each space the batch filed into, with how many, and `Remove these
- * filings` while any are still there. The removal is held behind the Undo
- * toast; while it waits, the line already reads removed.
+ * Each space the batch filed into, with how many, how many its placement
+ * run placed there, and `Remove these filings` while any are still there.
+ * The removal is held behind the Undo toast; while it waits, the line
+ * already reads removed.
  */
 export function ReceiptSpaces({
   spaces,
@@ -306,7 +307,7 @@ export function ReceiptSpaces({
   const remove = (s: ReceiptSpace) =>
     heldDecisions.hold(removalKey(batchId, s.id), {
       decision: { verb: 'remove-import-filings', batchId, spaceId: s.id },
-      label: `Removed ${plural(s.standing, 'filing')} from ${s.name}`,
+      label: `Removed ${plural(s.standing + s.placed, 'filing')} from ${s.name}`,
       commit: () => removeImportFilings({ data: { batchId, spaceId: s.id } }),
     })
   return (
@@ -319,9 +320,13 @@ export function ReceiptSpaces({
         return (
           <li key={s.id} className="flex flex-wrap items-center gap-x-2">
             <span className="tabular">
-              {s.name} · {s.count.toLocaleString('en-US')} filed
+              {s.name}
+              {s.count > 0 ? ` · ${s.count.toLocaleString('en-US')} filed` : ''}
+              {s.placed > 0
+                ? ` · ${s.placed.toLocaleString('en-US')} placed`
+                : ''}
             </span>
-            {removing || s.standing === 0 ? (
+            {removing || s.standing + s.placed === 0 ? (
               <span>· removed</span>
             ) : running ? null : (
               <button
@@ -342,12 +347,12 @@ export function ReceiptSpaces({
 const companies = (n: number) =>
   `${n.toLocaleString('en-US')} ${n === 1 ? 'company' : 'companies'}`
 
-/** The press's toast: `Suggesting spaces for 1,380 companies · 32 skipped`. */
-function importSpacesToast(
-  pressed: Extract<ImportSpacesPressed, { status: 'queued' }>,
+/** The press's toast: `Placing 1,380 companies · 32 skipped`. */
+function placementToast(
+  pressed: Extract<ImportPlacementPressed, { status: 'queued' }>,
 ): string {
   return [
-    `Suggesting spaces for ${companies(pressed.queued)}`,
+    `Placing ${companies(pressed.queued)}`,
     ...(pressed.skipped > 0
       ? [`${pressed.skipped.toLocaleString('en-US')} skipped`]
       : []),
@@ -357,28 +362,49 @@ function importSpacesToast(
   ].join(' · ')
 }
 
+/** Each count of the placement line, with the receipt filter it opens. */
+const PLACED_PARTS = [
+  { outcome: 'placed', words: 'placed', of: (p: ImportPlacement) => p.placed },
+  {
+    outcome: 'no_match',
+    words: 'fit no space',
+    of: (p: ImportPlacement) => p.noMatch,
+  },
+  {
+    outcome: 'no_material',
+    words: 'had nothing to read',
+    of: (p: ImportPlacement) => p.noMaterial,
+  },
+] as const
+
 /**
- * The companies the batch brought that no label placed: how many have been
- * asked the space question out of how many, and `Suggest spaces for n
- * companies` while some are left to ask. Nothing runs until it is pressed;
- * once pressed the offer waits for the next read of the report.
+ * The companies the batch brought that no mapped label filed: `Place n
+ * companies` with the calls it will make while some are left, and once
+ * pressed `n placed · n fit no space · n had nothing to read`, each opening
+ * its rows. Nothing runs until it is pressed; once pressed the offer waits
+ * for the next read of the report.
  */
-export function ReceiptSpaceQuestion({
-  question,
+export function ReceiptPlacement({
+  placement,
   batchId,
 }: {
-  question: ImportSpaceQuestion | null
+  placement: ImportPlacement | null
   batchId: string
 }) {
   const router = useRouter()
   const [pressed, setPressed] = useState(false)
-  if (question === null) return null
+  if (placement === null) return null
+  const sent =
+    placement.placed +
+    placement.noMatch +
+    placement.noMaterial +
+    placement.placing
 
   async function press() {
     setPressed(true)
     try {
-      const out = await suggestImportSpaces({ data: { batchId } })
-      if (out.status === 'queued') toast(importSpacesToast(out))
+      const out = await placeImportCompanies({ data: { batchId } })
+      if (out.status === 'queued') toast(placementToast(out))
       else {
         setPressed(false)
         toast.error(
@@ -390,7 +416,7 @@ export function ReceiptSpaceQuestion({
     } catch (err) {
       setPressed(false)
       toast.error(
-        err instanceof Error ? err.message : 'Could not suggest spaces',
+        err instanceof Error ? err.message : 'Could not place the companies',
       )
     }
     await router.invalidate()
@@ -398,25 +424,45 @@ export function ReceiptSpaceQuestion({
 
   return (
     <p className="flex flex-wrap items-center gap-x-2 px-(--inset) mono text-micro text-graphite">
-      {question.asked > 0 ? (
-        <span className="tabular">
-          {question.asked.toLocaleString('en-US')} of{' '}
-          {companies(question.total)} asked for spaces
+      {sent > 0 ? (
+        <span className="tabular flex flex-wrap items-center gap-x-1.5">
+          {PLACED_PARTS.map((part, i) => (
+            <span key={part.outcome} className="flex items-center gap-x-1.5">
+              <Link
+                to="/import/$batchId"
+                params={{ batchId }}
+                search={{ outcome: part.outcome }}
+                className="focus-ring hover:text-foreground hover:underline"
+              >
+                {part.of(placement).toLocaleString('en-US')} {part.words}
+              </Link>
+              {i < PLACED_PARTS.length - 1 ? <span>·</span> : null}
+            </span>
+          ))}
+          {placement.placing > 0 ? (
+            <span>· {placement.placing.toLocaleString('en-US')} placing</span>
+          ) : null}
         </span>
       ) : null}
-      {question.left > 0 ? (
+      {placement.left > 0 ? (
         <button
           type="button"
           disabled={pressed}
           onClick={() => void press()}
           className="focus-ring hover:text-foreground hover:underline disabled:opacity-50"
         >
-          Suggest spaces for {companies(question.left)}
+          Place {companies(placement.left)} · {callsWords(placement.calls)}
         </button>
       ) : null}
     </p>
   )
 }
+
+/** The estimate beside the offer: `about 40 calls`, or none to make. */
+const callsWords = (n: number) =>
+  n === 0
+    ? 'no calls'
+    : `about ${n.toLocaleString('en-US')} ${n === 1 ? 'call' : 'calls'}`
 
 /** The outcome lane: what the job did with the row, linking what it wrote. */
 export function OutcomeLane({ row }: { row: ReceiptRow }): ReactNode {

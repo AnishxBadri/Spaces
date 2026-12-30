@@ -669,7 +669,13 @@ export const decideLedgerRow = createServerFn({ method: 'POST' })
 // ---------------------------------------------------------------------------
 
 /** Spelled here rather than imported: the commit module is server-only. */
-const RECEIPT_FILTERS = ['all', 'failed'] as const
+const RECEIPT_FILTERS = [
+  'all',
+  'failed',
+  'placed',
+  'no_match',
+  'no_material',
+] as const
 
 /**
  * Commit, or Retry failed rows (`onlyFailed`): refused with a reason while a
@@ -719,41 +725,41 @@ export const getImportReceipt = createServerFn()
   })
 
 export type {
-  ImportSpaceQuestion,
-  ImportSpacesPressed,
-} from '../import/space-question'
+  ImportPlacement,
+  ImportPlacementPressed,
+} from '../import/place-batch'
 
 /**
- * The batch report's `Suggest spaces for n companies` and its tally of
- * companies asked; null when the report draws neither.
+ * The batch report's `Place n companies`, its estimate, and how the
+ * companies it sent stand; null when the report draws none of it.
  */
-export const getImportSpaceQuestion = createServerFn()
+export const getImportPlacement = createServerFn()
   .validator(batchInput)
   .handler(async ({ data }) => {
     const u = await requireUser()
-    const { loadImportSpaceQuestionProgram, spaceQuestionMessage } =
-      await import('../import/space-question')
+    const { loadImportPlacementProgram, importPlacementMessage } =
+      await import('../import/place-batch')
     const { effectFn } = await import('./effect')
     try {
-      return await effectFn(loadImportSpaceQuestionProgram)(data.batchId, u.id)
+      return await effectFn(loadImportPlacementProgram)(data.batchId, u.id)
     } catch (failure) {
-      throw new Error(spaceQuestionMessage(failure))
+      throw new Error(importPlacementMessage(failure))
     }
   })
 
 /**
- * Press `Suggest spaces for n companies`: one `Suggest spaces` job for each
- * company of the batch in no space and not yet asked. Every refusal comes
- * back as a sentence.
+ * Press `Place n companies`: one `entity.place` job for each company of the
+ * batch in no space and not yet sent, carrying the batch. Every refusal
+ * comes back as a sentence.
  */
-export const suggestImportSpaces = createServerFn({ method: 'POST' })
+export const placeImportCompanies = createServerFn({ method: 'POST' })
   .validator(batchInput)
   .handler(async ({ data }) => {
     const u = await requireUser()
-    const { pressImportSpacesProgram } =
-      await import('../import/space-question')
+    const { pressImportPlacementProgram } =
+      await import('../import/place-batch')
     const { effectFn } = await import('./effect')
-    return effectFn(pressImportSpacesProgram)(data.batchId, u.id)
+    return effectFn(pressImportPlacementProgram)(data.batchId, u.id)
   })
 
 /**

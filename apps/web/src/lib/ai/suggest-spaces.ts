@@ -182,12 +182,6 @@ export type SuggestSpacesInput = {
   jobRunId?: string
   /** A run this is a step of; absent, it opens its own. */
   runId?: string
-  /**
-   * The import whose batch report offered the question: its proposals carry
-   * it as their origin and stand under their space in Review, and every step
-   * names it, so the report can count the company asked.
-   */
-  batchId?: string
 }
 
 export type SuggestSpacesResult = {
@@ -317,7 +311,6 @@ const suggestSpacesInRun = Effect.fn('suggestSpaces.inRun')(function* (
   run: RunScope,
 ): Effect.fn.Return<SuggestSpacesResult, SuggestSpacesFailure> {
   const record = yield* recordOrRefuse(input.entityId)
-  const batch = input.batchId === undefined ? {} : { batch: input.batchId }
   const [tree, carried, blocked] = yield* Effect.all([
     readTree(),
     carriedBy(record.id),
@@ -333,21 +326,6 @@ const suggestSpacesInRun = Effect.fn('suggestSpaces.inRun')(function* (
   }
   const leads = leadsSomewhere(tree, (s) => whyNot(s) === null)
   if (!tree.children(null).some(leads)) {
-    // An import's question is still answered: the run says so, with no call.
-    if (input.batchId !== undefined)
-      yield* run.step({
-        tool: 'classify',
-        inputRefs: [],
-        outputRef: null,
-        jobRunId: input.jobRunId ?? null,
-        model: null,
-        tokensIn: null,
-        tokensOut: null,
-        tokensCached: null,
-        credentialId: null,
-        skipped: 'settled',
-        ...batch,
-      })
     return {
       suggestions: [],
       dropped: [],
@@ -420,10 +398,9 @@ const suggestSpacesInRun = Effect.fn('suggestSpaces.inRun')(function* (
         runId,
       },
     )
-    yield* run.step({
-      ...callStep('classify', refs, decided.call, null, input.jobRunId),
-      ...batch,
-    })
+    yield* run.step(
+      callStep('classify', refs, decided.call, null, input.jobRunId),
+    )
     return decided
   })
 
@@ -461,16 +438,12 @@ const suggestSpacesInRun = Effect.fn('suggestSpaces.inRun')(function* (
       spaceId: e.at.id,
       label: e.at.label,
       ...(e.confidence === undefined ? {} : { confidence: e.confidence }),
-      ...(input.batchId === undefined
-        ? {}
-        : { origin: { kind: 'import', batchId: input.batchId } }),
     }
     const walked = `Read from ${record.name}’s record, level by level: ${branchLine(e.path)}.`
     // Review's row under the space shows the first line: the reason.
     const rationale = [
-      ...(input.batchId === undefined
-        ? [walked, e.reason ?? null]
-        : [e.reason ?? null, walked]),
+      walked,
+      e.reason ?? null,
       droppedLine,
       'Accepting tags the record into the space; nothing else runs.',
     ]

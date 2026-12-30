@@ -4,11 +4,14 @@ import {
   createRootRoute,
   createRouter,
 } from '@tanstack/react-router'
+import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import {
   MissingRateLine,
   ReceiptHeader,
+  ReceiptPlacement,
+  ReceiptSpaces,
   VoidLine,
   ledgerReceiptSentence,
   receiptDestination,
@@ -16,6 +19,7 @@ import {
 } from './commit-receipt'
 import type { ImportReceiptView } from '#/lib/import/commit'
 import type { LedgerReceipt } from '#/lib/import/ledger-commit'
+import type { ImportPlacement } from '#/lib/server-fns'
 
 const view = (over: Partial<ImportReceiptView> = {}): ImportReceiptView => ({
   status: 'committed',
@@ -50,6 +54,16 @@ async function header(v: ImportReceiptView): Promise<string> {
         />
       ),
     }),
+    history: createMemoryHistory({ initialEntries: ['/import/b'] }),
+  })
+  await router.load()
+  return renderToStaticMarkup(<RouterProvider router={router} />)
+}
+
+/** A receipt part under a router: it draws links. */
+async function routed(part: () => ReactNode): Promise<string> {
+  const router = createRouter({
+    routeTree: createRootRoute({ component: part }),
     history: createMemoryHistory({ initialEntries: ['/import/b'] }),
   })
   await router.load()
@@ -200,5 +214,66 @@ describe('a ledger receipt (SPA-171)', () => {
     )
     expect(button(line, 'Re-import ›')).not.toContain('disabled=""')
     expect(line).not.toContain('void batch')
+  })
+})
+
+describe('the placement line', () => {
+  const placement = (over: Partial<ImportPlacement> = {}): ImportPlacement => ({
+    left: 0,
+    calls: 0,
+    placed: 0,
+    noMatch: 0,
+    noMaterial: 0,
+    placing: 0,
+    ...over,
+  })
+
+  it('offers the press with its estimate, and draws no counts before one', async () => {
+    const html = await routed(() => (
+      <ReceiptPlacement
+        placement={placement({ left: 1380, calls: 4140 })}
+        batchId="b"
+      />
+    ))
+    expect(html).toContain('Place 1,380 companies · about 4,140 calls')
+    expect(html).not.toContain('placed')
+  })
+
+  it('reads the three counts, each a link to its rows', async () => {
+    const html = await routed(() => (
+      <ReceiptPlacement
+        placement={placement({ placed: 12, noMatch: 3, noMaterial: 1 })}
+        batchId="b"
+      />
+    ))
+    expect(html).toContain('12 placed')
+    expect(html).toContain('3 fit no space')
+    expect(html).toContain('1 had nothing to read')
+    for (const outcome of ['placed', 'no_match', 'no_material'])
+      expect(html).toContain(`href="/import/b?outcome=${outcome}"`)
+    expect(html).not.toContain('Place ')
+  })
+
+  it('draws nothing when the report has nothing to say', () => {
+    expect(
+      renderToStaticMarkup(<ReceiptPlacement placement={null} batchId="b" />),
+    ).toBe('')
+  })
+})
+
+describe('the spaces filed', () => {
+  it('names what the run placed beside what the commit filed, with one removal', () => {
+    const html = renderToStaticMarkup(
+      <ReceiptSpaces
+        spaces={[
+          { id: 's', name: 'Orbital', count: 0, standing: 0, placed: 4 },
+        ]}
+        batchId="b"
+        running={false}
+      />,
+    )
+    expect(html).toContain('Orbital · 4 placed')
+    expect(html).not.toContain('0 filed')
+    expect(html).toContain('Remove these filings')
   })
 })
