@@ -11,6 +11,7 @@ import { requireUser } from './shared'
 import { enqueueSourceEmbed } from '#/lib/ai/enqueue-embed'
 import { emitDomainEvent } from '#/lib/events/emit'
 import { afterValuesWrite } from '#/lib/records/after-values-write'
+import { enqueuePlacementsProgram } from '#/lib/spaces/place-enqueue'
 import { pagedListInput, pageOptions } from '#/lib/views/page-input'
 import type { SetValuesResult } from '@spaces/core/writes/attributes/values'
 import type { Condition } from '@spaces/core/views/filter'
@@ -125,6 +126,10 @@ const createCompanyProgram = Effect.fn('createCompanyProgram')(function* (
         }),
       'saveCompany',
     )
+    // A company made by hand is placed by the filing chain, as its creator.
+    yield* enqueuePlacementsProgram([
+      { companyId: result.entityId, memberId: actorId },
+    ])
   }
 
   const [row] = yield* serverQuery(

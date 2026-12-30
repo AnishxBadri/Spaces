@@ -23,6 +23,8 @@ import { storeCredential } from '@spaces/core/writes/vault'
 import { openRunProgram } from '#/lib/ai/run'
 import { FIXTURE_ACTOR } from '../../../vitest.seed'
 import { setAiRouteProgram } from '#/lib/ai/route'
+import { QUEUES } from '@spaces/core/queue/names'
+import { enqueued } from '#/test/queue-stub'
 import {
   addFindRowProgram,
   dismissFindRowProgram,
@@ -382,6 +384,30 @@ async function propertyOps(t: string) {
     dismissedBy: FIXTURE_ACTOR.id,
   })
   return { ops, leasewise, keyhold, d }
+}
+
+/** Classify routed, with a key, so the filing chain's trigger sends. */
+async function routeClassifyOnce() {
+  const held = await db
+    .select({ id: credential.id })
+    .from(credential)
+    .where(eq(credential.provider, 'anthropic'))
+  if (held.length === 0)
+    await storeCredential({
+      scope: 'workspace',
+      provider: 'anthropic',
+      kind: 'llm',
+      secret: 'sk-ant-test-find-place',
+      createdBy: FIXTURE_ACTOR.id,
+    })
+  await run(
+    setAiRouteProgram({
+      lane: 'classify',
+      sensitivity: 'normal',
+      provider: 'anthropic',
+      model: 'claude-haiku-4-5',
+    }),
+  )
 }
 
 beforeEach(async () => {
@@ -795,6 +821,29 @@ describe('a find row’s verbs', () => {
     expect(added.filed).toBe(false)
     expect(await filedIn(added.entityId, ops)).toBe(false)
     expect(await deals()).toBe(before)
+  })
+
+  it('Add sends the filing chain as the person who pressed', async () => {
+    await routeClassifyOnce()
+    const { turnId, d } = await found()
+    enqueued.length = 0
+    const added = await run(addFindRowProgram(FIXTURE_ACTOR.id, turnId, d.nova))
+    expect(
+      enqueued.filter((e) => e.name === QUEUES.placeEntity).map((e) => e.data),
+    ).toEqual([{ entityId: added.entityId, userId: FIXTURE_ACTOR.id }])
+  })
+
+  it('Add and file here sends it too, once the card it accepts made the company', async () => {
+    await routeClassifyOnce()
+    const { turnId, d } = await found()
+    enqueued.length = 0
+    const filed = await run(
+      fileFindRowProgram(FIXTURE_ACTOR.id, turnId, d.nova),
+    )
+    expect(filed.created).toBe(true)
+    expect(
+      enqueued.filter((e) => e.name === QUEUES.placeEntity).map((e) => e.data),
+    ).toEqual([{ entityId: filed.entityId, userId: FIXTURE_ACTOR.id }])
   })
 
   it('Add and file here accepts the space’s open card — a watch’s included — so the domain is one card', async () => {

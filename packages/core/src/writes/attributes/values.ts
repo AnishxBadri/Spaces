@@ -49,6 +49,7 @@ import {
   joinName,
   splitName,
 } from '../../attributes/person-name'
+import { startsChains } from '../../chain/actor'
 import type { ChainMeans } from '../../chain/actor'
 
 /**
@@ -621,7 +622,20 @@ export type SetValuesResult = {
    * committed. Never for a birth (`fillDefaults`), an import, a seed or a merge.
    */
   identityAdded: Array<IdentityAddedEvent>
+  /**
+   * A company whose description a person's write changed, with that person,
+   * for the caller to send the filing chain once it has committed. Never for
+   * a birth, an import, a seed, a merge, an integration's write or a chain's
+   * own (`startsChains`).
+   */
+  placeAfter: Array<PlaceAfter>
 }
+
+/** A company owed a placement run, and the member it runs as. */
+export type PlaceAfter = { companyId: string; memberId: string }
+
+/** The company attribute a placement reads, beside its documents and notes. */
+export const PLACEMENT_MATERIAL_SLUG = 'description'
 
 export type IdentityAddedEvent = Extract<
   DomainEvent,
@@ -1039,9 +1053,24 @@ export async function setValuesInTx(
     }
   }
 
+  // The filing chain reads a company's description: a person changing it
+  // owes the company a placement run.
+  const placeAfter: Array<PlaceAfter> =
+    ent.kind === 'company' &&
+    actor.type === 'user' &&
+    startsChains(actor) &&
+    !fillDefaults &&
+    !SILENT_IDENTITY.has(source) &&
+    changes.some(
+      (c) => c.slug === PLACEMENT_MATERIAL_SLUG && c.door !== 'default',
+    )
+      ? [{ companyId: entityId, memberId: actor.id }]
+      : []
+
   const owners = await writeInverse(tx, entityId, inverse, opts)
 
   return {
+    placeAfter,
     reembed: [...reembed, ...owners.reembed],
     skipped,
     dealParties: [...dealParties, ...owners.dealParties],

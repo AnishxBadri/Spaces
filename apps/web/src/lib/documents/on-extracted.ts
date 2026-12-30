@@ -7,6 +7,7 @@ import { ledgerTargetOf } from '#/lib/ai/ledger-event'
 import { isLaneRoutedProgram } from '#/lib/ai/route'
 import { sensitivityFor } from '#/lib/ai/sensitivity-for'
 import { enqueue } from '#/lib/queue'
+import { placeAfterDocumentProgram } from '#/lib/spaces/place-enqueue'
 
 /**
  * `document.extracted`: the one place the follow-on lanes of an extraction
@@ -19,6 +20,8 @@ import { enqueue } from '#/lib/queue'
  * - `document.ledger-event`, only for a cap table revision (never a first
  *   filing) on a held company, extract routed at the stricter sensitivity.
  *   Keyed on (document, revision).
+ * - `entity.place`, for each company a shared document is filed on, while
+ *   classify is routed (`placeAfterDocumentProgram`). Keyed on the company.
  *
  * It never fails: an enqueue or routing read that goes wrong must not turn a
  * committed extraction into a retry.
@@ -45,6 +48,7 @@ export const onDocumentExtracted = Effect.fn('onDocumentExtracted')(function* (
         { singletonKey: `${documentId}:${revisionId}` },
       ),
     )
+  yield* placeAfterDocumentProgram(documentId)
 })
 
 /**

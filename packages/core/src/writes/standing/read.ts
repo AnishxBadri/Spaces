@@ -17,6 +17,13 @@ export const liveCriteria = (spaceId: SQLWrapper): SQL<string | null> =>
       and ${standingLine.spaceId} = ${spaceId}
       and ${standingLine.endedAt} is null)`
 
+/** A space's live criteria line's id, or null when it has none. */
+export const liveCriteriaId = (spaceId: SQLWrapper): SQL<string | null> =>
+  sql<string | null>`(select ${standingLine.id} from ${standingLine}
+    where ${standingLine.kind} = 'criteria'
+      and ${standingLine.spaceId} = ${spaceId}
+      and ${standingLine.endedAt} is null)`
+
 /** A term's live definition text, or '' when it has none. */
 export const liveDefinition = (termId: SQLWrapper): SQL<string> =>
   sql<string>`coalesce((select ${standingLine.text} from ${standingLine}

@@ -11,9 +11,11 @@ import type { SuggestSpacesStatus } from '#/lib/server-fns'
 
 /**
  * "Suggest spaces" — the Spaces group's one AI verb, the last row of its
- * `+` popover. Pressing it enqueues one classify run for this record; the
- * run proposes a `space_tag` suggestion per space it places the record in,
- * and those land in Review and in this rail's Waiting group.
+ * `+` popover. Pressing it enqueues one classify run for this record. On a
+ * company the run is the filing chain, which files it where it fits and
+ * toasts where; on any other record it proposes a `space_tag` suggestion
+ * per space it places the record in, and those land in Review and in this
+ * rail's Waiting group.
  *
  * **Absent while the classify lane is unrouted.** The gate is the lane
  * routed at either scope, not at this record's resolved sensitivity: a
@@ -62,6 +64,11 @@ export function useSuggestSpaces(entityId: string): {
       if (!pressed.current) return
       pressed.current = false
       if (status.state === 'failed') toast.error(status.message)
+      if (status.state === 'placed') {
+        if (status.placed) toast.success(status.message)
+        else toast.message(status.message)
+        void router.invalidate()
+      }
       if (status.state === 'done') {
         if (status.proposed === 0)
           toast.message('No new space to suggest for this record')
@@ -130,7 +137,7 @@ export function SuggestSpacesRow({
       type="button"
       disabled={running}
       onClick={onPress}
-      title="Ask the classify lane which spaces this record belongs in; each lands in Review as a suggestion"
+      title="Ask the classify lane which spaces this record belongs in"
       className="focus-ring-inset flex h-8 items-center gap-2 bg-bone px-3 text-left text-ui text-foreground hover:underline disabled:text-graphite"
     >
       <icon.enrich className="size-4" aria-hidden />

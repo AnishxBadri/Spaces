@@ -119,6 +119,15 @@ export const QUEUES = {
    */
   suggestSpaces: 'entity.suggest-spaces',
   /**
+   * The filing chain: a company read, shortlisted, decided and placed by the
+   * app, through the one filings writer. Sent after commit by a document
+   * filed on it finishing extraction, a note filed on it saved, its
+   * description changing, its creation by hand, and "Suggest spaces".
+   * `stately` with `singletonKey = companyId`, so presses and triggers
+   * coalesce into one queued run; never retried.
+   */
+  placeEntity: 'entity.place',
+  /**
    * Re-check: after a space's criteria change, each company once turned
    * down for it asked again → a `space_tag` suggestion per yes, all one
    * `ai_run`, stopped by the daily cap. Enqueued only by `Re-check`.

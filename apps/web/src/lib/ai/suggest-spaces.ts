@@ -13,6 +13,7 @@ import type { SpaceTagPayload } from '@spaces/core/ai/space-tag'
 import { QUEUES } from '@spaces/core/queue/names'
 import { enqueue, jobsByKey } from '#/lib/queue'
 import { liveSpaceSql } from '#/lib/spaces/live'
+import { isPlacedLine } from '#/lib/spaces/place-line'
 import { rejectionStands } from '@spaces/core/standing/rejection'
 import type { QueuedJob } from '#/lib/queue'
 import { recordContextProgram } from '@spaces/core/writes/context/record'
@@ -20,9 +21,17 @@ import { SimilarLaneLive } from './similar'
 import type { ContextItem } from '@spaces/core/context/types'
 import { completeMessage, laneTargetProgram } from './complete'
 import { decideProgram } from './decide'
-import type { Decided } from './decide'
+import {
+  PICKS_PER_LEVEL,
+  WALK_INSTRUCTIONS as INSTRUCTIONS,
+  branchLine,
+  buildTree,
+  leadsSomewhere,
+  rankEnds,
+  walkTreeProgram,
+} from './space-walk'
+import type { Dropped, Tree, TreeSpace } from './space-walk'
 import { decision } from '@spaces/core/ai/decision'
-import type { AnyOf } from '@spaces/core/ai/decision'
 import { renderPrompt } from './prompt'
 import { callStep, withRun } from './run'
 import type { RunScope } from './run'
@@ -46,13 +55,11 @@ import type {
  * Space-tag suggestions: "Suggest spaces" asks a decision (`decideProgram`) where a
  * record belongs in the live space tree, one level at a time; each branch's
  * answer becomes a `space_tag` suggestion. Only accepting one tags the
- * record — AI tags are never silently written.
+ * record. A company is not suggested for: the filing chain places it
+ * (`placeCompanyProgram`), and its press goes there.
  *
- * - The walk: one call over the top-level spaces, then one over the children
- *   of each space picked, with `stays here` as an answer, until a branch ends.
- *   A branch proposes the deepest space picked on it, at the lowest
- *   confidence along it. Each option shows its criteria, or else the names of
- *   what it contains; no call lists the whole tree.
+ * - The walk is `walkTreeProgram`'s: a branch proposes the deepest space
+ *   picked on it, at the lowest confidence along it.
  * - Never proposed: a space the record carries, one with an open or accepted
  *   proposal for it, or one whose rejection still stands (`rejectionStands`).
  *   A carried space is still walked through, since a child may fit better.
@@ -124,22 +131,6 @@ export function suggestSpacesMessage(failure: SuggestSpacesFailure): string {
 
 // ---------- the tree ----------
 
-/** A live space as the walk reads it. */
-type TreeSpace = {
-  id: string
-  parentId: string | null
-  name: string
-  /** Its path of names ("Energy / Storage / Grid batteries"): the payload's label. */
-  label: string
-  criteria: string | null
-}
-
-type Tree = {
-  byId: ReadonlyMap<string, TreeSpace>
-  /** The live spaces directly under a space, or the top level for null. */
-  children: (id: string | null) => ReadonlyArray<TreeSpace>
-}
-
 /**
  * Every live space (not archived, nor under an archive) with its live
  * criteria, read once per run. The walk only ever shows the model one
@@ -161,154 +152,22 @@ const readTree = () =>
       .where(and(isNull(entity.mergedIntoId), liveSpaceSql))
       .orderBy(asc(space.path))
     const nameAt = new Map(rows.map((r) => [r.path, r.name]))
-    const byId = new Map<string, TreeSpace>()
-    const under = new Map<string | null, Array<TreeSpace>>()
-    for (const r of rows) {
-      const segments = r.path.split('.')
-      const names = segments.map(
-        (_, i) => nameAt.get(segments.slice(0, i + 1).join('.')) ?? r.name,
-      )
-      const node: TreeSpace = {
-        id: r.id,
-        parentId: r.parentId,
-        name: r.name,
-        label: names.join(' / '),
-        criteria: r.criteria,
-      }
-      byId.set(r.id, node)
-      under.set(r.parentId, [...(under.get(r.parentId) ?? []), node])
-    }
-    return { byId, children: (id) => under.get(id) ?? [] }
-  })
-
-/**
- * Whether a space is worth offering: it may be proposed, or something below
- * it may. A carried or rejected space with a proposable child is still
- * walked through, since the child may fit better.
- */
-function leadsSomewhere(
-  tree: Tree,
-  proposable: (s: TreeSpace) => boolean,
-): (s: TreeSpace) => boolean {
-  const memo = new Map<string, boolean>()
-  const leads = (s: TreeSpace): boolean => {
-    const known = memo.get(s.id)
-    if (known !== undefined) return known
-    const out = proposable(s) || tree.children(s.id).some(leads)
-    memo.set(s.id, out)
-    return out
-  }
-  return leads
-}
-
-// ---------- one level's question ----------
-
-/** At most this many picks at one level. */
-const PICKS_PER_LEVEL = 3
-/** At most this many model calls for one run. */
-const CALLS_MAX = 12
-const CRITERIA_CHARS = 200
-const CONTAINS_MAX = 8
-/** The answer that ends a branch at the space above the options. */
-const STAYS_HERE = 'stays here'
-
-const INSTRUCTIONS = [
-  'Place the record below in the fund’s space tree, one level at a time. A space is a market, sector or theme the fund tracks, and its criteria say what belongs in it. A record may sit under several spaces, or under none.',
-  `Each question lists the spaces at one level. Answer with at most ${String(PICKS_PER_LEVEL)} of their ids, most likely first, each with a confidence between 0 and 1, and give a short reason. Where "${STAYS_HERE}" is listed, it means the record belongs in the space above and none of the listed spaces fits it better. Propose only what the context supports; an empty answer is right when nothing fits.`,
-].join('\n')
-
-const oneLine = (text: string, max: number) => {
-  const flat = text.replace(/\s+/g, ' ').trim()
-  return flat.length <= max ? flat : `${flat.slice(0, max - 1)}…`
-}
-
-/** One option: its name, then its criteria, or else what it contains. */
-function optionLines(s: TreeSpace, tree: Tree): string {
-  const head = `${s.id} — ${s.name}`
-  if (s.criteria !== null)
-    return `${head}\n  Criteria: ${oneLine(s.criteria, CRITERIA_CHARS)}`
-  const inside = tree
-    .children(s.id)
-    .slice(0, CONTAINS_MAX)
-    .map((c) => c.name)
-  return inside.length === 0
-    ? head
-    : `${head}\n  Contains: ${inside.join(', ')}`
-}
-
-const branchLine = (path: ReadonlyArray<TreeSpace>) =>
-  path.map((s) => s.name).join(' › ')
-
-function question(
-  record: string,
-  path: ReadonlyArray<TreeSpace>,
-  options: ReadonlyArray<TreeSpace>,
-  tree: Tree,
-  staysHere: boolean,
-): string {
-  const parent = path.at(-1)
-  return [
-    parent === undefined
-      ? `Which of these top-level spaces does "${record}" belong under, if any?`
-      : `"${record}" belongs under ${branchLine(path)}. Which of the spaces inside ${parent.name} fits it better, if any?`,
-    'Spaces (id — name):',
-    ...options.map((o) => optionLines(o, tree)),
-    ...(staysHere && parent !== undefined
-      ? [`${STAYS_HERE} — ${parent.name} itself`]
-      : []),
-  ].join('\n')
-}
-
-type Dropped = { spaceId: string; why: string }
-
-/** One pick at a level: a space to go down into, or null for `stays here`. */
-type LevelPick = { to: TreeSpace | null; confidence: number | undefined }
-
-/**
- * One level's answer held to the options it was asked over: the decision
- * already admits only those, so what is left is to say why each answer it
- * dropped was dropped. A dropped answer is never followed and never a failure.
- */
-function keepAtLevel(
-  answer: Pick<Decided<AnyOf<string>>, 'answer' | 'dropped'>,
-  level: {
-    parent: TreeSpace | null
-    options: ReadonlyArray<TreeSpace>
-    tree: Tree
-    whyNot: (s: TreeSpace) => string | null
-  },
-): { picks: Array<LevelPick>; dropped: Array<Dropped> } {
-  const offered = new Map(level.options.map((o) => [o.id, o]))
-  const nameOf = (id: string) => offered.get(id)?.label ?? `"${STAYS_HERE}"`
-  const picks = answer.answer.map((p) => ({
-    to: offered.get(p.pick) ?? null,
-    confidence: p.confidence,
-  }))
-  const dropped = answer.dropped.map((d): Dropped => {
-    switch (d.why) {
-      case 'repeat':
-        return { spaceId: d.value, why: `${nameOf(d.value)} was named twice` }
-      case 'past-max':
+    return buildTree(
+      rows.map((r): TreeSpace => {
+        const segments = r.path.split('.')
+        const names = segments.map(
+          (_, i) => nameAt.get(segments.slice(0, i + 1).join('.')) ?? r.name,
+        )
         return {
-          spaceId: d.value,
-          why: `${nameOf(d.value)} is past the first ${String(PICKS_PER_LEVEL)} at its level`,
+          id: r.id,
+          parentId: r.parentId,
+          name: r.name,
+          label: names.join(' / '),
+          criteria: r.criteria,
         }
-      case 'off-list': {
-        // A space kept off the list because it can lead to no proposal says why.
-        const known =
-          d.value === STAYS_HERE ? level.parent : level.tree.byId.get(d.value)
-        const why =
-          known !== undefined && known !== null ? level.whyNot(known) : null
-        return {
-          spaceId: d.value,
-          why:
-            why ?? `${JSON.stringify(d.value)} is not among the spaces asked`,
-        }
-      }
-    }
+      }),
+    )
   })
-  return { picks, dropped }
-}
 
 // ---------- the run (worker) ----------
 
@@ -453,24 +312,6 @@ export const suggestSpacesProgram = Effect.fn('suggestSpaces')(function* (
   )
 })
 
-/** A branch being walked: the spaces picked on it so far, top first. */
-type Branch = {
-  path: ReadonlyArray<TreeSpace>
-  /** The lowest confidence given along it. */
-  confidence: number | undefined
-  /** The reason given at the level that last moved it. */
-  reason: string | undefined
-}
-
-const lowest = (a: number | undefined, b: number | undefined) =>
-  a === undefined ? b : b === undefined ? a : Math.min(a, b)
-
-/** Most confident first; a pick with no confidence last. */
-const byConfidence = (
-  a: { confidence: number | undefined },
-  b: { confidence: number | undefined },
-) => (b.confidence ?? -1) - (a.confidence ?? -1)
-
 const suggestSpacesInRun = Effect.fn('suggestSpaces.inRun')(function* (
   input: SuggestSpacesInput,
   run: RunScope,
@@ -586,73 +427,14 @@ const suggestSpacesInRun = Effect.fn('suggestSpaces.inRun')(function* (
     return decided
   })
 
-  // Breadth first, so every branch gets its next level before any gets two
-  // more, and the call limit cuts the deepest, least confident levels.
-  const dropped: Array<Dropped> = []
-  const ends: Array<Branch & { at: TreeSpace }> = []
-  const open: Array<Branch> = [
-    { path: [], confidence: undefined, reason: undefined },
-  ]
-  let calls = 0
-  let readable = false
-  for (let b = open.shift(); b !== undefined; b = open.shift()) {
-    const parent = b.path.at(-1) ?? null
-    const options = tree.children(parent?.id ?? null).filter(leads)
-    if (parent !== null && (options.length === 0 || calls >= CALLS_MAX)) {
-      ends.push({ ...b, at: parent })
-      continue
-    }
-    const staysHere = parent !== null && whyNot(parent) === null
-    calls += 1
-    const answer = yield* ask(
-      question(record.name, b.path, options, tree, staysHere),
-      [...options.map((o) => o.id), ...(staysHere ? [STAYS_HERE] : [])],
-    )
-    if (parent === null) readable = answer.readable
-    const reason = answer.reason
-    const level = keepAtLevel(answer, { parent, options, tree, whyNot })
-    dropped.push(...level.dropped)
-    const deeper = level.picks.flatMap((p) =>
-      p.to === null ? [] : [{ to: p.to, confidence: p.confidence }],
-    )
-    if (parent === null || deeper.length > 0) {
-      // A deeper pick beside `stays here` wins: the branch proposes the
-      // deepest space picked on it.
-      for (const p of deeper.sort(byConfidence))
-        open.push({
-          path: [...b.path, p.to],
-          confidence: lowest(b.confidence, p.confidence),
-          reason,
-        })
-      continue
-    }
-    // `stays here`, or nothing below fits: the branch ends at the parent.
-    const here = level.picks.find((p) => p.to === null)
-    ends.push(
-      here === undefined
-        ? { ...b, at: parent }
-        : {
-            path: b.path,
-            confidence: lowest(b.confidence, here.confidence),
-            reason: reason ?? b.reason,
-            at: parent,
-          },
-    )
-  }
-
-  const ranked: Array<Branch & { at: TreeSpace }> = []
-  for (const e of ends) {
-    const why = whyNot(e.at)
-    if (why === null) ranked.push(e)
-    else dropped.push({ spaceId: e.at.id, why })
-  }
-  ranked.sort(byConfidence)
-  for (const e of ranked.slice(SUGGEST_SPACES_MAX))
-    dropped.push({
-      spaceId: e.at.id,
-      why: `${e.at.label} is past the first ${String(SUGGEST_SPACES_MAX)}`,
-    })
-  const proposals = ranked.slice(0, SUGGEST_SPACES_MAX)
+  const walk = yield* walkTreeProgram(
+    { tree, record: record.name, whyNot, leads },
+    ask,
+  )
+  const ranked = rankEnds(walk.ends, whyNot, SUGGEST_SPACES_MAX)
+  const dropped = [...walk.dropped, ...ranked.dropped]
+  const proposals = ranked.kept
+  const readable = walk.readable
 
   const droppedLine =
     dropped.length === 0
@@ -711,6 +493,10 @@ const suggestSpacesInRun = Effect.fn('suggestSpaces.inRun')(function* (
 
 // ---------- trigger + status (the rail's two server fns) ----------
 
+/** The queue a record's press goes to: the filing chain's for a company. */
+const laneOf = (kind: string) =>
+  kind === 'company' ? QUEUES.placeEntity : QUEUES.suggestSpaces
+
 export type SuggestSpacesEnqueued =
   | { status: 'queued' }
   | { status: 'already-running' }
@@ -762,15 +548,17 @@ export const enqueueSuggestSpacesProgram = Effect.fn('enqueueSuggestSpaces')(
         })
       return yield* Effect.fail(failure)
     }
+    // A company is placed by the filing chain, not suggested for.
+    const queue = laneOf(record.kind)
     const jobId = yield* query(() =>
       enqueue(
-        QUEUES.suggestSpaces,
+        queue,
         { entityId: record.id, userId },
         { singletonKey: record.id },
       ),
     )
     if (jobId !== null) return { status: 'queued' }
-    const jobs = yield* query(() => jobsByKey(QUEUES.suggestSpaces, record.id))
+    const jobs = yield* query(() => jobsByKey(queue, record.id))
     return jobs !== null && jobs.some(inFlight)
       ? { status: 'already-running' }
       : { status: 'queue-unavailable' }
@@ -809,6 +597,11 @@ export type SuggestSpacesStatus =
   | { state: 'running' }
   /** `proposed`: the space tags this run wrote — zero when it found none. */
   | { state: 'done'; at: string; proposed: number }
+  /**
+   * A company's run: `message` is the run's own line (`Placed in 2 spaces ·
+   * …`, `Fits no space yet`), `placed` whether the app files it anywhere now.
+   */
+  | { state: 'placed'; at: string; message: string; placed: boolean }
   | { state: 'failed'; message: string; at: string }
 
 /** The wrapper's `JobOutcome.reason`, read off a settled job's output. */
@@ -846,6 +639,8 @@ export const suggestSpacesStatusProgram = Effect.fn('suggestSpacesStatus')(
   function* (
     entityId: string,
   ): Effect.fn.Return<SuggestSpacesStatus, SuggestSpacesQueryFailed> {
+    const record = yield* readRecord(entityId)
+    if (record?.kind === 'company') return yield* placeStatus(record.id)
     const jobs = yield* query(() => jobsByKey(QUEUES.suggestSpaces, entityId))
     if (jobs === null) return { state: 'idle' }
     const made = yield* query(() =>
@@ -865,3 +660,33 @@ export const suggestSpacesStatusProgram = Effect.fn('suggestSpacesStatus')(
     )
   },
 )
+
+/** A company's latest filing-chain job, as the rail reads it. */
+const placeStatus = Effect.fn('suggestSpacesStatus.place')(function* (
+  companyId: string,
+): Effect.fn.Return<SuggestSpacesStatus, SuggestSpacesQueryFailed> {
+  const jobs = yield* query(() => jobsByKey(QUEUES.placeEntity, companyId))
+  return jobs === null ? { state: 'idle' } : placeStatusOf(jobs)
+})
+
+/**
+ * A company's jobs as the rail reads them: a failed run is `failed`, with
+ * its reason, and only a run whose line says it placed the company reads
+ * `placed: true`.
+ */
+export function placeStatusOf(
+  jobs: ReadonlyArray<QueuedJob>,
+): SuggestSpacesStatus {
+  const status = suggestSpacesStatusOf(jobs, () => 0)
+  if (status.state !== 'done') return status
+  const latest = [...jobs]
+    .sort((a, b) => b.createdOn.getTime() - a.createdOn.getTime())
+    .at(0)
+  const message = reasonOf(latest?.output ?? null) ?? 'The placement finished'
+  return {
+    state: 'placed',
+    at: status.at,
+    message,
+    placed: isPlacedLine(message),
+  }
+}

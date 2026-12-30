@@ -7,7 +7,6 @@ import type { AiRunStep, ChainStepRecord } from '@spaces/db/schema'
 import type { Json } from '@spaces/core/json'
 import type {
   AnyOf,
-  DecisionReading,
   DecisionShape,
   EachOneOf,
   OneOf,
@@ -31,6 +30,7 @@ import type {
   ChainDef,
   ChainStep,
   DecideStepOptions,
+  Decision,
   ModelStepOptions,
 } from '@spaces/core/chain/step'
 import { assembleProgram } from '@spaces/core/writes/context/assemble'
@@ -58,6 +58,7 @@ import {
 import type { RunOutcome, RunStepInput, RunWriteFailed } from './run'
 import { SimilarLaneLive } from './similar'
 import { wakeRunsOnCardsProgram } from './chain-resume'
+import { PLACE_CHAIN } from '#/lib/spaces/place-chain'
 
 /**
  * The chain runner: a chain's steps under one `ai_run`, one step record per
@@ -116,7 +117,9 @@ export class ChainReadFailed extends Schema.TaggedError<ChainReadFailed>()(
  * chain the app runs is listed here, or its parked and waiting runs cannot
  * be resumed.
  */
-export const APP_CHAINS: ReadonlyArray<ChainDef<unknown, unknown>> = []
+export const APP_CHAINS: ReadonlyArray<ChainDef<unknown, unknown>> = [
+  PLACE_CHAIN,
+]
 
 // ---------- one step's capability ----------
 
@@ -180,13 +183,17 @@ function callOptions(
   }
 }
 
-function readerFor(env: Env): Reader['Service'] {
+/**
+ * The reads a member may make, as a fetch step is handed them; also what a
+ * caller reads with before it decides to open a run at all.
+ */
+export function memberReader(member: { id: string }): Reader['Service'] {
   return {
-    member: env.member,
+    member,
     context: (entityId, opts) =>
       assembleProgram(
         { entityId },
-        { ...opts, user: env.member, asOf: new Date().toISOString() },
+        { ...opts, user: member, asOf: new Date().toISOString() },
       ).pipe(
         Effect.provide(SimilarLaneLive),
         Effect.mapError(
@@ -216,44 +223,47 @@ function deciderFor(env: Env, tally: Tally): Decider['Service'] {
     question: string,
     shape: OneOf<TOption>,
     opts: DecideStepOptions,
-  ): Effect.Effect<DecisionReading<OneOf<TOption>>, StepFailed | StepParked>
+  ): Effect.Effect<Decision<OneOf<TOption>>, StepFailed | StepParked>
   function decide<TOption extends string>(
     question: string,
     shape: AnyOf<TOption>,
     opts: DecideStepOptions,
-  ): Effect.Effect<DecisionReading<AnyOf<TOption>>, StepFailed | StepParked>
+  ): Effect.Effect<Decision<AnyOf<TOption>>, StepFailed | StepParked>
   function decide(
     question: string,
     shape: YesNo,
     opts: DecideStepOptions,
-  ): Effect.Effect<DecisionReading<YesNo>, StepFailed | StepParked>
+  ): Effect.Effect<Decision<YesNo>, StepFailed | StepParked>
   function decide(
     question: string,
     shape: Score,
     opts: DecideStepOptions,
-  ): Effect.Effect<DecisionReading<Score>, StepFailed | StepParked>
+  ): Effect.Effect<Decision<Score>, StepFailed | StepParked>
   function decide<TOption extends string>(
     question: string,
     shape: EachOneOf<TOption>,
     opts: DecideStepOptions,
-  ): Effect.Effect<DecisionReading<EachOneOf<TOption>>, StepFailed | StepParked>
+  ): Effect.Effect<Decision<EachOneOf<TOption>>, StepFailed | StepParked>
   function decide(
     question: string,
     shape: DecisionShape,
     opts: DecideStepOptions,
-  ): Effect.Effect<DecisionReading<DecisionShape>, StepFailed | StepParked>
+  ): Effect.Effect<Decision<DecisionShape>, StepFailed | StepParked>
   function decide(
     question: string,
     shape: DecisionShape,
     opts: DecideStepOptions,
-  ): Effect.Effect<DecisionReading<DecisionShape>, StepFailed | StepParked> {
+  ): Effect.Effect<Decision<DecisionShape>, StepFailed | StepParked> {
     return decideProgram(question, shape, {
       ...callOptions(env, opts),
       ...(opts.items === undefined ? {} : { items: opts.items }),
       ...(opts.withReason === undefined ? {} : { withReason: opts.withReason }),
     }).pipe(
       Effect.tap(({ call }) => counted(tally, call)),
-      Effect.map(({ call: _call, ...reading }) => reading),
+      Effect.map(({ call, ...reading }) => ({
+        ...reading,
+        model: call.target.model,
+      })),
       Effect.mapError(modelFailure),
     )
   }
@@ -353,7 +363,9 @@ function entered(
 ): Effect.Effect<Json, StepFailed | StepParked | StepWaiting> {
   switch (s.kind) {
     case 'fetch':
-      return s.enter(input).pipe(Effect.provideService(Reader, readerFor(env)))
+      return s
+        .enter(input)
+        .pipe(Effect.provideService(Reader, memberReader(env.member)))
     case 'decide':
       return s
         .enter(input)
@@ -615,10 +627,10 @@ export const resumeChainProgram = Effect.fn('resumeChain')(function* <
 
 /**
  * A stopped run no resume can ever take, closed `failed` with `error`, so
- * nothing sends it again. Answers the error; a run a resume already took is
- * left to it.
+ * nothing sends it again: one a newer run supersedes, too. Answers the
+ * error; a run a resume already took is left to it.
  */
-const failStopped = Effect.fn('chain.failStopped')(function* (
+export const failStopped = Effect.fn('chain.failStopped')(function* (
   runId: string,
   error: string,
 ): Effect.fn.Return<string, RunWriteFailed> {

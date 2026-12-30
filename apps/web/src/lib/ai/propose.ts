@@ -89,6 +89,7 @@ import { liveSpaceSql } from '#/lib/spaces/live'
 import { emitDomainEvent } from '#/lib/events/emit'
 import { setPersonCompanyInTx } from '#/lib/people/companies'
 import { afterValuesWrite } from '#/lib/records/after-values-write'
+import { enqueuePlacementsProgram } from '#/lib/spaces/place-enqueue'
 import { insertTaskInTx } from '#/lib/tasks/create'
 import { proposeNewerVersionProgram } from '@spaces/core/writes/documents/newer-version'
 import { documentFilingRefusal } from '@spaces/core/documents/filing'
@@ -1578,6 +1579,11 @@ export const acceptProgram = Effect.fn('acceptProgram')(function* (
     catch: asFailure,
   })
   for (const event of owed) yield* Effect.promise(() => emitDomainEvent(event))
+  // A person accepting "Add" made the company: the filing chain places it.
+  if (accepted.kind === 'add_record' && accepted.resolved.action === 'created')
+    yield* enqueuePlacementsProgram([
+      { companyId: accepted.resolved.entityId, memberId: actor.id },
+    ])
   for (const f of untagged) yield* restampUntaggedProgram(f.entityId, f.spaceId)
   for (const result of valuesWritten) yield* afterValuesWrite(result)
   for (const { documentId, after } of refiled) {

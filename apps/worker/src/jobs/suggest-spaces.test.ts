@@ -583,7 +583,7 @@ describe('suggest spaces — the press', () => {
     expect(enqueued).toEqual([])
   })
 
-  it('routed, it enqueues one job keyed on the record; a second press is already running', async () => {
+  it('routed, a company’s press enqueues one filing-chain job keyed on it; a second press is already running', async () => {
     await routeClassify()
     expect(
       await Effect.runPromise(isLaneRoutedProgram('classify', USER)),
@@ -593,7 +593,7 @@ describe('suggest spaces — the press', () => {
     ).toEqual({ status: 'queued' })
     expect(enqueued).toEqual([
       {
-        name: QUEUES.suggestSpaces,
+        name: QUEUES.placeEntity,
         data: { entityId: company, userId: USER },
         options: { singletonKey: company },
       },

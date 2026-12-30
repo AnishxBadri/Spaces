@@ -14,6 +14,7 @@ import type { NotesQueryFailed } from '#/lib/notes/query'
 import { canRead } from '@spaces/core/read-policy'
 import { noteSource } from '@spaces/core/writes/ai/chunk-sources'
 import { enqueueSourceEmbed } from '#/lib/ai/enqueue-embed'
+import { placeAfterNoteProgram } from '#/lib/spaces/place-enqueue'
 
 /**
  * Saving a note: title, body and extracted `mentions` edges in one transaction.
@@ -24,6 +25,8 @@ import { enqueueSourceEmbed } from '#/lib/ai/enqueue-embed'
  * - After commit every save queues a re-embed (the title is chunked too);
  *   `chunk.embed` coalesces autosave bursts. Private notes are chunked; the
  *   read rule lives where chunks are read.
+ * - A shared note's save also sends the filing chain for each company it is
+ *   filed on; `entity.place` coalesces the same bursts per company.
  */
 
 export type SaveNoteInput = {
@@ -99,6 +102,9 @@ export const saveNoteProgram = Effect.fn('saveNoteProgram')(function* (
   )
 
   yield* Effect.promise(() => enqueueSourceEmbed(noteSource(input.id)))
+  // A shared note is part of what each company it is filed on is placed by.
+  if (existing.visibility === 'shared')
+    yield* placeAfterNoteProgram(input.id, userId)
 
   return { savedAt: new Date().toISOString(), mentions }
 })

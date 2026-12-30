@@ -102,38 +102,43 @@ export type DecideStepOptions = ModelStepOptions & { withReason?: boolean }
 
 type DecideFailure = StepFailed | StepParked
 
+/** A decision's reading, with the model that gave it (what a reason names). */
+export type Decision<TShape> = DecisionReading<TShape> & {
+  readonly model: string
+}
+
 /** `decideProgram`'s overloads, with the runner's caller and run filled in. */
 export interface Decide {
   <TOption extends string>(
     question: string,
     shape: OneOf<TOption>,
     opts: DecideStepOptions,
-  ): Effect.Effect<DecisionReading<OneOf<TOption>>, DecideFailure>
+  ): Effect.Effect<Decision<OneOf<TOption>>, DecideFailure>
   <TOption extends string>(
     question: string,
     shape: AnyOf<TOption>,
     opts: DecideStepOptions,
-  ): Effect.Effect<DecisionReading<AnyOf<TOption>>, DecideFailure>
+  ): Effect.Effect<Decision<AnyOf<TOption>>, DecideFailure>
   (
     question: string,
     shape: YesNo,
     opts: DecideStepOptions,
-  ): Effect.Effect<DecisionReading<YesNo>, DecideFailure>
+  ): Effect.Effect<Decision<YesNo>, DecideFailure>
   (
     question: string,
     shape: Score,
     opts: DecideStepOptions,
-  ): Effect.Effect<DecisionReading<Score>, DecideFailure>
+  ): Effect.Effect<Decision<Score>, DecideFailure>
   <TOption extends string>(
     question: string,
     shape: EachOneOf<TOption>,
     opts: DecideStepOptions,
-  ): Effect.Effect<DecisionReading<EachOneOf<TOption>>, DecideFailure>
+  ): Effect.Effect<Decision<EachOneOf<TOption>>, DecideFailure>
   (
     question: string,
     shape: DecisionShape,
     opts: DecideStepOptions,
-  ): Effect.Effect<DecisionReading<DecisionShape>, DecideFailure>
+  ): Effect.Effect<Decision<DecisionShape>, DecideFailure>
 }
 
 /** A `decide` body's one service. */

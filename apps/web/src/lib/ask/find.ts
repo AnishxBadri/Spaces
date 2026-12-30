@@ -18,6 +18,7 @@ import {
 } from '@spaces/core/writes/ports/discover'
 import type { SuggestionFailure } from '@spaces/core/writes/suggestions/propose'
 import { enqueueSourceEmbed } from '#/lib/ai/enqueue-embed'
+import { enqueuePlacementsProgram } from '#/lib/spaces/place-enqueue'
 import {
   acceptProgram,
   rejectProgram,
@@ -336,6 +337,11 @@ export const addFindRowProgram = Effect.fn('ask.addFindRow')(function* (
     for (const s of resolved.reembed) await enqueueSourceEmbed(s)
     await emitDomainEvent(resolved.emit)
   })
+  // A person added it by hand: the filing chain places it, as them.
+  if (resolved.action === 'created')
+    yield* enqueuePlacementsProgram([
+      { companyId: resolved.entityId, memberId: userId },
+    ])
   return {
     entityId: resolved.entityId,
     created: resolved.action === 'created',
