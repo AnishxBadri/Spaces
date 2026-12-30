@@ -57,9 +57,10 @@ export const acceptSuggestion = createServerFn({ method: 'POST' })
   })
 
 /**
- * Accept a proposed space, admins only: the space, its criteria line and
- * its companies pinned, with the name and criteria as the admin left them.
- * A member is refused before anything is read.
+ * Accept a proposed space or split, admins only: the space, its criteria
+ * line and its companies pinned (or, for a split, moved into it), with the
+ * name and criteria as the admin left them. A member is refused before
+ * anything is read.
  */
 export const acceptSpaceProposal = createServerFn({ method: 'POST' })
   .validator(

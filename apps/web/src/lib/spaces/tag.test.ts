@@ -77,8 +77,8 @@ describe('every filing change reaches chunk.sensitive', () => {
     const insert = WRITER.slice(WRITER.indexOf('async function afterInsert'))
     expect(insert).toContain('raiseSensitivity(tx')
     // Every inserting writer hands its new row to it.
-    expect(WRITER.match(/\.insert\(entitySpace\)/g)).toHaveLength(3)
-    expect(WRITER.match(/emit: await afterInsert\(tx/g)).toHaveLength(3)
+    expect(WRITER.match(/\.insert\(entitySpace\)/g)).toHaveLength(4)
+    expect(WRITER.match(/emit: await afterInsert\(tx/g)).toHaveLength(4)
   })
 
   it('each module removing a filing restamps after the commit', () => {
@@ -89,8 +89,11 @@ describe('every filing change reaches chunk.sensitive', () => {
         .map((f) => relative(SRC, f))
         .sort()
     expect(
-      removers(/\b(?:unfileByPerson|markPlacementWrong|moveFiling)\(tx/),
+      removers(
+        /\b(?:unfileByPerson|markPlacementWrong|moveFiling|moveFilingInSplit)\(tx/,
+      ),
     ).toEqual([
+      'lib/ai/propose.ts',
       'lib/documents/refile.ts',
       'lib/spaces/placement.ts',
       'lib/spaces/split.ts',
@@ -99,6 +102,7 @@ describe('every filing change reaches chunk.sensitive', () => {
     expect(read('lib/documents/refile.ts')).toContain('stampedSensitive(')
     expect(read('lib/documents/refile.ts')).toContain('enqueueRestamp(')
     expect(read('lib/spaces/placement.ts')).toContain('restampUntagged(')
+    expect(read('lib/ai/propose.ts')).toContain('restampUntaggedProgram(')
     const tag = read('lib/spaces/tag.ts')
     expect(tag).toContain('stampedSensitive(')
     expect(tag).toContain('enqueueRestamp(')

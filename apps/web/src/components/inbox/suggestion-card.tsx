@@ -35,6 +35,8 @@ import {
   readSpaceProposePayload,
 } from '@spaces/core/ai/space-propose'
 import type { SpaceProposePayload } from '@spaces/core/ai/space-propose'
+import { readSpaceSplitPayload } from '@spaces/core/ai/space-split'
+import type { SpaceSplitPayload } from '@spaces/core/ai/space-split'
 import type { LedgerEventPayload } from '@spaces/core/ai/ledger-event'
 import type { RefileDocumentPayload } from '@spaces/core/documents/refile'
 import { DOCUMENT_KIND_LABELS } from '@spaces/core/documents'
@@ -241,6 +243,14 @@ const SUGGESTION_BODIES: Partial<Record<SuggestionKind, SuggestionBody>> = {
     const proposed = readSpaceProposePayload(item.payload)
     return proposed ? (
       <SpaceProposeBody proposed={proposed} rewording={rewording} />
+    ) : (
+      <PayloadBody item={item} actions={actions} />
+    )
+  },
+  space_split: ({ item, actions, rewording = null }) => {
+    const split = readSpaceSplitPayload(item.payload)
+    return split ? (
+      <SpaceSplitBody split={split} rewording={rewording} />
     ) : (
       <PayloadBody item={item} actions={actions} />
     )
@@ -460,10 +470,107 @@ function RefileBody({ move }: { move: RefileDocumentPayload }) {
   )
 }
 
+/** A proposed space's name: text, or a field on an admin's card. */
+function SpaceNameField({
+  name,
+  rewording,
+}: {
+  name: string
+  rewording: SpaceRewording | null
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <dt className="truncate field-label text-graphite">New space</dt>
+      <dd className="min-w-0 text-ui font-medium">
+        {rewording === null ? (
+          name
+        ) : (
+          <Input
+            aria-label="Name"
+            value={rewording.draft.name}
+            maxLength={PROPOSED_NAME_MAX}
+            onChange={(e) =>
+              rewording.onChange({ ...rewording.draft, name: e.target.value })
+            }
+          />
+        )}
+      </dd>
+    </div>
+  )
+}
+
+/** A proposed space's criteria: text, or a field on an admin's card. */
+function SpaceCriteriaField({
+  criteria,
+  rewording,
+}: {
+  criteria: string
+  rewording: SpaceRewording | null
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <dt className="truncate field-label text-graphite">Criteria</dt>
+      <dd className="min-w-0 text-ui break-words">
+        {rewording === null ? (
+          criteria
+        ) : (
+          <textarea
+            rows={3}
+            aria-label="Criteria"
+            value={rewording.draft.criteria}
+            maxLength={PROPOSED_CRITERIA_MAX}
+            onChange={(e) =>
+              rewording.onChange({
+                ...rewording.draft,
+                criteria: e.target.value,
+              })
+            }
+            className="focus-ring w-full rounded-md border border-rule bg-paper px-2.5 py-1.5 text-ui outline-none"
+          />
+        )}
+      </dd>
+    </div>
+  )
+}
+
+/** The companies a proposed space is made for, or a split would move, each with its kind icon. */
+function SpaceCompanies({
+  heading,
+  companies,
+}: {
+  heading: string
+  companies: ReadonlyArray<{ entityId: string; name: string }>
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <dt className="truncate field-label text-graphite">{heading}</dt>
+      <dd className="min-w-0">
+        <ul className="flex min-w-0 flex-col gap-0.5" aria-label={heading}>
+          {companies.map((c) => (
+            <li
+              key={c.entityId}
+              className="flex min-w-0 items-center gap-1.5 text-ui"
+            >
+              <KindIcon of={{ kind: 'company' }} />
+              {/* A plain anchor, so the entry stays pure over its props. */}
+              <a
+                href={recordPath({ kind: 'company', id: c.entityId }) ?? ''}
+                className="focus-ring min-w-0 truncate hover:underline"
+              >
+                {c.name}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </dd>
+    </div>
+  )
+}
+
 /**
  * A proposed space: its name, the path it would sit under, its criteria,
- * and the companies it would be made for, each with its kind icon. On an
- * admin's card the name and criteria are fields, reworded before Accept.
+ * and the companies it would be made for. On an admin's card the name and
+ * criteria are fields, reworded before Accept.
  */
 function SpaceProposeBody({
   proposed,
@@ -474,73 +581,43 @@ function SpaceProposeBody({
 }) {
   return (
     <dl className="flex min-w-0 flex-col gap-2">
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <dt className="truncate field-label text-graphite">New space</dt>
-        <dd className="min-w-0 text-ui font-medium">
-          {rewording === null ? (
-            proposed.name
-          ) : (
-            <Input
-              aria-label="Name"
-              value={rewording.draft.name}
-              maxLength={PROPOSED_NAME_MAX}
-              onChange={(e) =>
-                rewording.onChange({ ...rewording.draft, name: e.target.value })
-              }
-            />
-          )}
-        </dd>
-      </div>
+      <SpaceNameField name={proposed.name} rewording={rewording} />
       <div className="flex min-w-0 flex-col gap-0.5">
         <dt className="truncate field-label text-graphite">Under</dt>
         <dd className="min-w-0 truncate text-ui">
           {proposed.parent === null ? 'The top level' : proposed.parent.label}
         </dd>
       </div>
+      <SpaceCriteriaField criteria={proposed.criteria} rewording={rewording} />
+      <SpaceCompanies heading="Companies" companies={proposed.companies} />
+    </dl>
+  )
+}
+
+/**
+ * A proposed split: the crowded space's path, the child it would gain,
+ * the child's criteria, and the companies that would move into it. On an
+ * admin's card the name and criteria are fields, reworded before Accept.
+ */
+function SpaceSplitBody({
+  split,
+  rewording,
+}: {
+  split: SpaceSplitPayload
+  rewording: SpaceRewording | null
+}) {
+  return (
+    <dl className="flex min-w-0 flex-col gap-2">
       <div className="flex min-w-0 flex-col gap-0.5">
-        <dt className="truncate field-label text-graphite">Criteria</dt>
-        <dd className="min-w-0 text-ui break-words">
-          {rewording === null ? (
-            proposed.criteria
-          ) : (
-            <textarea
-              rows={3}
-              aria-label="Criteria"
-              value={rewording.draft.criteria}
-              maxLength={PROPOSED_CRITERIA_MAX}
-              onChange={(e) =>
-                rewording.onChange({
-                  ...rewording.draft,
-                  criteria: e.target.value,
-                })
-              }
-              className="focus-ring w-full rounded-md border border-rule bg-paper px-2.5 py-1.5 text-ui outline-none"
-            />
-          )}
-        </dd>
+        <dt className="truncate field-label text-graphite">Split from</dt>
+        <dd className="min-w-0 truncate text-ui">{split.parent.label}</dd>
       </div>
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <dt className="truncate field-label text-graphite">Companies</dt>
-        <dd className="min-w-0">
-          <ul className="flex min-w-0 flex-col gap-0.5" aria-label="Companies">
-            {proposed.companies.map((c) => (
-              <li
-                key={c.entityId}
-                className="flex min-w-0 items-center gap-1.5 text-ui"
-              >
-                <KindIcon of={{ kind: 'company' }} />
-                {/* A plain anchor, so the entry stays pure over its props. */}
-                <a
-                  href={recordPath({ kind: 'company', id: c.entityId }) ?? ''}
-                  className="focus-ring min-w-0 truncate hover:underline"
-                >
-                  {c.name}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </dd>
-      </div>
+      <SpaceNameField name={split.name} rewording={rewording} />
+      <SpaceCriteriaField criteria={split.criteria} rewording={rewording} />
+      <SpaceCompanies
+        heading="Companies that move"
+        companies={split.companies}
+      />
     </dl>
   )
 }
@@ -781,7 +858,7 @@ export function SuggestionEntry({
   onReject: () => void
   /** Whether the reader is an admin: only an admin decides a proposed space. */
   admin?: boolean
-  /** A proposed space's accept, with the admin's rewording; else `onAccept`. */
+  /** A proposed space's or split's accept, with the admin's rewording; else `onAccept`. */
   onAcceptSpace?: ((draft: SpaceDraft) => void) | null
   /** The field rows' bulk affordances; omitted, they draw read-only. */
   actions?: FieldActions | null
@@ -793,15 +870,21 @@ export function SuggestionEntry({
   const { today } = useClock()
   const Body = suggestionBodyFor(item.kind)
   const words = decisionWords(item, page)
-  // A proposed space: a member reads who decides it; an admin may reword it.
+  // A proposed space or split: a member reads who decides it; an admin may
+  // reword it.
   const proposed =
-    item.kind === 'space_propose' ? readSpaceProposePayload(item.payload) : null
+    item.kind === 'space_propose'
+      ? readSpaceProposePayload(item.payload)
+      : item.kind === 'space_split'
+        ? readSpaceSplitPayload(item.payload)
+        : null
   const [draft, setDraft] = useState<SpaceDraft | null>(() =>
     proposed === null
       ? null
       : { name: proposed.name, criteria: proposed.criteria },
   )
-  const adminOnly = item.kind === 'space_propose' && !admin
+  const adminOnly =
+    (item.kind === 'space_propose' || item.kind === 'space_split') && !admin
   const rewording: SpaceRewording | null =
     admin && draft !== null ? { draft, onChange: setDraft } : null
   const grid = item.kind === 'attribute_patch' && item.fields !== null
@@ -1159,7 +1242,7 @@ export function SuggestionCard({ card }: { card: SuggestionRow }) {
     })
   }
 
-  // A proposed space's accept carries the admin's rewording.
+  // A proposed space's or split's accept carries the admin's rewording.
   function acceptSpace(id: string, draft: SpaceDraft) {
     heldDecisions.hold(id, {
       decision: { verb: 'accept-space', id, ...draft },

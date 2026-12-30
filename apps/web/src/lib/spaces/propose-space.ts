@@ -80,7 +80,7 @@ export type ProposeSpacesResult = {
 
 const UNSTORED: { status: 'failed' } = { status: 'failed' }
 
-type Pair = { a: string; b: string; similarity: number }
+export type Pair = { a: string; b: string; similarity: number }
 
 const byId = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
@@ -118,7 +118,7 @@ const fingerprintChunks = (ids: ReadonlyArray<string>, model: string) => sql`
 `
 
 /** Each pair of companies with vectors, by the best similarity of any two of their chunks. */
-const pairsOf = (ids: ReadonlyArray<string>, model: string) =>
+export const pairsOf = (ids: ReadonlyArray<string>, model: string) =>
   ids.length < 2
     ? Effect.succeed<Array<Pair>>([])
     : read(async () => {

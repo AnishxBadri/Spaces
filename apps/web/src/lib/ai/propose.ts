@@ -76,8 +76,14 @@ import {
 import type { DomainEvent } from '@spaces/sdk'
 import {
   EXAMPLES_PER_SPACE,
+  moveFilingInSplit,
   setPlacementExample,
 } from '@spaces/core/writes/filings/write'
+import {
+  lockSpaceSplit,
+  spaceSplitOf,
+} from '@spaces/core/writes/suggestions/split'
+import { liveCriteriaId } from '@spaces/core/writes/standing/read'
 import { createSpaceRow } from '#/lib/server/shared'
 import { enqueueSpaceFingerprintsProgram } from '#/lib/spaces/fingerprint'
 import { fitsNowhereProgram } from '#/lib/spaces/fits-nowhere'
@@ -378,6 +384,17 @@ export type Accepted =
       /** The companies pinned in it, each followed through a merge. */
       pinned: Array<string>
       /** The pinned companies marked examples: the first five, in the card's order. */
+      examples: Array<string>
+    }
+  | {
+      kind: 'space_split'
+      suggestion: Suggestion
+      /** The child the accept created. */
+      spaceId: string
+      parentId: string
+      /** The companies whose filing moved from the parent into the child. */
+      moved: Array<string>
+      /** Of the first five moved, the pins, marked the child's examples. */
       examples: Array<string>
     }
 
@@ -1059,6 +1076,135 @@ async function acceptSpaceProposeInTx(
   return { spaceId, pinned: companies, examples }
 }
 
+// ---------- a proposed split ----------
+
+/**
+ * Accept a proposed split, as an admin only: the child under its parent
+ * with its criteria line, and each listed company's filing in the parent
+ * moved into it through the filings writer, all in the caller's
+ * transaction. An app row stays the app's, its reason the child's criteria
+ * line and this card as its batch; a pin stays its person's. Of the first
+ * five listed, those that are pins become the child's examples. The name
+ * and criteria may be reworded. A parent gone or archived refuses; a
+ * company no longer filed in the parent is skipped, and a card with none
+ * left refuses.
+ */
+async function acceptSpaceSplitInTx(
+  tx: Tx,
+  row: Suggestion,
+  actor: Decider,
+  revise: SpaceRevision | undefined,
+  owed: Array<DomainEvent | null>,
+  untagged: Array<{ entityId: string; spaceId: string }>,
+): Promise<{
+  spaceId: string
+  parentId: string
+  moved: Array<string>
+  examples: Array<string>
+}> {
+  if (!(await isAdmin(tx, actor.id)))
+    throw invalid([{ slug: 'decided_by', message: ADMIN_ACCEPTS_SPACE }])
+  const proposed = spaceSplitOf(row.payload)
+  const card = spaceSplitOf({
+    ...proposed,
+    ...(revise?.name === undefined ? {} : { name: revise.name }),
+    ...(revise?.criteria === undefined ? {} : { criteria: revise.criteria }),
+  })
+  const parentId = card.parent.spaceId
+  // A proposer of this parent waits for the moves to commit.
+  await lockSpaceSplit(tx, parentId)
+  const live = (
+    await tx
+      .select({ id: space.entityId })
+      .from(space)
+      .innerJoin(entity, eq(entity.id, space.entityId))
+      .where(
+        and(
+          eq(space.entityId, parentId),
+          isNull(entity.mergedIntoId),
+          liveSpaceSql,
+        ),
+      )
+  ).at(0)
+  if (live === undefined)
+    throw new EntityNotFound({
+      entityId: parentId,
+      message: 'The space it would split no longer exists',
+    })
+  const listed: Array<string> = []
+  for (const c of card.companies) {
+    const recordId = await canonicalId(c.entityId, tx)
+    if (!listed.includes(recordId)) listed.push(recordId)
+  }
+  const filedThere = new Set(
+    (
+      await tx
+        .select({ id: entitySpace.entityId })
+        .from(entitySpace)
+        .where(
+          and(
+            eq(entitySpace.spaceId, parentId),
+            inArray(entitySpace.entityId, listed),
+          ),
+        )
+    ).map((r) => r.id),
+  )
+  if (!listed.some((id) => filedThere.has(id)))
+    throw invalid([
+      {
+        slug: 'companies',
+        message: 'Every company this split would move has left the space',
+      },
+    ])
+  const spaceId = await createSpaceRow(card.name, parentId, actor.id, tx)
+  await tx.insert(activity).values({
+    actorId: actor.id,
+    verb: 'space.created',
+    subjectEntityId: spaceId,
+    meta: { suggestionId: row.id, splitFrom: parentId },
+  })
+  const line = await setSpaceCriteriaLine(tx, actor.id, spaceId, card.criteria)
+  if (line?.changed === true)
+    await tx.insert(activity).values({
+      actorId: actor.id,
+      verb: 'space.criteria_changed',
+      subjectEntityId: spaceId,
+      meta: { from: line.from, to: line.to },
+    })
+  const lineId =
+    (
+      await tx.execute<{ id: string | null }>(
+        sql`select ${liveCriteriaId(sql`${spaceId}::uuid`)} as id`,
+      )
+    ).rows.at(0)?.id ?? null
+  const moved: Array<string> = []
+  const pins = new Set<string>()
+  for (const companyId of listed) {
+    if (!filedThere.has(companyId)) continue
+    const out = await moveFilingInSplit(tx, {
+      entityId: companyId,
+      fromSpaceId: parentId,
+      toSpaceId: spaceId,
+      reason: { ...(lineId === null ? {} : { lineId }), batchId: row.id },
+    })
+    if (!out.moved) continue
+    moved.push(companyId)
+    if (out.pinned) pins.add(companyId)
+    owed.push(out.emit)
+    untagged.push({ entityId: companyId, spaceId: parentId })
+  }
+  const examples = moved
+    .slice(0, EXAMPLES_PER_SPACE)
+    .filter((id) => pins.has(id))
+  for (const companyId of examples)
+    await setPlacementExample(tx, {
+      entityId: companyId,
+      spaceId,
+      isExample: true,
+    })
+  return { spaceId, parentId, moved, examples }
+}
+
 // ---------- task ----------
 
 /**
@@ -1379,15 +1525,15 @@ async function shrink(
  *   **removed from its payload** (each `attribute_event` carries the receipt).
  * - A refused field rolls the whole transaction back: the row keeps it, open.
  * - An `identity` accepts whole; a `fields` argument is refused as invalid.
- * - A proposed space accepts whole, by an admin only; `revise` rewords its
- *   name and criteria. Once it commits, the companies still fitting nowhere
+ * - A proposed space or split accepts whole, by an admin only; `revise`
+ *   rewords its name and criteria. Once it commits, the companies still fitting nowhere
  *   are placed again, since the map they were read against has grown.
  */
 export const acceptProgram = Effect.fn('acceptProgram')(function* (
   id: string,
   actor: Decider,
   fields?: ReadonlyArray<string>,
-  /** A proposed space's name and criteria, reworded by the admin accepting it. */
+  /** A proposed space's or split's name and criteria, reworded by the admin accepting it. */
   revise?: SpaceRevision,
 ): Effect.fn.Return<Accepted, SuggestionFailure> {
   // `Decider` admits only a person; this checks it again at runtime for a
@@ -1409,7 +1555,8 @@ export const acceptProgram = Effect.fn('acceptProgram')(function* (
   const refiled: Array<{ documentId: string; after: RefileAfter }> = []
   // The other open cards for one pair a supersedes accept closed.
   const closedAlongside: Array<string> = []
-  // A space an accepted proposal created, fingerprinted after the commit.
+  // A space an accepted proposal created (and a split's parent, whose
+  // filings moved), fingerprinted after the commit.
   const created: Array<string> = []
   // Values writes whose embed work and events run once the commit lands;
   // a rolled-back accept never reaches them.
@@ -1477,6 +1624,31 @@ export const acceptProgram = Effect.fn('acceptProgram')(function* (
           const decided = await close(tx, id, 'accepted', actor)
           return {
             kind: 'space_propose',
+            suggestion: decided,
+            ...made,
+          } satisfies Accepted
+        }
+        if (locked.kind === 'space_split') {
+          if (fields !== undefined)
+            throw invalid([
+              {
+                slug: 'fields',
+                message:
+                  'fields: a split is accepted whole; its name and criteria are reworded instead',
+              },
+            ])
+          const made = await acceptSpaceSplitInTx(
+            tx,
+            locked,
+            actor,
+            revise,
+            owed,
+            untagged,
+          )
+          created.push(made.spaceId, made.parentId)
+          const decided = await close(tx, id, 'accepted', actor)
+          return {
+            kind: 'space_split',
             suggestion: decided,
             ...made,
           } satisfies Accepted
@@ -1941,8 +2113,11 @@ export const rejectProgram = Effect.fn('rejectProgram')(function* (
         // A personal offer does not exist for anyone but its person; the
         // throw rolls the close back.
         if (!decidesOffer(row, actor)) throw new SuggestionNotFound({ id })
-        // A proposed space is an admin's to decide, either way.
-        if (row.kind === 'space_propose' && !(await isAdmin(tx, actor.id)))
+        // A proposed space or split is an admin's to decide, either way.
+        if (
+          (row.kind === 'space_propose' || row.kind === 'space_split') &&
+          !(await isAdmin(tx, actor.id))
+        )
           throw invalid([{ slug: 'decided_by', message: ADMIN_DECIDES_SPACE }])
         const dismissal = dismissalOf(row)
         if (dismissal !== null)

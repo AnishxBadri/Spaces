@@ -415,6 +415,35 @@ describe('a proposal row', () => {
     expect(verbsOf(admin)).toEqual(['Dismiss', 'Add space'])
   })
 
+  it('offers a member no verb on a proposed split, and an admin both', async () => {
+    const split = card(
+      suggestion({
+        kind: 'space_split',
+        payload: {
+          name: 'Tidal power',
+          criteria: 'Tides into electricity.',
+          parent: {
+            spaceId: '00000000-0000-4000-8000-0000000000a1',
+            label: 'Energy',
+          },
+          companies: [
+            {
+              entityId: '00000000-0000-4000-8000-0000000000c1',
+              name: 'Tidewright',
+            },
+          ],
+        },
+      }),
+    )
+    const member = await render(reviewRows([split]), {
+      actions: { ...ACTIONS, isAdmin: false },
+    })
+    expect(verbsOf(member)).toEqual([])
+    expect(member).toContain('An admin accepts a new space')
+    const admin = await render(reviewRows([split]))
+    expect(verbsOf(admin)).toEqual(['Dismiss', 'Split space'])
+  })
+
   it('offers a duplicate Not the same, and Compare into Review', async () => {
     const side = (id: string, name: string): InboxSide => ({
       id,

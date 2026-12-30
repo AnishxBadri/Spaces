@@ -4,8 +4,9 @@ import type { SpaceRevision } from '#/lib/ai/propose'
 import { requireAdminProgram } from '#/lib/server/shared'
 
 /**
- * `acceptSpaceProposal`'s body, outside the server-fn module so a test
- * calls it with the request stubbed: the admin gate first, so a member is
+ * `acceptSpaceProposal`'s body, for a proposed space or split, outside the
+ * server-fn module so a test calls it with the request stubbed: the admin
+ * gate first, so a member is
  * refused before anything is read, then the accept with the admin's
  * rewording. The accept checks the role again in its own transaction.
  */
@@ -19,5 +20,7 @@ export const acceptSpaceProposalProgram = Effect.fn(
     undefined,
     revise,
   )
-  return accepted.kind === 'space_propose' ? accepted.spaceId : null
+  return accepted.kind === 'space_propose' || accepted.kind === 'space_split'
+    ? accepted.spaceId
+    : null
 })

@@ -194,6 +194,61 @@ describe('the suggestion card', () => {
     expect(admin).not.toContain('An admin accepts a new space')
   })
 
+  it('draws a proposed split: the parent, the child, its criteria and the companies that move', async () => {
+    const { SuggestionEntry } =
+      await import('#/components/inbox/suggestion-card')
+    const companyId = '00000000-0000-4000-8000-0000000000c2'
+    const item: SuggestionItem = {
+      id: 's-space-split',
+      kind: 'space_split',
+      payload: {
+        name: 'Tidal power',
+        criteria: 'Companies that turn tides into electricity.',
+        parent: {
+          spaceId: '00000000-0000-4000-8000-0000000000a2',
+          label: 'Energy / Renewables',
+        },
+        companies: [{ entityId: companyId, name: 'Tidewright' }],
+      },
+      rationale: '3 companies stand apart from the rest of Energy / Renewables',
+      citations: [],
+      fields: null,
+      origin: { via: 'app' },
+      source: null,
+      createdAt: '2026-12-30T00:00:00.000Z',
+      runId: null,
+    }
+    const draw = (admin: boolean) =>
+      renderToStaticMarkup(
+        <ul>
+          <SuggestionEntry
+            item={item}
+            pending={false}
+            onAccept={() => {}}
+            onReject={() => {}}
+            admin={admin}
+          />
+        </ul>,
+      )
+    const member = draw(false)
+    expect(member).toContain('>Split from<')
+    expect(member).toContain('>Energy / Renewables<')
+    expect(member).toContain('Tidal power')
+    expect(member).toContain('Companies that turn tides into electricity.')
+    expect(member).toContain('aria-label="Companies that move"')
+    expect(member).toContain(`href="/companies/${companyId}"`)
+    expect(member).toContain('An admin accepts a new space')
+    expect(member).not.toContain('<button')
+
+    const admin = draw(true)
+    expect(admin).toContain('aria-label="Name"')
+    expect(admin).toContain('value="Tidal power"')
+    expect(admin).toContain('aria-label="Criteria"')
+    expect(admin).toContain('>Split space</button>')
+    expect(admin).toContain('>Dismiss</button>')
+    expect(admin).not.toContain('An admin accepts a new space')
+  })
+
   it('draws a newer version as its two documents and the one verb (D59)', async () => {
     const { SuggestionEntry } =
       await import('#/components/inbox/suggestion-card')

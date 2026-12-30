@@ -1,4 +1,5 @@
 import { readSpaceProposePayload } from '@spaces/core/ai/space-propose'
+import { readSpaceSplitPayload } from '@spaces/core/ai/space-split'
 import { readOptionProposals } from '@spaces/core/ai/attribute-ai'
 import type { OptionProposal } from '@spaces/core/ai/attribute-ai'
 import {
@@ -296,8 +297,11 @@ export function proposalLine(item: SuggestionItem, at: LineContext): string {
       const n = proposed.companies.length
       return `New space for ${String(n)} ${n === 1 ? 'company that fits' : 'companies that fit'} no space`
     }
-    case 'space_split':
-      return 'Split space'
+    case 'space_split': {
+      const split = readSpaceSplitPayload(item.payload)
+      if (split === null) return 'Split space'
+      return `Split ${String(split.companies.length)} companies out of ${split.parent.label}`
+    }
   }
 }
 
@@ -338,6 +342,8 @@ function subjectOf(item: SuggestionItem, record: SuggestionRecord): string {
       )
     case 'space_propose':
       return readSpaceProposePayload(item.payload)?.name ?? record.name
+    case 'space_split':
+      return readSpaceSplitPayload(item.payload)?.name ?? record.name
     default:
       return record.name
   }

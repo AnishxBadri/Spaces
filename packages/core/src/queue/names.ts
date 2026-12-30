@@ -136,6 +136,14 @@ export const QUEUES = {
    */
   proposeSpaces: 'space.propose',
   /**
+   * A crowded space's companies grouped by their fingerprints, and one
+   * `space_split` drafted when a group stands apart from the rest. Sent
+   * after a placement run files a company in a space. `stately` with
+   * `singletonKey = spaceId`, so a burst of placements in one space is one
+   * queued job beside the one running; never retried.
+   */
+  splitSpace: 'space.split',
+  /**
    * Re-check: after a space's criteria change, each company once turned
    * down for it asked again → a `space_tag` suggestion per yes, all one
    * `ai_run`, stopped by the daily cap. Enqueued only by `Re-check`.

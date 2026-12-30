@@ -222,7 +222,7 @@ export type ProposalActions = {
   acceptAll: (group: ProposalGroup) => void
   /** The reader may add an option to an attribute, for everyone. */
   canAddOption: boolean
-  /** The reader is an admin: only an admin decides a proposed space. */
+  /** The reader is an admin: only an admin decides a proposed space or split. */
   isAdmin: boolean
   /** A child's figure: its age, or its time today; null until the clock is read. */
   since: (at: string) => string | null
@@ -273,10 +273,11 @@ function VerbLanes({
   )
 }
 
-/** A proposed space before a member: an admin decides it, so it has no verbs. */
+/** A proposed space or split before a member: an admin decides it, so it has no verbs. */
 const adminDecides = (leaf: ProposalLeaf, actions: ProposalActions) =>
   leaf.target.kind === 'suggestion' &&
-  leaf.target.item.kind === 'space_propose' &&
+  (leaf.target.item.kind === 'space_propose' ||
+    leaf.target.item.kind === 'space_split') &&
   !actions.isAdmin
 
 /** A proposal's two verbs: Dismiss, then its primary. */

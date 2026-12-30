@@ -20,6 +20,7 @@ import type {
 import { FAILURE_LINES } from '#/lib/failures'
 import { placementLine } from './place-line'
 import { enqueueProposeSpacesProgram } from './propose-space-enqueue'
+import { enqueueSplitSpacesProgram } from './split-space-enqueue'
 import {
   PLACE_CHAIN,
   PLACE_CHAIN_NAME,
@@ -39,7 +40,8 @@ import type { PlaceOutput } from './place-chain'
  * - A run that fails (a provider error, an unreadable answer) fails here
  *   too, so its job fails and the press shows it as an error.
  * - Every result carries the line the job reports and the press toasts.
- * - A run that finds the company fits no space sends `space.propose`.
+ * - A run that finds the company fits no space sends `space.propose`; one
+ *   that files it sends `space.split` for each crowded space it filed in.
  */
 
 export class PlaceReadFailed extends Schema.TaggedError<PlaceReadFailed>()(
@@ -308,6 +310,11 @@ export const placeCompanyProgram = Effect.fn('placeCompany')(function* (
       // A company that fits no space may be the start of a missing one.
       if (result.status === 'no_match')
         yield* enqueueProposeSpacesProgram(input.memberId)
+      // A space that gained a company may have earned a child.
+      yield* enqueueSplitSpacesProgram(
+        input.memberId,
+        outcome.output.placed.map((p) => p.spaceId),
+      )
       return result
     }
     case 'parked':

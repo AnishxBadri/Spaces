@@ -618,3 +618,79 @@ export async function moveFiling(
     emit: await afterInsert(tx, m.entityId, m.toSpaceId),
   }
 }
+
+/**
+ * A split's move: a record's filing in a space becomes its filing in the
+ * space's new child, and who filed it does not change. An app row stays
+ * the app's, its line and batch now `reason`'s over the passage and model
+ * it was read by; a pin stays
+ * the pin of the person who made it, its columns whole. The example mark
+ * stays behind: the child marks its own. A row already in the child stays,
+ * unless it is the app's and the moved row a pin, which wins.
+ * `moved` is false when there was no filing in the parent, `pinned` whether
+ * the moved row was a pin, and `emit` the `filed` a new child row owes.
+ * The caller lowers sensitivity after the commit.
+ */
+export async function moveFilingInSplit(
+  tx: Tx,
+  m: {
+    entityId: string
+    fromSpaceId: string
+    toSpaceId: string
+    /** The moved app row's new line and batch; a pin keeps its own reason. */
+    reason: PlacementReason
+  },
+): Promise<{ moved: boolean; pinned: boolean; emit: DomainEvent | null }> {
+  for (const spaceId of [m.fromSpaceId, m.toSpaceId].sort())
+    await lockPair(tx, m.entityId, spaceId)
+  const from = (
+    await tx
+      .delete(entitySpace)
+      .where(at(m.entityId, m.fromSpaceId))
+      .returning()
+  ).at(0)
+  if (from === undefined) return { moved: false, pinned: false, emit: null }
+  const pinned = !isAppRow(from)
+  const carried: Provenance = pinned
+    ? { ...provenanceOf(from), isExample: false }
+    : {
+        ...provenanceOf(from),
+        // The passage and model it was read by stay; line and batch are new.
+        reason: {
+          ...(from.reason?.passage === undefined
+            ? {}
+            : { passage: from.reason.passage }),
+          ...(from.reason?.model === undefined
+            ? {}
+            : { model: from.reason.model }),
+          ...m.reason,
+        },
+        // The example it resembled is the parent's, not the child's.
+        reasonExampleId: null,
+        placedAt: new Date(),
+        isExample: false,
+      }
+  const there = (
+    await tx
+      .select()
+      .from(entitySpace)
+      .where(at(m.entityId, m.toSpaceId))
+      .for('update')
+  ).at(0)
+  if (there !== undefined) {
+    if (pinned && isAppRow(there))
+      await tx
+        .update(entitySpace)
+        .set(carried)
+        .where(at(m.entityId, m.toSpaceId))
+    return { moved: true, pinned, emit: null }
+  }
+  await tx
+    .insert(entitySpace)
+    .values({ ...carried, entityId: m.entityId, spaceId: m.toSpaceId })
+  return {
+    moved: true,
+    pinned,
+    emit: await afterInsert(tx, m.entityId, m.toSpaceId),
+  }
+}

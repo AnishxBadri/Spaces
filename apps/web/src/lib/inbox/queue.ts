@@ -606,7 +606,8 @@ const listSuggestionLane = Effect.fn('listSuggestionLane')(function* (
     objectSingular: null,
     values: {},
   }
-  // Proposed spaces sit on no record either: one card headed `New spaces`.
+  // Proposed spaces and splits sit on no record either: one card headed
+  // `New spaces`.
   const newSpaceHead: Head = {
     ...memoryHead,
     id: NEW_SPACE_CARD,
@@ -880,7 +881,7 @@ const listSuggestionLane = Effect.fn('listSuggestionLane')(function* (
       anchor === null
         ? s.kind === 'guidance_line'
           ? memoryHead
-          : s.kind === 'space_propose'
+          : s.kind === 'space_propose' || s.kind === 'space_split'
             ? newSpaceHead
             : undefined
         : headOf.get(anchor)

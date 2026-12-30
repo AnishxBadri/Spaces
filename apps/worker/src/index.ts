@@ -78,6 +78,7 @@ import { proposeLedgerEvent } from './jobs/ledger-event'
 import { suggestSpaces } from './jobs/suggest-spaces'
 import { placeEntity } from './jobs/place-entity'
 import { proposeSpaces } from './jobs/propose-spaces'
+import { splitSpace } from './jobs/split-space'
 import { RECHECK_EXPIRE_SECONDS, recheckSpace } from './jobs/recheck-space'
 import { resumeChain } from './jobs/resume-chain'
 import { wakeChains } from './jobs/wake-chains'
@@ -557,6 +558,21 @@ async function main() {
     QUEUES.proposeSpaces,
     { batchSize: 1, includeMetadata: true },
     runJob(proposeSpaces, { host, layer: Layer.empty }),
+  )
+  // Proposed splits: `singletonKey = spaceId` under `stately`, so a burst of
+  // placements in one space is one queued job beside the one running.
+  // Never retried (`splitSpace.retry`): a run re-spends. No Layer.
+  await createQueue(boss, QUEUES.splitSpace, { policy: 'stately' })
+  if (splitSpace.retry)
+    await updateQueue(boss, QUEUES.splitSpace, {
+      retryLimit: splitSpace.retry.limit,
+      retryDelay: splitSpace.retry.delaySeconds,
+      retryBackoff: splitSpace.retry.backoff,
+    })
+  await boss.work(
+    QUEUES.splitSpace,
+    { batchSize: 1, includeMetadata: true },
+    runJob(splitSpace, { host, layer: Layer.empty }),
   )
   // Re-check: every company once turned down for one space, asked again
   // after its criteria changed, with `singletonKey = spaceId` — `exclusive`,
