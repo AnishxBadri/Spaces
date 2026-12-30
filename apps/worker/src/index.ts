@@ -77,6 +77,7 @@ import { classifyDocument } from './jobs/classify-document'
 import { proposeLedgerEvent } from './jobs/ledger-event'
 import { suggestSpaces } from './jobs/suggest-spaces'
 import { placeEntity } from './jobs/place-entity'
+import { proposeSpaces } from './jobs/propose-spaces'
 import { RECHECK_EXPIRE_SECONDS, recheckSpace } from './jobs/recheck-space'
 import { resumeChain } from './jobs/resume-chain'
 import { wakeChains } from './jobs/wake-chains'
@@ -540,6 +541,22 @@ async function main() {
     QUEUES.placeEntity,
     { batchSize: 1, includeMetadata: true },
     runJob(placeEntity, { host, layer: Layer.empty }),
+  )
+  // Proposed spaces: one fixed `singletonKey` under `stately`, so a burst of
+  // placement runs is one queued job beside the one running. Created before
+  // the plain create loop below. Never retried (`proposeSpaces.retry`): a
+  // run re-spends. No Layer.
+  await createQueue(boss, QUEUES.proposeSpaces, { policy: 'stately' })
+  if (proposeSpaces.retry)
+    await updateQueue(boss, QUEUES.proposeSpaces, {
+      retryLimit: proposeSpaces.retry.limit,
+      retryDelay: proposeSpaces.retry.delaySeconds,
+      retryBackoff: proposeSpaces.retry.backoff,
+    })
+  await boss.work(
+    QUEUES.proposeSpaces,
+    { batchSize: 1, includeMetadata: true },
+    runJob(proposeSpaces, { host, layer: Layer.empty }),
   )
   // Re-check: every company once turned down for one space, asked again
   // after its criteria changed, with `singletonKey = spaceId` — `exclusive`,

@@ -98,6 +98,7 @@ const ACTIONS: ProposalActions = {
   decide: () => {},
   acceptAll: () => {},
   canAddOption: true,
+  isAdmin: true,
   since: () => '2d',
 }
 
@@ -386,6 +387,32 @@ describe('a proposal row', () => {
       { actions: { ...ACTIONS, canAddOption: false } },
     )
     expect(verbsOf(html)).toEqual(['Dismiss'])
+  })
+
+  it('offers a member no verb on a proposed space, and an admin both', async () => {
+    const proposed = card(
+      suggestion({
+        kind: 'space_propose',
+        payload: {
+          name: 'Tidal power',
+          criteria: 'Tides into electricity.',
+          parent: null,
+          companies: [
+            {
+              entityId: '00000000-0000-4000-8000-0000000000c1',
+              name: 'Tidewright',
+            },
+          ],
+        },
+      }),
+    )
+    const member = await render(reviewRows([proposed]), {
+      actions: { ...ACTIONS, isAdmin: false },
+    })
+    expect(verbsOf(member)).toEqual([])
+    expect(member).toContain('An admin accepts a new space')
+    const admin = await render(reviewRows([proposed]))
+    expect(verbsOf(admin)).toEqual(['Dismiss', 'Add space'])
   })
 
   it('offers a duplicate Not the same, and Compare into Review', async () => {

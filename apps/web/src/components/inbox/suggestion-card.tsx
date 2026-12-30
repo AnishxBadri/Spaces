@@ -1,9 +1,11 @@
-import { Link, useRouter } from '@tanstack/react-router'
+import { Link, useRouteContext, useRouter } from '@tanstack/react-router'
 import { Checkmark, icon } from '#/components/icons'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { OptionChip } from '#/components/attributes/value-editor'
 import { Button } from '#/components/ui/button'
+import { Input } from '#/components/ui/input'
+import { KindIcon } from '#/components/kind-icon'
 import { checkboxClasses } from '#/components/ui/checkbox'
 import { readOptionProposals } from '@spaces/core/ai/attribute-ai'
 import { OptionProposalBody } from './option-proposal'
@@ -27,6 +29,12 @@ import type { SupersedesPayload } from '@spaces/core/ai/supersedes'
 import type { DocumentKindPayload } from '@spaces/core/ai/document-kind'
 import { readRefileDocumentPayload } from '@spaces/core/documents/refile'
 import { readLedgerEventPayload } from '@spaces/core/ai/ledger-event'
+import {
+  PROPOSED_CRITERIA_MAX,
+  PROPOSED_NAME_MAX,
+  readSpaceProposePayload,
+} from '@spaces/core/ai/space-propose'
+import type { SpaceProposePayload } from '@spaces/core/ai/space-propose'
 import type { LedgerEventPayload } from '@spaces/core/ai/ledger-event'
 import type { RefileDocumentPayload } from '@spaces/core/documents/refile'
 import { DOCUMENT_KIND_LABELS } from '@spaces/core/documents'
@@ -34,6 +42,7 @@ import { formatDay, formatNumber } from '@spaces/core/format'
 import { useClock } from '#/components/clock'
 import { fmtMoney, fmtPct } from '@spaces/core/portfolio/format'
 import {
+  acceptSpaceProposal,
   acceptSuggestion,
   acceptSuggestionColumn,
   acceptSuggestionsForRecord,
@@ -48,7 +57,8 @@ import type {
   SuggestionRow,
 } from '#/lib/server-fns'
 import { decisionWords } from '#/lib/inbox/decision-words'
-import { MEMORY_CARD, memoryOfferLines } from '#/lib/inbox/memory-offer'
+import { memoryOfferLines } from '#/lib/inbox/memory-offer'
+import { ADMIN_ACCEPTS_SPACE, onNoRecord } from '#/lib/inbox/new-space'
 import { recordPath } from '#/lib/record-path'
 import { heldDecisions } from '#/lib/held-decisions'
 import { cn } from '#/lib/utils'
@@ -99,7 +109,21 @@ export type FieldActions = {
   onAcceptColumn: (field: SuggestionField) => void
 }
 
-type BodyProps = { item: SuggestionItem; actions: FieldActions | null }
+/** A proposed space's name and criteria as an admin is rewording them. */
+export type SpaceDraft = { name: string; criteria: string }
+
+/** The rewording an admin's card holds; null where the card is read-only. */
+export type SpaceRewording = {
+  draft: SpaceDraft
+  onChange: (draft: SpaceDraft) => void
+}
+
+type BodyProps = {
+  item: SuggestionItem
+  actions: FieldActions | null
+  /** A proposed space's rewording, on an admin's card only. */
+  rewording?: SpaceRewording | null
+}
 type SuggestionBody = (props: BodyProps) => React.ReactNode
 
 /**
@@ -209,6 +233,14 @@ const SUGGESTION_BODIES: Partial<Record<SuggestionKind, SuggestionBody>> = {
     const lines = memoryOfferLines(item.payload)
     return lines ? (
       <MemoryOfferBody lines={lines} />
+    ) : (
+      <PayloadBody item={item} actions={actions} />
+    )
+  },
+  space_propose: ({ item, actions, rewording = null }) => {
+    const proposed = readSpaceProposePayload(item.payload)
+    return proposed ? (
+      <SpaceProposeBody proposed={proposed} rewording={rewording} />
     ) : (
       <PayloadBody item={item} actions={actions} />
     )
@@ -425,6 +457,91 @@ function RefileBody({ move }: { move: RefileDocumentPayload }) {
       <span className="text-graphite"> to </span>
       <span className="font-medium">{move.toName}</span>
     </p>
+  )
+}
+
+/**
+ * A proposed space: its name, the path it would sit under, its criteria,
+ * and the companies it would be made for, each with its kind icon. On an
+ * admin's card the name and criteria are fields, reworded before Accept.
+ */
+function SpaceProposeBody({
+  proposed,
+  rewording,
+}: {
+  proposed: SpaceProposePayload
+  rewording: SpaceRewording | null
+}) {
+  return (
+    <dl className="flex min-w-0 flex-col gap-2">
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <dt className="truncate field-label text-graphite">New space</dt>
+        <dd className="min-w-0 text-ui font-medium">
+          {rewording === null ? (
+            proposed.name
+          ) : (
+            <Input
+              aria-label="Name"
+              value={rewording.draft.name}
+              maxLength={PROPOSED_NAME_MAX}
+              onChange={(e) =>
+                rewording.onChange({ ...rewording.draft, name: e.target.value })
+              }
+            />
+          )}
+        </dd>
+      </div>
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <dt className="truncate field-label text-graphite">Under</dt>
+        <dd className="min-w-0 truncate text-ui">
+          {proposed.parent === null ? 'The top level' : proposed.parent.label}
+        </dd>
+      </div>
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <dt className="truncate field-label text-graphite">Criteria</dt>
+        <dd className="min-w-0 text-ui break-words">
+          {rewording === null ? (
+            proposed.criteria
+          ) : (
+            <textarea
+              rows={3}
+              aria-label="Criteria"
+              value={rewording.draft.criteria}
+              maxLength={PROPOSED_CRITERIA_MAX}
+              onChange={(e) =>
+                rewording.onChange({
+                  ...rewording.draft,
+                  criteria: e.target.value,
+                })
+              }
+              className="focus-ring w-full rounded-md border border-rule bg-paper px-2.5 py-1.5 text-ui outline-none"
+            />
+          )}
+        </dd>
+      </div>
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <dt className="truncate field-label text-graphite">Companies</dt>
+        <dd className="min-w-0">
+          <ul className="flex min-w-0 flex-col gap-0.5" aria-label="Companies">
+            {proposed.companies.map((c) => (
+              <li
+                key={c.entityId}
+                className="flex min-w-0 items-center gap-1.5 text-ui"
+              >
+                <KindIcon of={{ kind: 'company' }} />
+                {/* A plain anchor, so the entry stays pure over its props. */}
+                <a
+                  href={recordPath({ kind: 'company', id: c.entityId }) ?? ''}
+                  className="focus-ring min-w-0 truncate hover:underline"
+                >
+                  {c.name}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </dd>
+      </div>
+    </dl>
   )
 }
 
@@ -655,11 +772,17 @@ export function SuggestionEntry({
   actions = null,
   failure = null,
   page = null,
+  admin = false,
+  onAcceptSpace = null,
 }: {
   item: SuggestionItem
   pending: boolean
   onAccept: () => void
   onReject: () => void
+  /** Whether the reader is an admin: only an admin decides a proposed space. */
+  admin?: boolean
+  /** A proposed space's accept, with the admin's rewording; else `onAccept`. */
+  onAcceptSpace?: ((draft: SpaceDraft) => void) | null
   /** The field rows' bulk affordances; omitted, they draw read-only. */
   actions?: FieldActions | null
   /** The last batch's refusal for the suggestion as a whole (not a patch). */
@@ -670,6 +793,17 @@ export function SuggestionEntry({
   const { today } = useClock()
   const Body = suggestionBodyFor(item.kind)
   const words = decisionWords(item, page)
+  // A proposed space: a member reads who decides it; an admin may reword it.
+  const proposed =
+    item.kind === 'space_propose' ? readSpaceProposePayload(item.payload) : null
+  const [draft, setDraft] = useState<SpaceDraft | null>(() =>
+    proposed === null
+      ? null
+      : { name: proposed.name, criteria: proposed.criteria },
+  )
+  const adminOnly = item.kind === 'space_propose' && !admin
+  const rewording: SpaceRewording | null =
+    admin && draft !== null ? { draft, onChange: setDraft } : null
   const grid = item.kind === 'attribute_patch' && item.fields !== null
   // A newer-version body already names both documents its refs cite; a
   // grid prints the first citation in its Source lane.
@@ -691,7 +825,7 @@ export function SuggestionEntry({
         {grid && item.fields !== null ? (
           <FieldGrid item={item} fields={item.fields} actions={actions} />
         ) : (
-          <Body item={item} actions={actions} />
+          <Body item={item} actions={actions} rewording={rewording} />
         )}
         {failure ? (
           <p role="alert" className="text-label text-destructive">
@@ -742,18 +876,34 @@ export function SuggestionEntry({
         data-suggestion-foot
         className="flex min-h-11 items-center justify-end gap-2 border-t border-rule bg-bone px-5 py-2"
       >
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={pending}
-          onClick={onReject}
-          {...(words.rejectTitle === null ? {} : { title: words.rejectTitle })}
-        >
-          {words.reject}
-        </Button>
-        <Button size="sm" disabled={pending} onClick={onAccept}>
-          {words.accept}
-        </Button>
+        {adminOnly ? (
+          <p className="text-label text-graphite">{ADMIN_ACCEPTS_SPACE}</p>
+        ) : (
+          <>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={pending}
+              onClick={onReject}
+              {...(words.rejectTitle === null
+                ? {}
+                : { title: words.rejectTitle })}
+            >
+              {words.reject}
+            </Button>
+            <Button
+              size="sm"
+              disabled={pending}
+              onClick={() =>
+                draft !== null && onAcceptSpace !== null
+                  ? onAcceptSpace(draft)
+                  : onAccept()
+              }
+            >
+              {words.accept}
+            </Button>
+          </>
+        )}
       </div>
     </li>
   )
@@ -939,6 +1089,7 @@ export function AcceptAllButton({
 
 export function SuggestionCard({ card }: { card: SuggestionRow }) {
   const router = useRouter()
+  const admin = useRouteContext({ from: '/_app' }).session.user.role === 'admin'
   const [pending, setPending] = useState<string | null>(null)
   // The last batch's refusals, by `failureKey` — drawn inline under the
   // field (or the suggestion) they belong to, until the next batch.
@@ -1008,6 +1159,16 @@ export function SuggestionCard({ card }: { card: SuggestionRow }) {
     })
   }
 
+  // A proposed space's accept carries the admin's rewording.
+  function acceptSpace(id: string, draft: SpaceDraft) {
+    heldDecisions.hold(id, {
+      decision: { verb: 'accept-space', id, ...draft },
+      label: `${draft.name.trim() || 'The space'} added`,
+      commit: () =>
+        acceptSpaceProposal({ data: { id, ...draft } }).then(() => undefined),
+    })
+  }
+
   return (
     <li
       data-suggestion-card
@@ -1023,9 +1184,9 @@ export function SuggestionCard({ card }: { card: SuggestionRow }) {
         {n > 1 ? (
           <span className="tabular mono text-micro text-graphite">{n}</span>
         ) : null}
-        {/* Discovery cards, newer versions and the memory card are decided
-            one by one. */}
-        {card.record.kind === MEMORY_CARD ||
+        {/* Discovery cards, newer versions, the memory card and proposed
+            spaces are decided one by one. */}
+        {onNoRecord(card.record.kind) ||
         card.suggestions.every(
           (s) => isDiscovery(s.kind) || s.kind === 'supersedes',
         ) ? null : (
@@ -1049,6 +1210,8 @@ export function SuggestionCard({ card }: { card: SuggestionRow }) {
             pending={pending !== null}
             onAccept={() => decide(s.id, 'accept')}
             onReject={() => decide(s.id, 'reject')}
+            admin={admin}
+            onAcceptSpace={(draft) => acceptSpace(s.id, draft)}
             actions={actions}
             failure={failures.get(failureKey(s.id)) ?? null}
             page={card.page}

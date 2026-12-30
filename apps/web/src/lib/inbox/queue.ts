@@ -57,6 +57,7 @@ import { JUDGMENT, JUDGMENT_REF } from './review-groups'
 import type { InboxSide } from './context'
 import { visibleToViewer } from './offer-visible'
 import { MEMORY_CARD } from './memory-offer'
+import { NEW_SPACE_CARD } from './new-space'
 
 /**
  * The review inbox's queue: one list over typed rows. The inbox server fns
@@ -605,6 +606,13 @@ const listSuggestionLane = Effect.fn('listSuggestionLane')(function* (
     objectSingular: null,
     values: {},
   }
+  // Proposed spaces sit on no record either: one card headed `New spaces`.
+  const newSpaceHead: Head = {
+    ...memoryHead,
+    id: NEW_SPACE_CARD,
+    name: 'New spaces',
+    kind: NEW_SPACE_CARD,
+  }
   // A document is the anchor of a captured page's read; its
   // address is what the card's heading links.
   const docIds = heads.filter((h) => h.kind === 'document').map((h) => h.id)
@@ -872,7 +880,9 @@ const listSuggestionLane = Effect.fn('listSuggestionLane')(function* (
       anchor === null
         ? s.kind === 'guidance_line'
           ? memoryHead
-          : undefined
+          : s.kind === 'space_propose'
+            ? newSpaceHead
+            : undefined
         : headOf.get(anchor)
     if (!head) continue
     if (isDiscoveryKind(s.kind)) {

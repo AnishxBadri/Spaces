@@ -59,6 +59,7 @@ import type { RunOutcome, RunStepInput, RunWriteFailed } from './run'
 import { SimilarLaneLive } from './similar'
 import { wakeRunsOnCardsProgram } from './chain-resume'
 import { PLACE_CHAIN } from '#/lib/spaces/place-chain'
+import { PROPOSE_SPACE_CHAIN } from '#/lib/spaces/propose-space-chain'
 
 /**
  * The chain runner: a chain's steps under one `ai_run`, one step record per
@@ -119,6 +120,7 @@ export class ChainReadFailed extends Schema.TaggedError<ChainReadFailed>()(
  */
 export const APP_CHAINS: ReadonlyArray<ChainDef<unknown, unknown>> = [
   PLACE_CHAIN,
+  PROPOSE_SPACE_CHAIN,
 ]
 
 // ---------- one step's capability ----------

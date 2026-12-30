@@ -19,6 +19,7 @@ import type {
 } from '#/lib/ai/sensitivity-for'
 import { FAILURE_LINES } from '#/lib/failures'
 import { placementLine } from './place-line'
+import { enqueueProposeSpacesProgram } from './propose-space-enqueue'
 import {
   PLACE_CHAIN,
   PLACE_CHAIN_NAME,
@@ -38,6 +39,7 @@ import type { PlaceOutput } from './place-chain'
  * - A run that fails (a provider error, an unreadable answer) fails here
  *   too, so its job fails and the press shows it as an error.
  * - Every result carries the line the job reports and the press toasts.
+ * - A run that finds the company fits no space sends `space.propose`.
  */
 
 export class PlaceReadFailed extends Schema.TaggedError<PlaceReadFailed>()(
@@ -297,8 +299,17 @@ export const placeCompanyProgram = Effect.fn('placeCompany')(function* (
     },
   )
   switch (outcome.status) {
-    case 'done':
-      return yield* doneResult(company.id, outcome.output, outcome.runId)
+    case 'done': {
+      const result = yield* doneResult(
+        company.id,
+        outcome.output,
+        outcome.runId,
+      )
+      // A company that fits no space may be the start of a missing one.
+      if (result.status === 'no_match')
+        yield* enqueueProposeSpacesProgram(input.memberId)
+      return result
+    }
     case 'parked':
       return { status: 'parked', line: outcome.message, runId: outcome.runId }
     case 'waiting':

@@ -122,6 +122,7 @@ describe('the suggestion card', () => {
             pending={false}
             onAccept={() => {}}
             onReject={() => {}}
+            admin
           />
         </ul>,
       )
@@ -137,6 +138,60 @@ describe('the suggestion card', () => {
       expect(html).toContain(SUGGESTION_KIND_WORD[kind])
       expect(html).not.toContain('Produced by this run')
     }
+  })
+
+  it('draws a proposed space for a member with the admin’s verbs replaced, and for an admin with its name and criteria to reword', async () => {
+    const { SuggestionEntry } =
+      await import('#/components/inbox/suggestion-card')
+    const companyId = '00000000-0000-4000-8000-0000000000c1'
+    const item: SuggestionItem = {
+      id: 's-space-propose',
+      kind: 'space_propose',
+      payload: {
+        name: 'Tidal power',
+        criteria: 'Companies that turn tides into electricity.',
+        parent: {
+          spaceId: '00000000-0000-4000-8000-0000000000a1',
+          label: 'Energy',
+        },
+        companies: [{ entityId: companyId, name: 'Tidewright' }],
+      },
+      rationale: '1 company was read and fit no space',
+      citations: [],
+      fields: null,
+      origin: { via: 'app' },
+      source: null,
+      createdAt: '2026-12-30T00:00:00.000Z',
+      runId: null,
+    }
+    const draw = (admin: boolean) =>
+      renderToStaticMarkup(
+        <ul>
+          <SuggestionEntry
+            item={item}
+            pending={false}
+            onAccept={() => {}}
+            onReject={() => {}}
+            admin={admin}
+          />
+        </ul>,
+      )
+    const member = draw(false)
+    expect(member).toContain('Tidal power')
+    expect(member).toContain('>Energy<')
+    expect(member).toContain('Companies that turn tides into electricity.')
+    expect(member).toContain(`href="/companies/${companyId}"`)
+    expect(member).toContain('data-kind-icon="company"')
+    expect(member).toContain('An admin accepts a new space')
+    expect(member).not.toContain('<button')
+
+    const admin = draw(true)
+    expect(admin).toContain('aria-label="Name"')
+    expect(admin).toContain('value="Tidal power"')
+    expect(admin).toContain('maxLength="280"')
+    expect(admin).toContain('>Add space</button>')
+    expect(admin).toContain('>Dismiss</button>')
+    expect(admin).not.toContain('An admin accepts a new space')
   })
 
   it('draws a newer version as its two documents and the one verb (D59)', async () => {

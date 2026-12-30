@@ -5,6 +5,7 @@ import { duplicateCandidate } from '@spaces/db/schema'
 import { SuggestionNotOpen } from '@spaces/core/writes/suggestions/propose'
 import { auth } from '#/lib/auth'
 import {
+  ADMIN_ACCEPTS_SPACE,
   acceptColumnProgram,
   acceptProgram,
   rejectProgram,
@@ -106,6 +107,19 @@ export const runHeldDecisionProgram = Effect.fn('runHeldDecisionProgram')(
           decision.verb === 'accept'
             ? Effect.asVoid(acceptProgram(decision.id, actor))
             : Effect.asVoid(rejectProgram(decision.id, actor)),
+        )
+        if (r._tag === 'Success') return done(false)
+        return r.failure instanceof SuggestionNotOpen
+          ? done(true)
+          : yield* failed(r.failure, suggestionMessage(r.failure))
+      }
+      case 'accept-space': {
+        if (!by.admin) return refused(ADMIN_ACCEPTS_SPACE)
+        const r = yield* Effect.result(
+          acceptProgram(decision.id, actor, undefined, {
+            name: decision.name,
+            criteria: decision.criteria,
+          }),
         )
         if (r._tag === 'Success') return done(false)
         return r.failure instanceof SuggestionNotOpen

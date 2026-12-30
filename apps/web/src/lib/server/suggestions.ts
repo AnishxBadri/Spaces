@@ -56,6 +56,38 @@ export const acceptSuggestion = createServerFn({ method: 'POST' })
     return { ok: true, added }
   })
 
+/**
+ * Accept a proposed space, admins only: the space, its criteria line and
+ * its companies pinned, with the name and criteria as the admin left them.
+ * A member is refused before anything is read.
+ */
+export const acceptSpaceProposal = createServerFn({ method: 'POST' })
+  .validator(
+    input(
+      Schema.Struct({
+        id: uuid,
+        name: Schema.String.check(Schema.isMaxLength(1000)),
+        criteria: Schema.String.check(Schema.isMaxLength(4000)),
+      }),
+    ),
+  )
+  .handler(async ({ data }) => {
+    const { acceptSpaceProposalProgram } =
+      await import('../spaces/accept-space')
+    const { suggestionMessage } = await import('../ai/propose')
+    const { Forbidden, Unauthorized } = await import('./shared')
+    const { effectFn } = await import('./effect')
+    const spaceId = await effectFn(acceptSpaceProposalProgram)(data.id, {
+      name: data.name,
+      criteria: data.criteria,
+    }).catch((err: unknown) => {
+      // The session gate's refusal carries its own sentence.
+      if (err instanceof Forbidden || err instanceof Unauthorized) throw err
+      throw new Error(suggestionMessage(err))
+    })
+    return { ok: true, spaceId }
+  })
+
 export type { BatchOutcome } from '../ai/propose'
 
 /**

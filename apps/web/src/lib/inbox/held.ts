@@ -53,6 +53,14 @@ export async function writeHeldGroup(
 const heldDecisionSchema = Schema.Union([
   Schema.Struct({ verb: Schema.Literal('accept'), id: uuid }),
   Schema.Struct({ verb: Schema.Literal('dismiss'), id: uuid }),
+  // A proposed space's accept, by an admin, with the name and criteria as
+  // the card's fields hold them; the accept holds them to their limits.
+  Schema.Struct({
+    verb: Schema.Literal('accept-space'),
+    id: uuid,
+    name: Schema.String.check(Schema.isMaxLength(1000)),
+    criteria: Schema.String.check(Schema.isMaxLength(4000)),
+  }),
   Schema.Struct({
     verb: Schema.Literal('accept-column'),
     attributeSlug: Schema.String.check(
@@ -151,6 +159,7 @@ export function heldView(decisions: Iterable<HeldDecision>): HeldView {
   for (const d of decisions) {
     switch (d.verb) {
       case 'accept':
+      case 'accept-space':
       case 'dismiss':
         ids.add(d.id)
         break

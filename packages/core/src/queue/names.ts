@@ -128,6 +128,14 @@ export const QUEUES = {
    */
   placeEntity: 'entity.place',
   /**
+   * The companies that fit nowhere, grouped by their fingerprints, and one
+   * `space_propose` drafted for each group no earlier proposal holds back.
+   * Sent after a placement run finds a company fits no space. `stately`
+   * with one fixed `singletonKey`, so a burst of runs is one queued job
+   * beside the one running; never retried.
+   */
+  proposeSpaces: 'space.propose',
+  /**
    * Re-check: after a space's criteria change, each company once turned
    * down for it asked again → a `space_tag` suggestion per yes, all one
    * `ai_run`, stopped by the daily cap. Enqueued only by `Re-check`.

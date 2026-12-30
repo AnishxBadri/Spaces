@@ -10,7 +10,8 @@ import type { McpToolRefused } from '@spaces/core/writes/read/record'
 import type { SuggestionKind } from '@spaces/core/writes/suggestions/propose'
 import { listInboxProgram } from '#/lib/inbox/queue'
 import type { InboxKind, InboxRow } from '#/lib/inbox/queue'
-import { MEMORY_CARD, memoryOfferLines } from '#/lib/inbox/memory-offer'
+import { memoryOfferLines } from '#/lib/inbox/memory-offer'
+import { onNoRecord } from '#/lib/inbox/new-space'
 import { waitingTitle } from '#/lib/inbox/waiting-title'
 import {
   actorNamesProgram,
@@ -147,7 +148,7 @@ function draftOf(row: InboxRow): CardDraft {
       const more = row.suggestions.length - 1
       return {
         ...base,
-        record: row.record.id === MEMORY_CARD ? null : row.record.id,
+        record: onNoRecord(row.record.id) ? null : row.record.id,
         line: more > 0 ? `${title} and ${String(more)} more` : title,
         by: newest?.source ?? 'Spaces',
       }

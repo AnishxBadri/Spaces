@@ -9,16 +9,14 @@ import { acceptProgram, suggestionMessage } from './propose'
 import { FIXTURE_ACTOR } from '../../../vitest.seed'
 
 /**
- * A change to the map is named before anything builds it: a proposed space
- * and a proposed split are stored, and accept refuses each by name and
- * leaves the card open.
+ * A change to the map is named before anything builds it: a proposed split
+ * is stored, and accept refuses it by name and leaves the card open.
  */
 
 const me = FIXTURE_ACTOR.id
 const decider = { type: 'user', id: me } as const
 
 describe.each([
-  ['space_propose', 'A suggested new space cannot be accepted yet'],
   ['space_split', 'A suggested split of a space cannot be accepted yet'],
 ] as const)('accepting a %s', (kind, message) => {
   it('is refused by name and stays open', async () => {

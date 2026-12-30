@@ -311,6 +311,7 @@ function TodayLedger({
         acceptRun(group.of, () => void router.navigate({ to: '/review' }))
     },
     canAddOption: me.role === 'admin',
+    isAdmin: me.role === 'admin',
     since,
   }
   const rows = byUrgency<NeedsYouRow>([

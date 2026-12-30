@@ -17,6 +17,7 @@ import {
   note,
   objectDef,
   placementCheck,
+  space,
   standingLine,
   workspace,
 } from '@spaces/db/schema'
@@ -932,10 +933,13 @@ describe('with an embedding model', () => {
       createdBy: me,
       isExample: true,
     })
-    for (const id of [wind, pay])
+    // Every live space fingerprinted, the starter tree's too: a space
+    // with none would send the run to the walk.
+    for (const { id } of await db.select({ id: space.entityId }).from(space))
       await Effect.runPromise(
         embedSourceProgram({ ...spaceSource(id), model: standIn }),
       )
+    expect(pay).not.toBe(wind)
     const co = await embedded(`Bladeco ${tag}`, 'Builds turbine blades')
 
     const model = placer({

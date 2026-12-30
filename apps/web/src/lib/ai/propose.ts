@@ -52,6 +52,8 @@ import {
   patchAnchor,
   refileDocumentOf,
   registryFor,
+  lockSpaceProposals,
+  spaceProposeOf,
   spaceTagOf,
   spaceUntagOf,
   supersedesOf,
@@ -69,8 +71,17 @@ import {
   MemoryRefused,
   changeMemoryInTx,
   rememberInTx,
+  setSpaceCriteriaLine,
 } from '@spaces/core/writes/standing/write'
 import type { DomainEvent } from '@spaces/sdk'
+import {
+  EXAMPLES_PER_SPACE,
+  setPlacementExample,
+} from '@spaces/core/writes/filings/write'
+import { createSpaceRow } from '#/lib/server/shared'
+import { enqueueSpaceFingerprintsProgram } from '#/lib/spaces/fingerprint'
+import { fitsNowhereProgram } from '#/lib/spaces/fits-nowhere'
+import { ADMIN_ACCEPTS_SPACE, ADMIN_DECIDES_SPACE } from '#/lib/inbox/new-space'
 import { alreadyDecidedMessage } from '#/lib/inbox/held'
 import {
   SupersedesRefused,
@@ -358,6 +369,16 @@ export type Accepted =
       /** The live line the offer left: written now, or already said there. */
       lineId: string
       written: boolean
+    }
+  | {
+      kind: 'space_propose'
+      suggestion: Suggestion
+      /** The space the accept created. */
+      spaceId: string
+      /** The companies pinned in it, each followed through a merge. */
+      pinned: Array<string>
+      /** The pinned companies marked examples: the first five, in the card's order. */
+      examples: Array<string>
     }
 
 /**
@@ -918,6 +939,126 @@ async function acceptGuidanceLineInTx(
   }
 }
 
+// ---------- a proposed space ----------
+
+export { ADMIN_ACCEPTS_SPACE }
+
+/** An admin's rewording of a proposed space, made while accepting it. */
+export type SpaceRevision = { name?: string; criteria?: string }
+
+/** Whether the person is an admin, read in the accept's transaction. */
+async function isAdmin(tx: Tx, userId: string): Promise<boolean> {
+  const row = (
+    await tx.select({ role: user.role }).from(user).where(eq(user.id, userId))
+  ).at(0)
+  return row?.role === 'admin'
+}
+
+/**
+ * Accept a proposed space, as an admin only: the space under its parent
+ * (or at the top), its criteria through the standing-line writer, and each
+ * company still live pinned in it by the accepter, the first five marked
+ * examples, all in the caller's transaction. The name and criteria may be
+ * reworded, and are held to the payload's limits again. A parent gone or
+ * archived since refuses, as does a card whose every company is gone.
+ */
+async function acceptSpaceProposeInTx(
+  tx: Tx,
+  row: Suggestion,
+  actor: Decider,
+  revise: SpaceRevision | undefined,
+  owed: Array<DomainEvent | null>,
+): Promise<{
+  spaceId: string
+  pinned: Array<string>
+  examples: Array<string>
+}> {
+  if (!(await isAdmin(tx, actor.id)))
+    throw invalid([{ slug: 'decided_by', message: ADMIN_ACCEPTS_SPACE }])
+  // A proposer waits for this accept to commit, so it sees these filings.
+  await lockSpaceProposals(tx)
+  const proposed = spaceProposeOf(row.payload)
+  const card = spaceProposeOf({
+    ...proposed,
+    ...(revise?.name === undefined ? {} : { name: revise.name }),
+    ...(revise?.criteria === undefined ? {} : { criteria: revise.criteria }),
+  })
+  const parentId = card.parent?.spaceId ?? null
+  if (parentId !== null) {
+    const live = (
+      await tx
+        .select({ id: space.entityId })
+        .from(space)
+        .innerJoin(entity, eq(entity.id, space.entityId))
+        .where(
+          and(
+            eq(space.entityId, parentId),
+            isNull(entity.mergedIntoId),
+            liveSpaceSql,
+          ),
+        )
+    ).at(0)
+    if (live === undefined)
+      throw new EntityNotFound({
+        entityId: parentId,
+        message: 'The space it would sit under no longer exists',
+      })
+  }
+  const companies: Array<string> = []
+  for (const c of card.companies) {
+    const recordId = await canonicalId(c.entityId, tx)
+    const held = (
+      await tx
+        .select({ id: entity.id })
+        .from(entity)
+        .where(
+          and(
+            eq(entity.id, recordId),
+            eq(entity.kind, 'company'),
+            isNull(entity.mergedIntoId),
+            isNull(entity.archivedAt),
+          ),
+        )
+    ).at(0)
+    if (held !== undefined && !companies.includes(recordId))
+      companies.push(recordId)
+  }
+  if (companies.length === 0)
+    throw invalid([
+      {
+        slug: 'companies',
+        message: 'Every company this space was proposed for is gone',
+      },
+    ])
+  const spaceId = await createSpaceRow(card.name, parentId, actor.id, tx)
+  await tx.insert(activity).values({
+    actorId: actor.id,
+    verb: 'space.created',
+    subjectEntityId: spaceId,
+    meta: { suggestionId: row.id },
+  })
+  const line = await setSpaceCriteriaLine(tx, actor.id, spaceId, card.criteria)
+  if (line?.changed === true)
+    await tx.insert(activity).values({
+      actorId: actor.id,
+      verb: 'space.criteria_changed',
+      subjectEntityId: spaceId,
+      meta: { from: line.from, to: line.to },
+    })
+  for (const companyId of companies) {
+    const { emit } = await fileDiscovered(tx, row, companyId, spaceId, actor)
+    owed.push(emit)
+  }
+  const examples = companies.slice(0, EXAMPLES_PER_SPACE)
+  for (const companyId of examples)
+    await setPlacementExample(tx, {
+      entityId: companyId,
+      spaceId,
+      isExample: true,
+    })
+  return { spaceId, pinned: companies, examples }
+}
+
 // ---------- task ----------
 
 /**
@@ -1238,11 +1379,16 @@ async function shrink(
  *   **removed from its payload** (each `attribute_event` carries the receipt).
  * - A refused field rolls the whole transaction back: the row keeps it, open.
  * - An `identity` accepts whole; a `fields` argument is refused as invalid.
+ * - A proposed space accepts whole, by an admin only; `revise` rewords its
+ *   name and criteria. Once it commits, the companies still fitting nowhere
+ *   are placed again, since the map they were read against has grown.
  */
 export const acceptProgram = Effect.fn('acceptProgram')(function* (
   id: string,
   actor: Decider,
   fields?: ReadonlyArray<string>,
+  /** A proposed space's name and criteria, reworded by the admin accepting it. */
+  revise?: SpaceRevision,
 ): Effect.fn.Return<Accepted, SuggestionFailure> {
   // `Decider` admits only a person; this checks it again at runtime for a
   // caller past the type. An integration (an MCP token) proposes, it never
@@ -1263,6 +1409,8 @@ export const acceptProgram = Effect.fn('acceptProgram')(function* (
   const refiled: Array<{ documentId: string; after: RefileAfter }> = []
   // The other open cards for one pair a supersedes accept closed.
   const closedAlongside: Array<string> = []
+  // A space an accepted proposal created, fingerprinted after the commit.
+  const created: Array<string> = []
   // Values writes whose embed work and events run once the commit lands;
   // a rolled-back accept never reaches them.
   const valuesWritten: Array<SetValuesResult> = []
@@ -1307,6 +1455,30 @@ export const acceptProgram = Effect.fn('acceptProgram')(function* (
             entityId,
             spaceId,
             tagged,
+          } satisfies Accepted
+        }
+        if (locked.kind === 'space_propose') {
+          if (fields !== undefined)
+            throw invalid([
+              {
+                slug: 'fields',
+                message:
+                  'fields: a new space is accepted whole; its name and criteria are reworded instead',
+              },
+            ])
+          const made = await acceptSpaceProposeInTx(
+            tx,
+            locked,
+            actor,
+            revise,
+            owed,
+          )
+          created.push(made.spaceId)
+          const decided = await close(tx, id, 'accepted', actor)
+          return {
+            kind: 'space_propose',
+            suggestion: decided,
+            ...made,
           } satisfies Accepted
         }
         // A personal offer does not exist for anyone but its person.
@@ -1585,6 +1757,20 @@ export const acceptProgram = Effect.fn('acceptProgram')(function* (
     yield* enqueuePlacementsProgram([
       { companyId: accepted.resolved.entityId, memberId: actor.id },
     ])
+  if (created.length > 0) {
+    yield* enqueueSpaceFingerprintsProgram(created)
+    // The map grew: every company still fitting nowhere is read against it.
+    const left = yield* fitsNowhereProgram().pipe(
+      Effect.catch((failure) =>
+        Effect.logWarning('accept: fits-nowhere read failed', failure).pipe(
+          Effect.as({ count: 0, companies: [] }),
+        ),
+      ),
+    )
+    yield* enqueuePlacementsProgram(
+      left.companies.map((c) => ({ companyId: c.id, memberId: actor.id })),
+    )
+  }
   for (const f of untagged) yield* restampUntaggedProgram(f.entityId, f.spaceId)
   for (const result of valuesWritten) yield* afterValuesWrite(result)
   for (const { documentId, after } of refiled) {
@@ -1755,6 +1941,9 @@ export const rejectProgram = Effect.fn('rejectProgram')(function* (
         // A personal offer does not exist for anyone but its person; the
         // throw rolls the close back.
         if (!decidesOffer(row, actor)) throw new SuggestionNotFound({ id })
+        // A proposed space is an admin's to decide, either way.
+        if (row.kind === 'space_propose' && !(await isAdmin(tx, actor.id)))
+          throw invalid([{ slug: 'decided_by', message: ADMIN_DECIDES_SPACE }])
         const dismissal = dismissalOf(row)
         if (dismissal !== null)
           await tx

@@ -1,3 +1,4 @@
+import { fitsNowhereLine, fitsNowhereProgram } from '#/lib/spaces/fits-nowhere'
 import { Effect, Option, Schema } from 'effect'
 import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
@@ -827,9 +828,20 @@ export const spaceMapProgram = Effect.fn('spaceMapProgram')(function* (input: {
     })),
     { depth: input.depth, budget: input.budget, brief: input.brief === true },
   )
+  // The full map ends by saying how many companies the map has no place
+  // for; the brief one the instructions carry is the tree alone.
+  const nowhere =
+    input.brief === true
+      ? null
+      : fitsNowhereLine(
+          (yield* fitsNowhereProgram().pipe(
+            Effect.mapError((cause) => new McpToolQueryFailed({ cause })),
+          )).count,
+        )
   const origin = appOrigin()
   return {
     ...map,
+    outline: nowhere === null ? map.outline : `${map.outline}\n${nowhere}`,
     links: map.lines.map((l) => ({
       ...l,
       url: recordUrl({ kind: 'space', id: l.id }, origin),

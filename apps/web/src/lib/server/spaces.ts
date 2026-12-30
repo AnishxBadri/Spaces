@@ -36,6 +36,18 @@ export const getSpace = createServerFn()
     return Effect.runPromise(getSpaceProgram(data.id, u.id))
   })
 
+export type { FitsNowhere, FitsNowhereCompany } from '#/lib/spaces/fits-nowhere'
+
+/**
+ * The companies that fit nowhere: read, matched to no space, and filed in
+ * none. Their count and rows, latest check first.
+ */
+export const listFitsNowhere = createServerFn().handler(async () => {
+  await requireUser()
+  const { fitsNowhereProgram } = await import('#/lib/spaces/fits-nowhere')
+  return Effect.runPromise(fitsNowhereProgram())
+})
+
 export type { HistoryRow } from '@spaces/core/standing/history'
 
 /** A space's criteria history, newest first, for its history window. */

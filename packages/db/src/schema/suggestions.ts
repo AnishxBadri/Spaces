@@ -65,7 +65,8 @@ export const suggestionKind = pgEnum('suggestion_kind', [
   // record, so `entity_id` is null.
   'guidance_line',
   // A space the map is missing, drafted from companies that fit nowhere.
-  // No accept path yet: accept refuses it by name.
+  // On no record. Only an admin accepts it: the space, its criteria line
+  // and the companies pinned, in one transaction.
   'space_propose',
   // A split of a crowded space into a child. No accept path yet: accept
   // refuses it by name.

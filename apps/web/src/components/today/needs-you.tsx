@@ -1,3 +1,4 @@
+import { ADMIN_ACCEPTS_SPACE } from '#/lib/inbox/new-space'
 import { Link, useRouter } from '@tanstack/react-router'
 import { Locked } from '#/components/icons'
 import { Fragment, useRef, useState } from 'react'
@@ -221,6 +222,8 @@ export type ProposalActions = {
   acceptAll: (group: ProposalGroup) => void
   /** The reader may add an option to an attribute, for everyone. */
   canAddOption: boolean
+  /** The reader is an admin: only an admin decides a proposed space. */
+  isAdmin: boolean
   /** A child's figure: its age, or its time today; null until the clock is read. */
   since: (at: string) => string | null
 }
@@ -270,6 +273,12 @@ function VerbLanes({
   )
 }
 
+/** A proposed space before a member: an admin decides it, so it has no verbs. */
+const adminDecides = (leaf: ProposalLeaf, actions: ProposalActions) =>
+  leaf.target.kind === 'suggestion' &&
+  leaf.target.item.kind === 'space_propose' &&
+  !actions.isAdmin
+
 /** A proposal's two verbs: Dismiss, then its primary. */
 function LeafVerbs({
   leaf,
@@ -279,6 +288,12 @@ function LeafVerbs({
   actions: ProposalActions
 }) {
   const t = leaf.target
+  if (adminDecides(leaf, actions))
+    return (
+      <span className="text-label whitespace-nowrap text-graphite">
+        {ADMIN_ACCEPTS_SPACE}
+      </span>
+    )
   return (
     <>
       <Button
@@ -700,6 +715,7 @@ export function NeedsYou({
         : t.option !== null && !actions.canAddOption
           ? null
           : () => actions.decide(leaf, 'accept')
+    if (adminDecides(leaf, actions)) return new Map([['Enter', review]])
     return new Map([
       ['Enter', review],
       ['d', () => actions.decide(leaf, 'dismiss')],

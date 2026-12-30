@@ -185,6 +185,7 @@ describe('proposals decided in place', () => {
       decide,
       acceptAll: () => {},
       canAddOption: true,
+      isAdmin: true,
       since: () => '8d',
     })
     expect(listed()).toHaveLength(2)
@@ -224,6 +225,7 @@ describe('proposals decided in place', () => {
       decide,
       acceptAll: () => {},
       canAddOption: true,
+      isAdmin: true,
       since: () => '8d',
     })
     const task = listed()[1]

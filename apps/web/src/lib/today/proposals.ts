@@ -1,3 +1,4 @@
+import { readSpaceProposePayload } from '@spaces/core/ai/space-propose'
 import { readOptionProposals } from '@spaces/core/ai/attribute-ai'
 import type { OptionProposal } from '@spaces/core/ai/attribute-ai'
 import {
@@ -19,7 +20,8 @@ import { formatDay, formatNumber } from '@spaces/core/format'
 import type { Json } from '@spaces/core/json'
 import { fmtMoney } from '@spaces/core/portfolio/format'
 import { decisionWords } from '#/lib/inbox/decision-words'
-import { MEMORY_CARD, memoryOfferLines } from '#/lib/inbox/memory-offer'
+import { memoryOfferLines } from '#/lib/inbox/memory-offer'
+import { onNoRecord } from '#/lib/inbox/new-space'
 import { ITEM_SKIPPED, taskAddedLabel } from '#/lib/tasks/write-up'
 import type {
   CapturedPage,
@@ -288,8 +290,12 @@ export function proposalLine(item: SuggestionItem, at: LineContext): string {
     }
     case 'guidance_line':
       return memoryOfferLines(item.payload)?.join(' · ') ?? 'Memory'
-    case 'space_propose':
-      return 'New space'
+    case 'space_propose': {
+      const proposed = readSpaceProposePayload(item.payload)
+      if (proposed === null) return 'New space'
+      const n = proposed.companies.length
+      return `New space for ${String(n)} ${n === 1 ? 'company that fits' : 'companies that fit'} no space`
+    }
     case 'space_split':
       return 'Split space'
   }
@@ -330,6 +336,8 @@ function subjectOf(item: SuggestionItem, record: SuggestionRecord): string {
       return (
         readRefileDocumentPayload(item.payload)?.documentName ?? record.name
       )
+    case 'space_propose':
+      return readSpaceProposePayload(item.payload)?.name ?? record.name
     default:
       return record.name
   }
@@ -383,7 +391,7 @@ function recordLeaf(
     dismiss: words.reject,
     dismissTitle: words.rejectTitle,
     // Offered memory with no record opens Review whole.
-    review: record.kind === MEMORY_CARD ? {} : { record: record.id },
+    review: onNoRecord(record.kind) ? {} : { record: record.id },
     target: {
       kind: 'suggestion',
       item,

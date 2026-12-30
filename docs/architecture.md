@@ -137,7 +137,7 @@ A typed effect-system backend over one relational coordinator.
 | Filed against a record | it belongs to this company, person, deal or custom record | `link(tagged_in)`                     |
 | Referenced             | the body happens to mention it                            | `link(mentions)`, diff-synced on save |
 
-- Space membership goes through `entity_space` for every kind, because it carries `source` (`manual | ai | inherited`) and `confidence`, and a placement's `strength`, `reason` and `placed_at`. A company's filing is written at once by the filing chain as the app's `ai` row, with the criteria line and passage it was judged by, and a person corrects it with `Keep` or `Wrong`; a person's filing is a pin the app never moves (D141). People, deals, notes and files are filed by a person, or by accepting a suggestion in Review.
+- Space membership goes through `entity_space` for every kind, because it carries `source` (`manual | ai | inherited`) and `confidence`, and a placement's `strength`, `reason` and `placed_at`. A company's filing is written at once by the filing chain as the app's `ai` row, with the criteria line and passage it was judged by, and a person corrects it with `Keep` or `Wrong`; a person's filing is a pin the app never moves (D141). People, deals, notes and files are filed by a person, or by accepting a suggestion in Review. A company the chain read and matched to no space fits nowhere (`placement_check.outcome = no_match`, no filing); `space.propose` groups those companies by their fingerprints and drafts one `space_propose` card per group on the writing lane, which only an admin accepts (D144).
 - Rejected shapes: a nullable FK per type, and an untyped `(src_type, src_id)` pair.
 
 ### Objects and attributes

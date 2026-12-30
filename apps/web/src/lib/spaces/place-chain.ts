@@ -65,10 +65,10 @@ import { restampUntagged } from './tag'
  *   hashes as the last check left them, every later step passes through.
  *   With nothing to read only because a cloud route may not read it, the
  *   company is left as it stands and no check is written.
- * - `shortlist` (decide): with no embedding model, or material the shortlist
+ * - `shortlist` (decide): with no embedding model, material the shortlist
  *   cannot see as it stands (a source whose chunks are not cut from its
- *   present text, or carry no vector of the pinned model), the
- *   level walk picks the candidates. The spaces the app already placed the
+ *   present text, or carry no vector of the pinned model), or a live space
+ *   with no fingerprint yet, the level walk picks the candidates. The spaces the app already placed the
  *   company in are always asked again, so a `no` can take one back.
  * - `decide` (decide): one decision over every candidate, each shown with
  *   its path and the criteria of itself and the spaces above it, the
@@ -534,6 +534,40 @@ const allCurrent = (material: ReadonlyArray<Passage>, model: string) => {
   })
 }
 
+/**
+ * Whether a live space has no fingerprint the shortlist can use yet: no
+ * `space` chunk with a vector of the pinned model, as before its embed job
+ * has run or after it failed (a space just made, by hand or by accepting a
+ * proposal). The shortlist cannot see such a space, so the caller walks
+ * the tree instead; otherwise the run would find no match under a criteria
+ * hash that already holds the space, and never ask again. A sensitive
+ * space's chunks carry no vector by design and count as made.
+ */
+const anyUnfingerprinted = (model: string) =>
+  read(async () => {
+    const rows = await db.execute<{ missing: boolean }>(sql`
+    select exists (
+      select 1
+      from space s
+      join entity e on e.id = s.entity_id and e.merged_into_id is null
+      where not exists (
+          select 1 from space arch
+          where arch.path @> s.path and arch.archived_at is not null
+        )
+        and not exists (
+          select 1 from chunk c
+          where c.entity_id = s.entity_id and c.source_kind = 'space'
+            -- A chunk the shortlist can see (a vector of the pinned model),
+            -- or one it never will (a sensitive space, kept off cloud
+            -- embedders by design). Rows whose embed failed carry no vector
+            -- and do not count, so the walk runs until the retry lands.
+            and (c.sensitive or (c.embedding is not null and c.embedding_model = ${model}))
+        )
+    ) as missing
+  `)
+    return rows.rows.at(0)?.missing === true
+  })
+
 /** The chunk filter for a passage ref's own source, for its vector. */
 function passageChunks(passage: string) {
   const parsed = parseRef(passage)
@@ -646,71 +680,92 @@ const sensitiveFiledChunks = (companyId: string) =>
 const asSensitivity = (s: ResolvedSensitivity): typeof Sensitivity.Type => s
 
 /**
+ * What is read of a company, as the chain's member reads it: its
+ * description and the shared documents and notes filed on it, cut to
+ * `budget` in an order that depends on nothing but the material, and the
+ * mandate beside it. `excluded` counts the uncut documents left out as
+ * sensitive.
+ */
+export const readCompanyMaterialProgram = Effect.fn('place.readMaterial')(
+  function* (input: PlaceInput, budget: number = PLACE_CONTEXT_CHARS) {
+    const reader = yield* Reader
+    // Read whole and cut here: the assembler's cut moves with the record's
+    // filings, peers and history, and the material must not move when the
+    // company is placed, or a second run would ask again.
+    const context = yield* reader.context(input.companyId, {
+      audience: 'shared',
+      budgetChars: READ_WHOLE_CHARS,
+      excludeSensitive: input.excludeSensitive,
+    })
+    const seed = context.seed
+    if (seed.kind !== 'company')
+      return yield* new StepFailed({ message: 'Only a company is placed' })
+    const sensitivity = asSensitivity(yield* reader.sensitivity(seed.id))
+
+    const mandate = context.items
+      .filter((i) => i.kind === 'mandate')
+      .map((i) => ({ ref: i.ref, text: i.text }))
+    const sources = context.items.flatMap(
+      (i): Array<{ item: RankedItem; filed: string | null }> => {
+        const parsed = parseRef(i.ref)
+        if (parsed === null) return []
+        switch (parsed.kind) {
+          case 'attr':
+            return parsed.entityId === seed.id &&
+              parsed.slug === PLACEMENT_MATERIAL_SLUG
+              ? [{ item: i, filed: null }]
+              : []
+          case 'doc':
+          case 'note':
+          case 'memo':
+            return i.hop === 1 ? [{ item: i, filed: parsed.entityId }] : []
+          default:
+            return []
+        }
+      },
+    )
+    const shared = yield* filedShared(seed.id, [
+      ...new Set(sources.flatMap((s) => s.filed ?? [])),
+    ])
+    const found: Array<Passage> = sources
+      .filter((s) => s.filed === null || shared.has(s.filed))
+      .map((s) => ({ ref: s.item.ref, text: s.item.text }))
+    let excluded = 0
+    for (const d of yield* uncutDocuments(seed.id)) {
+      if (input.excludeSensitive) {
+        const own = yield* reader.sensitivity(d.id)
+        if (own.sensitivity === 'sensitive') {
+          excluded += 1
+          continue
+        }
+      }
+      const format = detectFormat(d.filename, d.mime) ?? 'text'
+      for (const c of cutChunks(d.text, format).slice(0, CHUNKS_PER_DOC))
+        found.push({
+          ref: ref.doc(d.id, c.idx),
+          text: `${d.label} [${d.kind}] p.${String(c.idx + 1)}: ${c.text}`,
+        })
+    }
+    const material = cutMaterial(found, budget)
+    return {
+      seed: { id: seed.id, name: seed.name },
+      sensitivity,
+      mandate,
+      material,
+      excluded,
+    }
+  },
+)
+
+/**
  * The read step's body: what the company is, what the run would be asked
  * against, and whether the last check already asked exactly that.
  */
 export const readPlacementProgram = Effect.fn('place.read')(function* (
   input: PlaceInput,
 ): Effect.fn.Return<Read, StepFailed, Reader> {
-  const reader = yield* Reader
-  // Read whole and cut here: the assembler's cut moves with the record's
-  // filings, peers and history, and the material must not move when the
-  // company is placed, or a second run would ask again.
-  const context = yield* reader.context(input.companyId, {
-    audience: 'shared',
-    budgetChars: READ_WHOLE_CHARS,
-    excludeSensitive: input.excludeSensitive,
-  })
-  const seed = context.seed
-  if (seed.kind !== 'company')
-    return yield* new StepFailed({ message: 'Only a company is placed' })
-  const sensitivity = asSensitivity(yield* reader.sensitivity(seed.id))
-
-  const mandate = context.items
-    .filter((i) => i.kind === 'mandate')
-    .map((i) => ({ ref: i.ref, text: i.text }))
-  const sources = context.items.flatMap(
-    (i): Array<{ item: RankedItem; filed: string | null }> => {
-      const parsed = parseRef(i.ref)
-      if (parsed === null) return []
-      switch (parsed.kind) {
-        case 'attr':
-          return parsed.entityId === seed.id &&
-            parsed.slug === PLACEMENT_MATERIAL_SLUG
-            ? [{ item: i, filed: null }]
-            : []
-        case 'doc':
-        case 'note':
-        case 'memo':
-          return i.hop === 1 ? [{ item: i, filed: parsed.entityId }] : []
-        default:
-          return []
-      }
-    },
-  )
-  const shared = yield* filedShared(seed.id, [
-    ...new Set(sources.flatMap((s) => s.filed ?? [])),
-  ])
-  const found: Array<Passage> = sources
-    .filter((s) => s.filed === null || shared.has(s.filed))
-    .map((s) => ({ ref: s.item.ref, text: s.item.text }))
-  let excluded = 0
-  for (const d of yield* uncutDocuments(seed.id)) {
-    if (input.excludeSensitive) {
-      const own = yield* reader.sensitivity(d.id)
-      if (own.sensitivity === 'sensitive') {
-        excluded += 1
-        continue
-      }
-    }
-    const format = detectFormat(d.filename, d.mime) ?? 'text'
-    for (const c of cutChunks(d.text, format).slice(0, CHUNKS_PER_DOC))
-      found.push({
-        ref: ref.doc(d.id, c.idx),
-        text: `${d.label} [${d.kind}] p.${String(c.idx + 1)}: ${c.text}`,
-      })
-  }
-  const material = cutMaterial(found, PLACE_CONTEXT_CHARS)
+  const { seed, sensitivity, mandate, material, excluded } =
+    yield* readCompanyMaterialProgram(input)
 
   const [last, readAt] = yield* Effect.all([
     read(() => readPlacementCheck(db, seed.id)),
@@ -782,7 +837,9 @@ export const readPlacementProgram = Effect.fn('place.read')(function* (
 
   const pin = yield* readEmbeddingPinProgram().pipe(Effect.mapError(readFailed))
   const shortlisted =
-    pin !== null && (yield* allCurrent(material, pin.model))
+    pin !== null &&
+    (yield* allCurrent(material, pin.model)) &&
+    !(yield* anyUnfingerprinted(pin.model))
       ? yield* shortlistSpacesProgram(seed.id, {
           limit: PLACE_CANDIDATES_MAX + filings.pins.length,
         }).pipe(Effect.mapError(readFailed))

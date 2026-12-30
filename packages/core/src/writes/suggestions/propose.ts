@@ -35,6 +35,8 @@ import type {
   GuidanceLinePayload,
 } from '../../ai/guidance-line'
 import { memoryLineById } from '../standing/read'
+import { heldBack, spaceProposePayloadSchema } from '../../ai/space-propose'
+import type { PriorProposal, SpaceProposePayload } from '../../ai/space-propose'
 import type { RefileDocumentPayload } from '../../documents/refile'
 import {
   MAX_EVIDENCE,
@@ -358,6 +360,28 @@ export function guidanceLineOf(payload: Json): GuidanceLinePayload {
   )
 }
 
+/** A proposed space's payload, decoded — or the validator's refusal, by field. */
+export function spaceProposeOf(payload: Json): SpaceProposePayload {
+  const parsed = readPayload(spaceProposePayloadSchema, payload)
+  if (parsed.success) {
+    const { parent, companies, ...rest } = parsed.data
+    return {
+      ...rest,
+      parent:
+        parent === null
+          ? null
+          : { spaceId: parent.spaceId, label: parent.label },
+      companies: companies.map((c) => ({ entityId: c.entityId, name: c.name })),
+    }
+  }
+  throw invalid(
+    parsed.issues.map((i) => {
+      const slug = i.path || 'space_propose'
+      return { slug, message: `${slug}: ${i.message}` }
+    }),
+  )
+}
+
 export type ProposeInput = {
   entityId: string
   kind: RecordKind
@@ -641,6 +665,125 @@ export const proposeProgram = Effect.fn('proposeProgram')(function* (
     catch: asFailure,
   })
 })
+
+// ---------- a proposed space ----------
+
+export type ProposeSpaceInput = {
+  payload: SpaceProposePayload
+  runId?: string
+  proposedBy: Actor
+}
+
+/** What the proposer did: the card, or why there is none. */
+export type ProposedSpace =
+  | { outcome: 'proposed'; row: Suggestion }
+  /** An earlier proposal of the same group holds it back. */
+  | { outcome: 'held' }
+  /** None of its companies fits nowhere any longer. */
+  | { outcome: 'gone' }
+
+/**
+ * The lock a proposed space's proposer and its accept both take, so a card
+ * is never written for companies an accept is filing meanwhile.
+ */
+export async function lockSpaceProposals(tx: Tx): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext('space_propose'))`)
+}
+
+/** Every open or dismissed proposed space, by the companies it names. */
+export async function priorSpaceProposals(
+  reader: Reader,
+): Promise<Array<PriorProposal>> {
+  const rows = await reader
+    .select({ status: suggestion.status, payload: suggestion.payload })
+    .from(suggestion)
+    .where(
+      and(
+        eq(suggestion.kind, 'space_propose'),
+        ne(suggestion.status, 'accepted'),
+      ),
+    )
+  return rows.flatMap((r): Array<PriorProposal> => {
+    if (r.status === 'accepted') return []
+    const parsed = readPayload(spaceProposePayloadSchema, r.payload)
+    return parsed.success
+      ? [
+          {
+            status: r.status,
+            companies: parsed.data.companies.map((c) => c.entityId),
+          },
+        ]
+      : []
+  })
+}
+
+/** The companies among `ids` that still fit nowhere: read, matched to none, filed in none. */
+async function stillNowhere(
+  reader: Reader,
+  ids: ReadonlyArray<string>,
+): Promise<Set<string>> {
+  if (ids.length === 0) return new Set()
+  const rows = await reader.execute<{ id: string }>(sql`
+    select e.id
+    from entity e
+    join placement_check pc on pc.entity_id = e.id and pc.outcome = 'no_match'
+    where e.id in (${sql.join(
+      ids.map((id) => sql`${id}::uuid`),
+      sql`, `,
+    )})
+      and e.kind = 'company'
+      and e.merged_into_id is null
+      and e.archived_at is null
+      and not exists (select 1 from entity_space es where es.entity_id = e.id)
+  `)
+  return new Set(rows.rows.map((r) => r.id))
+}
+
+/**
+ * Propose a space the map is missing: one `space_propose` row on no record,
+ * naming only the companies that still fit nowhere. Nothing when none does,
+ * or when an earlier proposal of the same group holds it back (`heldBack`).
+ * The read and the insert run under `lockSpaceProposals`, which an accept
+ * also takes, so two proposers never both write one group and no card
+ * names a company an accept just filed.
+ */
+export async function proposeSpaceWith(
+  reader: Reader,
+  input: ProposeSpaceInput,
+): Promise<ProposedSpace> {
+  const proposed = spaceProposeOf(input.payload)
+  return reader.transaction(async (tx): Promise<ProposedSpace> => {
+    await lockSpaceProposals(tx)
+    const left = await stillNowhere(
+      tx,
+      proposed.companies.map((c) => c.entityId),
+    )
+    const companies = proposed.companies.filter((c) => left.has(c.entityId))
+    if (companies.length === 0) return { outcome: 'gone' }
+    const group = companies.map((c) => c.entityId)
+    if (heldBack(group, await priorSpaceProposals(tx)))
+      return { outcome: 'held' }
+    const n = companies.length
+    const row = (
+      await tx
+        .insert(suggestion)
+        .values({
+          entityId: null,
+          kind: 'space_propose',
+          payload: { ...proposed, companies },
+          rationale: `${String(n)} ${n === 1 ? 'company was' : 'companies were'} read and fit no space`,
+          refs: [],
+          runId: input.runId ?? null,
+          proposedByType: input.proposedBy.type,
+          proposedById:
+            input.proposedBy.type === 'system' ? null : input.proposedBy.id,
+        })
+        .returning()
+    ).at(0)
+    if (!row) throw new Error('suggestion insert returned no row')
+    return { outcome: 'proposed', row }
+  })
+}
 
 // ---------- offered memory ----------
 
