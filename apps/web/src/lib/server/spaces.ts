@@ -76,10 +76,16 @@ export const createSpace = createServerFn({ method: 'POST' })
       verb: 'space.created',
       subjectEntityId: id,
     })
+    const { enqueueSpaceFingerprintsProgram } =
+      await import('../spaces/fingerprint')
+    await Effect.runPromise(enqueueSpaceFingerprintsProgram([id]))
     return { id }
   })
 
-/** Rename in place: the name changes everywhere it is read; slug and path stay. */
+/**
+ * Rename in place: the name changes everywhere it is read; slug and path
+ * stay. The space's fingerprint, and those below it, are rebuilt after.
+ */
 export const renameSpace = createServerFn({ method: 'POST' })
   .validator(
     input(
@@ -93,8 +99,12 @@ export const renameSpace = createServerFn({ method: 'POST' })
     const u = await requireUser()
     const { renameRecordProgram } =
       await import('@spaces/core/writes/entities/rename')
+    const { refingerprintSubtreeProgram } =
+      await import('../spaces/fingerprint')
     const { effectFn } = await import('./effect')
-    return effectFn(renameRecordProgram)(u.id, data)
+    const renamed = await effectFn(renameRecordProgram)(u.id, data)
+    await effectFn(refingerprintSubtreeProgram)(data.id).catch(() => undefined)
+    return renamed
   })
 
 /**
@@ -117,12 +127,15 @@ export const setSpaceCriteria = createServerFn({ method: 'POST' })
     const { setSpaceCriteriaProgram, spaceWriteMessage } =
       await import('@spaces/core/writes/entities/space')
     const { recheckOfferProgram } = await import('../ai/recheck-space')
+    const { enqueueSourceEmbed } = await import('../ai/enqueue-embed')
     const { effectFn } = await import('./effect')
-    const saved = await effectFn(setSpaceCriteriaProgram)(u.id, data).catch(
-      (failure: unknown) => {
-        throw new Error(spaceWriteMessage(failure))
-      },
-    )
+    const { reembed, ...saved } = await effectFn(setSpaceCriteriaProgram)(
+      u.id,
+      data,
+    ).catch((failure: unknown) => {
+      throw new Error(spaceWriteMessage(failure))
+    })
+    for (const source of reembed) await enqueueSourceEmbed(source)
     // The save stands even when the count cannot be read: no offer, then.
     const recheck = saved.changed
       ? await effectFn(recheckOfferProgram)(data.id).then(
@@ -154,9 +167,12 @@ export const restoreSpace = createServerFn({ method: 'POST' })
     const u = await requireUser()
     const { restoreSpaceProgram, spaceWriteMessage } =
       await import('@spaces/core/writes/entities/space')
+    const { enqueueSourceEmbed } = await import('../ai/enqueue-embed')
     const { effectFn } = await import('./effect')
     try {
-      return await effectFn(restoreSpaceProgram)(u.id, data.id)
+      const restored = await effectFn(restoreSpaceProgram)(u.id, data.id)
+      for (const source of restored.reembed) await enqueueSourceEmbed(source)
+      return { spaces: restored.spaces }
     } catch (failure) {
       throw new Error(spaceWriteMessage(failure))
     }
@@ -173,10 +189,12 @@ export const moveSpace = createServerFn({ method: 'POST' })
     const { moveSpaceProgram, spaceWriteMessage } =
       await import('@spaces/core/writes/entities/space')
     const { enqueueRestamp } = await import('../ai/enqueue-restamp')
+    const { enqueueSourceEmbed } = await import('../ai/enqueue-embed')
     const { effectFn } = await import('./effect')
     try {
       const moved = await effectFn(moveSpaceProgram)(u.id, data)
       await enqueueRestamp(moved.restamp)
+      for (const source of moved.reembed) await enqueueSourceEmbed(source)
       return { moved: moved.moved, from: moved.from, to: moved.to }
     } catch (failure) {
       throw new Error(spaceWriteMessage(failure))

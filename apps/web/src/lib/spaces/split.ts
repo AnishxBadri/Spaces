@@ -7,6 +7,7 @@ import type { DomainEvent } from '@spaces/sdk'
 import { activity } from '@spaces/db/schema/activity'
 import { isFilingRefusal, moveFiling } from '@spaces/core/writes/filings/write'
 import type { FilingRefusal } from '@spaces/core/writes/filings/write'
+import { enqueueSpaceFingerprintsProgram } from './fingerprint'
 
 /**
  * Split by hand: Move here moves each chosen company's filing from a space
@@ -81,7 +82,10 @@ export const moveHereProgram = Effect.fn('moveHereProgram')(function* (
     return yield* refuse('Move here goes into a subspace of this space')
   const direct = yield* query(() =>
     db
-      .select({ entityId: entitySpace.entityId })
+      .select({
+        entityId: entitySpace.entityId,
+        isExample: entitySpace.isExample,
+      })
       .from(entitySpace)
       .where(
         and(
@@ -126,6 +130,10 @@ export const moveHereProgram = Effect.fn('moveHereProgram')(function* (
       return owed
     }),
   )
+  // An example moved is one cleared here and set there: both fingerprints
+  // are rebuilt.
+  if (direct.some((d) => d.isExample))
+    yield* enqueueSpaceFingerprintsProgram([input.fromSpaceId, input.toSpaceId])
   return { moved: ids, emits }
 })
 

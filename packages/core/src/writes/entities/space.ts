@@ -1,11 +1,13 @@
 import { Effect, Schema } from 'effect'
-import { and, eq, isNull, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { db } from '@spaces/db'
-import { entity, entitySpace, space } from '@spaces/db/schema'
+import { chunk, entity, entitySpace, space } from '@spaces/db/schema'
 import { activity } from '@spaces/db/schema/activity'
 import { raiseSensitivity, stampedSensitive } from '../ai/stamp-sensitivity'
 import type { StampScope } from '../ai/stamp-sensitivity'
 import { setSpaceCriteriaLine } from '../standing/write'
+import { spaceSource } from '../ai/chunk-sources'
+import type { EmbedSource } from '../ai/chunk-sources'
 
 /**
  * Space writes: archive, restore, move and criteria. Rename is
@@ -13,6 +15,9 @@ import { setSpaceCriteriaLine } from '../standing/write'
  * - The ltree path is the only derived structure; every reader computes from
  *   it, so a move rewrites paths and nothing else but the sensitivity cache.
  * - Filings (`entity_space`) are never touched here.
+ * - A space's fingerprint (its `space` chunks) follows: archive deletes it in
+ *   the archive's transaction; restore, move and a criteria change hand back
+ *   `reembed`, which the caller queues after the commit.
  */
 
 export class SpaceNotFound extends Schema.TaggedError<SpaceNotFound>()(
@@ -129,9 +134,19 @@ export const archiveSpaceProgram = Effect.fn('archiveSpaceProgram')(function* (
             isNull(space.archivedAt),
           ),
         )
-        .returning({ archivedAt: space.archivedAt })
+        .returning({ id: space.entityId, archivedAt: space.archivedAt })
       const at = rows.at(0)?.archivedAt
       if (!at) return null
+      // An archived space has no fingerprint, so no shortlist can name it.
+      await tx.delete(chunk).where(
+        and(
+          eq(chunk.sourceKind, 'space'),
+          inArray(
+            chunk.entityId,
+            rows.map((r) => r.id),
+          ),
+        ),
+      )
       await tx.insert(activity).values({
         actorId,
         verb: 'space.archived',
@@ -164,17 +179,20 @@ export const archiveSpaceProgram = Effect.fn('archiveSpaceProgram')(function* (
 export const restoreSpaceProgram = Effect.fn('restoreSpaceProgram')(function* (
   actorId: string,
   id: string,
-): Effect.fn.Return<{ spaces: number }, SpaceNotFound | SpaceWriteFailed> {
+): Effect.fn.Return<
+  { spaces: number; reembed: Array<EmbedSource> },
+  SpaceNotFound | SpaceWriteFailed
+> {
   const head = yield* readSpace(id)
   if (!head) return yield* notFound(id)
-  if (!head.archivedAt) return { spaces: 0 }
+  if (!head.archivedAt) return { spaces: 0, reembed: [] }
   const restored = yield* query(() =>
     db.transaction(async (tx) => {
       // As archive: the path is read under the tree lock.
       await lockSpaceTree(tx)
       const live = await selectSpace(tx, id)
       if (!live) return null
-      if (!live.archivedAt) return 0
+      if (!live.archivedAt) return []
       const rows = await tx
         .update(space)
         .set({ archivedAt: null })
@@ -191,11 +209,11 @@ export const restoreSpaceProgram = Effect.fn('restoreSpaceProgram')(function* (
         subjectEntityId: id,
         meta: { spaces: rows.length },
       })
-      return rows.length
+      return rows.map((r) => r.id)
     }),
   )
   if (restored === null) return yield* notFound(id)
-  return { spaces: restored }
+  return { spaces: restored.length, reembed: restored.map(spaceSource) }
 })
 
 /** What one archive holds: the spaces stamped with its instant, their filings. */
@@ -244,6 +262,8 @@ export type MoveResult = {
   to: string
   /** Entities whose chunks a lowering must restamp, after the commit. */
   restamp: Array<string>
+  /** The moved subtree's fingerprints, each path changed, to queue after the commit. */
+  reembed: Array<EmbedSource>
 }
 
 /** True when the space or one of its ancestors is flagged sensitive. */
@@ -311,7 +331,13 @@ async function moveLocked(
     })
   }
   if ((target?.id ?? null) === head.parentId) {
-    return { moved: false, from: head.path, to: head.path, restamp: [] }
+    return {
+      moved: false,
+      from: head.path,
+      to: head.path,
+      restamp: [],
+      reembed: [],
+    }
   }
 
   const sibling = (
@@ -340,13 +366,14 @@ async function moveLocked(
   const to = target ? `${target.path}.${head.slug}` : head.slug
   // The subtree below the moved space keeps its tail; only the prefix changes.
   const keep = sql`subpath(${space.path}, nlevel(${head.path}::ltree) - 1)`
-  await tx
+  const subtree = await tx
     .update(space)
     .set({
       path: target ? sql`${target.path}::ltree || ${keep}` : keep,
       parentId: sql`case when ${space.entityId} = ${head.id}::uuid then ${target?.id ?? null}::uuid else ${space.parentId} end`,
     })
     .where(sql`${space.path} <@ ${head.path}::ltree`)
+    .returning({ id: space.entityId })
   await tx.insert(activity).values({
     actorId,
     verb: 'space.moved',
@@ -357,7 +384,13 @@ async function moveLocked(
   const scope: StampScope = { kind: 'moved', spaceId: head.id }
   await raiseSensitivity(tx, scope)
   const restamp = wasSensitive ? await stampedSensitive(tx, scope) : []
-  return { moved: true, from: head.path, to, restamp }
+  return {
+    moved: true,
+    from: head.path,
+    to,
+    restamp,
+    reembed: subtree.map((r) => spaceSource(r.id)),
+  }
 }
 
 /**
@@ -366,13 +399,14 @@ async function moveLocked(
  * `space.criteria_changed` activity line per save that changes it, which
  * Today's team feed reads.
  * - An unchanged value writes nothing and answers `changed: false`.
+ * - A change hands back the space's fingerprint, and no other, as `reembed`.
  */
 export const setSpaceCriteriaProgram = Effect.fn('setSpaceCriteriaProgram')(
   function* (
     actorId: string,
     input: { id: string; criteria: string },
   ): Effect.fn.Return<
-    { criteria: string | null; changed: boolean },
+    { criteria: string | null; changed: boolean; reembed: Array<EmbedSource> },
     SpaceNotFound | SpaceWriteFailed
   > {
     const saved = yield* query(() =>
@@ -396,7 +430,10 @@ export const setSpaceCriteriaProgram = Effect.fn('setSpaceCriteriaProgram')(
       }),
     )
     if (saved === null) return yield* notFound(input.id)
-    return saved
+    return {
+      ...saved,
+      reembed: saved.changed ? [spaceSource(input.id)] : [],
+    }
   },
 )
 

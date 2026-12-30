@@ -5,6 +5,7 @@ import { db } from '@spaces/db'
 import { standingLine } from '@spaces/db/schema'
 import { activity } from '@spaces/db/schema/activity'
 import { setSpaceCriteriaProgram } from '@spaces/core/writes/entities/space'
+import { spaceSource } from '@spaces/core/writes/ai/chunk-sources'
 import { createSpaceRow } from '#/lib/server/shared'
 import { getSpaceProgram } from './read'
 import { FIXTURE_ACTOR } from '../../../vitest.seed'
@@ -58,6 +59,7 @@ describe('space criteria', () => {
     expect(await set(id, `  ${sentence} `)).toEqual({
       criteria: sentence,
       changed: true,
+      reembed: [spaceSource(id)],
     })
     expect(await stored(id)).toBe(sentence)
     expect(await lines(id)).toEqual([{ meta: { from: null, to: sentence } }])
@@ -93,7 +95,11 @@ describe('space criteria', () => {
   it('clears to null on a blank save, never a placeholder', async () => {
     const id = await createSpaceRow(`Blank ${String(Date.now())}`, null, me)
     await set(id, 'Climate hardware.')
-    expect(await set(id, '   ')).toEqual({ criteria: null, changed: true })
+    expect(await set(id, '   ')).toEqual({
+      criteria: null,
+      changed: true,
+      reembed: [spaceSource(id)],
+    })
     expect(await stored(id)).toBeNull()
     expect(await lines(id)).toHaveLength(2)
     // The clear ends the line and writes none in its place.

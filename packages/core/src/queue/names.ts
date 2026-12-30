@@ -273,6 +273,12 @@ export const QUEUES = {
    * fails; the next tick is its retry.
    */
   wakeChains: 'chain.wake',
+  /**
+   * Hourly: one `chunk.embed` for every live space with no fingerprint yet,
+   * so a space no trigger reached is still shortlisted. Nothing with no
+   * embedding model set; it never fails.
+   */
+  fingerprintSpaces: 'space.fingerprint',
 } as const
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES]

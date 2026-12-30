@@ -991,10 +991,10 @@ export async function setValuesInTx(
     if (norm !== null) identityValues[work.slug] = norm
   }
 
-  // Embeddable values (`EMBEDDABLE_ATTRIBUTES`; a deal's close_reason) are
-  // chunked for the semantic lane. A clear deletes the chunks here, in the
-  // transaction that cleared the value, so no search ever finds a reason
-  // the record no longer gives; a set is handed back for the embed job,
+  // Embeddable values (`EMBEDDABLE_ATTRIBUTES`: a deal's close_reason, a
+  // company's description) are chunked for the semantic lane. A clear
+  // deletes the chunks here, in the transaction that cleared the value, so
+  // no search ever finds a reason the record no longer gives; a set is handed back for the embed job,
   // which must not be queued before this commits — it reads the value.
   const reembed: Array<EmbedSource> = []
   for (const change of changes) {

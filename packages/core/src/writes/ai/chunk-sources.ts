@@ -17,10 +17,14 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
 
 type EntityKind = (typeof entity.$inferSelect)['kind']
 
-/** The two sources this module enqueues; documents have `document.embed`. */
+/**
+ * The sources this module enqueues; documents have `document.embed`. A
+ * `space` source is a space's fingerprint, keyed on the space's entity id.
+ */
 export type EmbedSource =
   | { entityId: string; sourceKind: 'note'; sourceKey: '' }
   | { entityId: string; sourceKind: 'attribute'; sourceKey: string }
+  | { entityId: string; sourceKind: 'space'; sourceKey: '' }
 
 /**
  * The attribute values that are chunked, by the kind of record carrying
@@ -36,7 +40,10 @@ export type EmbedSource =
 export const EMBEDDABLE_ATTRIBUTES: ReadonlyArray<{
   kind: EntityKind
   slug: string
-}> = [{ kind: 'deal', slug: 'close_reason' }]
+}> = [
+  { kind: 'deal', slug: 'close_reason' },
+  { kind: 'company', slug: 'description' },
+]
 
 export function isEmbeddableAttribute(kind: string, slug: string): boolean {
   return EMBEDDABLE_ATTRIBUTES.some((a) => a.kind === kind && a.slug === slug)
@@ -52,6 +59,13 @@ export const attributeSource = (
   entityId: string,
   slug: string,
 ): EmbedSource => ({ entityId, sourceKind: 'attribute', sourceKey: slug })
+
+/** A space's fingerprint: its path, live criteria and examples. */
+export const spaceSource = (spaceId: string): EmbedSource => ({
+  entityId: spaceId,
+  sourceKind: 'space',
+  sourceKey: '',
+})
 
 /**
  * One queued job per source at a time: `chunk.embed` is created with the

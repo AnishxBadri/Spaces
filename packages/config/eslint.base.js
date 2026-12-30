@@ -169,7 +169,7 @@ const WEB_NEVER_PLUGINS_NEVER_WORKER = {
 //   lib/documents/{blob-refs, fetch-guard, on-extracted, refile, retain,
 //     vision-gate}
 //   lib/feeds/poll · lib/glossary/link-terms · lib/import/commit · lib/queue
-//     · lib/server/env
+//     · lib/server/env · lib/spaces/fingerprint
 // and, from tests only:
 //   lib/ai/{embed-chunks, embedding-pin, propose, route, providers/embed/ids,
 //     providers/embed/settings, write-up-action-items}

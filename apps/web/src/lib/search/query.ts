@@ -107,6 +107,8 @@ export type SearchHit =
  * The semantic lane's CTEs; absent without a query vector. Passages run them
  * alone, and the fused statement takes them as its fifth lane.
  * - Never filters `source_kind`: any chunk ranks the moment it is written.
+ *   A space's own chunks are its fingerprint, which only the placement
+ *   shortlist reads, so a space entity is never a semantic hit.
  * - `embedding_model` must be the pin's: another model's vector is garbage
  *   here, so search never mixes models mid-migration.
  * - canRead via `canReadNoteSql`, the predicate the lexical note lane takes.
@@ -144,7 +146,7 @@ export function semanticCtes(
           limit 100
         ) c
         join entity e on e.id = c.entity_id and e.merged_into_id is null
-          and e.archived_at is null
+          and e.archived_at is null and e.kind <> 'space'
         where c.embedding_model = ${model}
           and ${canReadNoteSql(userId)}
         group by c.entity_id

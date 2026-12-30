@@ -376,6 +376,31 @@ describe('the semantic lane, pinned', () => {
     expect(theirIds).not.toContain(mine)
   })
 
+  it("never returns a space by its fingerprint, the shortlist's alone", async () => {
+    const { deck } = await coolingDeck()
+    const row = (
+      await db
+        .insert(entity)
+        .values({ kind: 'space', canonicalName: 'Thermal' })
+        .returning({ id: entity.id })
+    ).at(0)
+    if (!row) throw new Error('entity insert returned nothing')
+    await db.insert(chunk).values({
+      entityId: row.id,
+      sourceKind: 'space',
+      sourceKey: '',
+      idx: 0,
+      text: 'Thermal\nCriteria: heat rejection in racks',
+      embedding: toward(0),
+      embeddingModel: MODEL,
+    })
+    const { model } = countingModel()
+
+    const ids = (await search(QUERY, {}, model)).map((h) => h.id)
+    expect(ids).toContain(deck)
+    expect(ids).not.toContain(row.id)
+  })
+
   it('skips a chunk embedded by another model even when its vector is the closest', async () => {
     const { deck } = await coolingDeck()
     const stale = await newDeck('Old immersion deck.pdf', 'Immersion tanks.')

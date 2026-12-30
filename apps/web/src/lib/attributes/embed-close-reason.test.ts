@@ -82,9 +82,10 @@ beforeEach(async () => {
 })
 
 describe('close_reason through the one write path', () => {
-  it('is the one embeddable attribute, keyed by the deal kind', () => {
+  it('is embeddable on the deal kind, beside a company description', () => {
     expect(EMBEDDABLE_ATTRIBUTES).toEqual([
       { kind: 'deal', slug: 'close_reason' },
+      { kind: 'company', slug: 'description' },
     ])
   })
 
@@ -116,8 +117,14 @@ describe('close_reason through the one write path', () => {
     const company = await newRecord('company', 'Other co')
 
     await write(deal, { source: 'inbound' })
-    await write(company, { description: 'Makes cold plates.' })
     expect(enqueued).toEqual([])
+
+    // A company's description is a company's own material: it is chunked.
+    await write(company, { description: 'Makes cold plates.' })
+    expect(enqueued.map((e) => e.data)).toEqual([
+      { entityId: company, sourceKind: 'attribute', sourceKey: 'description' },
+    ])
+    enqueued.length = 0
 
     await write(deal, { close_reason: 'Lost to a faster fund.' })
     enqueued.length = 0

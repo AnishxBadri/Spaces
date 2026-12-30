@@ -579,7 +579,9 @@ describe('a waiting run resumes when its card is decided', () => {
       if (decide === 'accept')
         await run(acceptProgram(waiting.suggestionId, PERSON_A))
       else await run(rejectProgram(waiting.suggestionId, PERSON_A))
-      expect(enqueued).toEqual([
+      // An accepted description also queues its own embed; the resume is
+      // what this run is owed.
+      expect(enqueued.filter((e) => e.name !== QUEUES.embedSource)).toEqual([
         {
           name: QUEUES.resumeChain,
           data: { runId: waiting.runId },

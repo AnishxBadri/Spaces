@@ -530,8 +530,10 @@ describe('concurrent moves', () => {
       const child = await aSpace('EUV', head)
       if (op === 'restore')
         await Effect.runPromise(archiveSpaceProgram(me, head))
-      const program =
-        op === 'archive' ? archiveSpaceProgram : restoreSpaceProgram
+      const program = (actor: string, id: string) =>
+        op === 'archive'
+          ? Effect.asVoid(archiveSpaceProgram(actor, id))
+          : Effect.asVoid(restoreSpaceProgram(actor, id))
       let write: Promise<unknown> | undefined
       // A move, by hand, so its locks stay held while the write starts.
       await db.transaction(async (tx) => {

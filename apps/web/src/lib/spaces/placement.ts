@@ -16,6 +16,7 @@ import { serverQueryFailed } from '#/lib/server/query'
 import type { ServerQueryFailed } from '#/lib/server/query'
 import type { Tx } from '@spaces/core/writes/attributes/values'
 import { restampUntagged } from './tag'
+import { enqueueSpaceFingerprintsProgram } from './fingerprint'
 
 /**
  * A person's verdict on how a record is filed in a space: `Keep` makes the
@@ -65,18 +66,23 @@ export const markPlacementWrongProgram = Effect.fn('markPlacementWrongProgram')(
   },
 )
 
-/** Mark a pinned company one of the space's examples, or unmark it. */
+/**
+ * Mark a pinned company one of the space's examples, or unmark it. A change
+ * rebuilds the space's fingerprint after the commit.
+ */
 export const setPlacementExampleProgram = Effect.fn(
   'setPlacementExampleProgram',
 )(function* (v: PlacementVerdict & { isExample: boolean }) {
   yield* readIfNotes(v.actorId, [v.entityId])
-  return yield* inTx((tx) =>
+  const result = yield* inTx((tx) =>
     setPlacementExample(tx, {
       entityId: v.entityId,
       spaceId: v.spaceId,
       isExample: v.isExample,
     }),
   )
+  if (result.changed) yield* enqueueSpaceFingerprintsProgram([v.spaceId])
+  return result
 })
 
 /** The sentence a caller shows for a verdict that did not land. */

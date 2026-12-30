@@ -7,11 +7,14 @@ import { entity, note } from '@spaces/db/schema'
 import { chunk as cutChunks } from '@spaces/core/documents/chunk'
 import { isEmbeddableAttribute } from '@spaces/core/writes/ai/chunk-sources'
 import type { EmbedSource } from '@spaces/core/writes/ai/chunk-sources'
+import { spaceFingerprintProgram } from '#/lib/spaces/fingerprint'
+import type { FingerprintReadFailed } from '#/lib/spaces/fingerprint'
 import { replaceChunks } from './embed-chunks'
 import type { ReplaceChunksFailure } from './embed-chunks'
 
 /**
- * A note's text or an embeddable attribute's value → its `chunk` rows. The
+ * A note's text, an embeddable attribute's value or a space's fingerprint
+ * (`spaceFingerprintProgram`) → its `chunk` rows. The
  * worker's `chunk.embed` job is this program; `saveNoteProgram` and
  * `setValuesEffect` enqueue it after their writes commit.
  *
@@ -73,6 +76,7 @@ export class EmbedSourceFailed extends Schema.TaggedError<EmbedSourceFailed>()(
 
 export type EmbedSourceFailure =
   | EmbedSourceReadFailed
+  | FingerprintReadFailed
   | EmbedSourceFailed
   | NotEmbeddable
   | ReplaceChunksFailure
@@ -103,7 +107,12 @@ const read = <T>(run: () => Promise<T>) =>
 /** The source's current text; `null` when the source no longer exists. */
 const readText = Effect.fn('embedSource.readText')(function* (
   source: EmbedSource,
-): Effect.fn.Return<string | null, EmbedSourceReadFailed | NotEmbeddable> {
+): Effect.fn.Return<
+  string | null,
+  EmbedSourceReadFailed | NotEmbeddable | FingerprintReadFailed
+> {
+  if (source.sourceKind === 'space')
+    return yield* spaceFingerprintProgram(source.entityId)
   if (source.sourceKind === 'note') {
     const row = (yield* read(() =>
       db

@@ -9,8 +9,8 @@ import { JobPermanent, JobRetryable } from '../run-job'
 import type { JobDef } from '../run-job'
 
 /**
- * chunk.embed: a note's text or an embeddable attribute value → `chunk` rows,
- * with vectors when a model is pinned. Same mapping as `document.embed`,
+ * chunk.embed: a note's text, an embeddable attribute value or a space's
+ * fingerprint → `chunk` rows, with vectors when a model is pinned. Same mapping as `document.embed`,
  * since both write through `replaceChunks`:
  * - no pin / sensitive record → completed; chunks written, no vectors
  * - the source is gone or merged → completed
@@ -32,6 +32,11 @@ const embedSourceData = Schema.Union([
     sourceKind: Schema.Literal('attribute'),
     sourceKey: nonEmpty,
   }),
+  Schema.Struct({
+    entityId: uuid,
+    sourceKind: Schema.Literal('space'),
+    sourceKey: Schema.Literal(''),
+  }),
 ])
 
 export type EmbedSourceData = typeof embedSourceData.Type
@@ -39,7 +44,9 @@ export type EmbedSourceData = typeof embedSourceData.Type
 const label = (s: EmbedSource) =>
   s.sourceKind === 'note'
     ? `note ${s.entityId}`
-    : `${s.sourceKey} on ${s.entityId}`
+    : s.sourceKind === 'space'
+      ? `space ${s.entityId}`
+      : `${s.sourceKey} on ${s.entityId}`
 
 /** The job's body, with the model seam the test uses. */
 export const runEmbedSource = (
@@ -76,6 +83,12 @@ export const runEmbedSource = (
         Effect.fail(
           new JobRetryable({
             reason: `Could not read the source: ${causeText(e.cause)}`,
+          }),
+        ),
+      FingerprintReadFailed: (e) =>
+        Effect.fail(
+          new JobRetryable({
+            reason: `Could not read the space: ${causeText(e.cause)}`,
           }),
         ),
       SensitivityReadFailed: (e) =>

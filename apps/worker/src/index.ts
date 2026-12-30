@@ -79,6 +79,7 @@ import { suggestSpaces } from './jobs/suggest-spaces'
 import { RECHECK_EXPIRE_SECONDS, recheckSpace } from './jobs/recheck-space'
 import { resumeChain } from './jobs/resume-chain'
 import { wakeChains } from './jobs/wake-chains'
+import { fingerprintSpaces } from './jobs/fingerprint-spaces'
 import { extractKeyTerms } from './jobs/extract-key-terms'
 import { visionDocument } from './jobs/vision-document'
 import { attributeRun } from './jobs/attribute-run'
@@ -772,6 +773,13 @@ async function main() {
     QUEUES.wakeChains,
     { includeMetadata: true },
     runJob(wakeChains, { host, layer: Layer.empty }),
+  )
+  // The fingerprint catch-up, on the hourly schedule below: one read of the
+  // spaces with no fingerprint and an embed sent for each. No Layer.
+  await boss.work(
+    QUEUES.fingerprintSpaces,
+    { includeMetadata: true },
+    runJob(fingerprintSpaces, { host, layer: Layer.empty }),
   )
   // The nightly dedupe sweep, on the 03:30 schedule below. One statement per
   // run, so the default batch of one is right; includeMetadata is what
