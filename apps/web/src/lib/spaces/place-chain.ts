@@ -649,13 +649,31 @@ const sensitiveFiledChunks = (companyId: string) =>
 
 const asSensitivity = (s: ResolvedSensitivity): typeof Sensitivity.Type => s
 
+export type ReadPlacementOptions = {
+  /**
+   * Read the company as filed nowhere and never checked: its pins and the
+   * app's own rows are neither blocked nor carried, and the last check is
+   * not consulted. A person's standing refusal still blocks. The eval's read.
+   */
+  unfiled?: boolean
+}
+
 /**
  * The read step's body: what the company is, what the run would be asked
  * against, and whether the last check already asked exactly that.
  */
 export const readPlacementProgram = Effect.fn('place.read')(function* (
   input: PlaceInput,
+  opts: ReadPlacementOptions = {},
 ): Effect.fn.Return<Read, StepFailed, Reader> {
+  const unfiled = opts.unfiled === true
+  const filingsOf = (companyId: string) =>
+    unfiled
+      ? Effect.succeed<{ pins: Array<string>; appRows: Array<string> }>({
+          pins: [],
+          appRows: [],
+        })
+      : readFilings(companyId)
   const reader = yield* Reader
   // Read whole and cut here: the assembler's cut moves with the record's
   // filings, peers and history, and the material must not move when the
@@ -717,7 +735,9 @@ export const readPlacementProgram = Effect.fn('place.read')(function* (
   const material = cutMaterial(found, PLACE_CONTEXT_CHARS)
 
   const [last, readAt] = yield* Effect.all([
-    read(() => readPlacementCheck(db, seed.id)),
+    unfiled
+      ? Effect.succeed(null)
+      : read(() => readPlacementCheck(db, seed.id)),
     databaseNow,
   ])
   const base = {
@@ -734,7 +754,7 @@ export const readPlacementProgram = Effect.fn('place.read')(function* (
       ...base,
       spaces: [],
       blocked: [],
-      appRows: (yield* readFilings(seed.id)).appRows,
+      appRows: (yield* filingsOf(seed.id)).appRows,
       candidates: [],
     }
     // Nothing to read only because this route may not read it: the
@@ -759,7 +779,7 @@ export const readPlacementProgram = Effect.fn('place.read')(function* (
 
   const [spaces, filings, refused] = yield* Effect.all([
     readSpaces,
-    readFilings(seed.id),
+    filingsOf(seed.id),
     readRefused(seed.id),
   ])
   const live = new Set(spaces.map((s) => s.id))
@@ -1124,6 +1144,20 @@ const actStep = step.act('act', { input: Decided, output: PlaceOutput }, (d) =>
     }
   }),
 )
+
+/**
+ * What the chain would decide for a company read as filed nowhere
+ * (`unfiled`): the read, the shortlist and the decision, and no act. It
+ * writes nothing of its own; the `Decider` it is handed decides what a call
+ * records.
+ */
+export const decideUnfiledProgram = Effect.fn('place.decideUnfiled')(function* (
+  input: PlaceInput,
+) {
+  const r = yield* readPlacementProgram(input, { unfiled: true })
+  const shortlisted = yield* walkStep.run(r)
+  return yield* decideStep.run(shortlisted)
+})
 
 /** The filing chain, as the runner lists and resumes it. */
 export const PLACE_CHAIN: ChainDef<PlaceInput, PlaceOutput> = {

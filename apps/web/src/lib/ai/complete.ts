@@ -67,6 +67,12 @@ export type CompleteOptions = {
    * call is outside any run (the settings Test call).
    */
   runId?: string
+  /**
+   * False for a dry run (the placement eval): the call is made and the cap
+   * checked, but no `ai_usage` row is written; the caller counts the usage
+   * from the result.
+   */
+  recordUsage?: boolean
   maxOutputTokens?: number
   maxRetries?: number
   /**
@@ -310,22 +316,23 @@ export const completeProgram = Effect.fn('complete')(function* (
       new ProviderCallFailed({ provider: target.provider, cause }),
   })
 
-  yield* Effect.tryPromise({
-    try: () =>
-      db.insert(aiUsage).values({
-        lane,
-        provider: target.provider,
-        model: target.model,
-        tokensIn: answered.usage.tokensIn,
-        tokensOut: answered.usage.tokensOut,
-        tokensCached: answered.usage.tokensCached,
-        callerType: opts.caller.type,
-        callerId: opts.caller.type === 'system' ? null : opts.caller.id,
-        jobRunId: opts.jobRunId ?? null,
-        runId: opts.runId ?? null,
-      }),
-    catch: (cause) => new UsageWriteFailed({ cause }),
-  })
+  if (opts.recordUsage !== false)
+    yield* Effect.tryPromise({
+      try: () =>
+        db.insert(aiUsage).values({
+          lane,
+          provider: target.provider,
+          model: target.model,
+          tokensIn: answered.usage.tokensIn,
+          tokensOut: answered.usage.tokensOut,
+          tokensCached: answered.usage.tokensCached,
+          callerType: opts.caller.type,
+          callerId: opts.caller.type === 'system' ? null : opts.caller.id,
+          jobRunId: opts.jobRunId ?? null,
+          runId: opts.runId ?? null,
+        }),
+      catch: (cause) => new UsageWriteFailed({ cause }),
+    })
   yield* Effect.log(usageLine(lane, target, answered.usage))
 
   return { ...answered, target, credentialId: resolved.credentialId }

@@ -219,6 +219,21 @@ export function memberReader(member: { id: string }): Reader['Service'] {
 }
 
 function deciderFor(env: Env, tally: Tally): Decider['Service'] {
+  return deciderOf(
+    (opts) => callOptions(env, opts),
+    (call) => counted(tally, call),
+  )
+}
+
+/**
+ * A `Decider` over `decideProgram`: each call sent with `base`'s options
+ * and handed to `onCall` once answered. The runner counts it into the step's
+ * record; the placement eval counts it and records nothing.
+ */
+export function deciderOf(
+  base: (opts: DecideStepOptions) => Omit<CompleteOptions, 'subject'>,
+  onCall: (call: CompleteResult) => Effect.Effect<void>,
+): Decider['Service'] {
   function decide<TOption extends string>(
     question: string,
     shape: OneOf<TOption>,
@@ -255,11 +270,11 @@ function deciderFor(env: Env, tally: Tally): Decider['Service'] {
     opts: DecideStepOptions,
   ): Effect.Effect<Decision<DecisionShape>, StepFailed | StepParked> {
     return decideProgram(question, shape, {
-      ...callOptions(env, opts),
+      ...base(opts),
       ...(opts.items === undefined ? {} : { items: opts.items }),
       ...(opts.withReason === undefined ? {} : { withReason: opts.withReason }),
     }).pipe(
-      Effect.tap(({ call }) => counted(tally, call)),
+      Effect.tap(({ call }) => onCall(call)),
       Effect.map(({ call, ...reading }) => ({
         ...reading,
         model: call.target.model,
