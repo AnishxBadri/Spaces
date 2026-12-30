@@ -1,5 +1,5 @@
-import { Enqueue } from '@spaces/core/queue/enqueue'
-import { enqueue } from '#/lib/queue'
+import { Enqueue, OutboxEnqueue } from '@spaces/core/queue/enqueue'
+import { enqueue, send } from '#/lib/queue'
 import type { Layer } from 'effect'
 
 /**
@@ -12,3 +12,13 @@ import type { Layer } from 'effect'
 export const webEnqueue: Layer.Layer<Enqueue> = Enqueue.fromSender({
   enqueue: (queue, data, options) => enqueue(queue, data, options),
 })
+
+/**
+ * The web process's outbox send: the post-commit drain's, which must tell
+ * a refused job from a queue it could not reach. Sends through `send` at
+ * call time, for the same `vi.mock` reason.
+ */
+export const webOutboxEnqueue: Layer.Layer<OutboxEnqueue> =
+  OutboxEnqueue.fromSender({
+    send: (queue, data, options) => send(queue, data, options),
+  })

@@ -188,6 +188,40 @@ const table: ReadonlyArray<
         },
       ],
       [
+        'value.changed',
+        {
+          event: {
+            name: 'value.changed',
+            kind: 'deal',
+            slug: 'stage',
+            actor: 'user',
+            ...eventBase,
+          },
+        },
+        {
+          event: {
+            name: 'value.changed',
+            kind: 'deal',
+            slug: 'stage',
+            actor: 'user',
+            ...eventBase,
+          },
+        },
+      ],
+      [
+        'value.changed by a system actor',
+        {
+          event: {
+            name: 'value.changed',
+            kind: 'company',
+            slug: 'stage',
+            actor: 'system',
+            ...eventBase,
+          },
+        },
+        REFUSED,
+      ],
+      [
         'identity.added by phone',
         {
           event: {

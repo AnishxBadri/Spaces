@@ -18,14 +18,13 @@ import {
   writeIntegrationInteraction,
 } from '@spaces/core/writes/interactions/write'
 import type { Tx } from '@spaces/core/writes/entities/resolve'
-import { dispatchDomainEvent } from '@spaces/core/writes/events/dispatch'
 import type {
   MeetingInput,
   MeetingLaneContext,
   ParticipantInput,
 } from '@spaces/core/writes/interactions/meeting-lane'
 import type { DomainEvent, MeetingResult } from '@spaces/sdk'
-import { webEnqueue } from '#/lib/enqueue-live'
+import { drainEventsProgram } from '#/lib/events/emit'
 import { PRODUCTS } from '#/lib/connections/products'
 import { seriesUidOf } from '#/lib/meetings/removal'
 import type { Address } from './forwarded'
@@ -56,8 +55,9 @@ import type { ParticipantAddresses } from './participant-records'
  * - **Edges follow the attendees.** Each sync edges what the current list
  *   resolves to and drops what only a departed attendee matched; deals and
  *   pins are never touched.
- * - **Each new participant is an `interaction.logged`**, dispatched once the
- *   write commits: the meeting auto-enrich scope's trigger.
+ * - **Each new participant is an `interaction.logged`**, written to the
+ *   outbox with the edge and drained once the write commits: the meeting
+ *   auto-enrich scope's trigger.
  */
 
 export class MeetingWriteFailed extends Schema.TaggedError<MeetingWriteFailed>()(
@@ -77,11 +77,9 @@ const write = <T>(f: () => Promise<T>) =>
     catch: (cause) => new MeetingWriteFailed({ cause }),
   })
 
-/** Dispatch what a committed write handed back; never fails. */
+/** After a write that recorded events commits, drain them; never fails. */
 const dispatchAll = (events: ReadonlyArray<DomainEvent> | null) =>
-  Effect.forEach(events ?? [], (event) =>
-    dispatchDomainEvent(event).pipe(Effect.provide(webEnqueue)),
-  )
+  events === null || events.length === 0 ? Effect.void : drainEventsProgram()
 
 /** The row a uid, or failing that a calendar event id, names. */
 async function heldMeeting(

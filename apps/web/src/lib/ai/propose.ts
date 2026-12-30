@@ -86,7 +86,7 @@ import {
   untagByHand,
 } from '#/lib/spaces/tag'
 import { liveSpaceSql } from '#/lib/spaces/live'
-import { emitDomainEvent } from '#/lib/events/emit'
+import { drainEventsProgram } from '#/lib/events/emit'
 import { setPersonCompanyInTx } from '#/lib/people/companies'
 import { afterValuesWrite } from '#/lib/records/after-values-write'
 import { enqueuePlacementsProgram } from '#/lib/spaces/place-enqueue'
@@ -1066,8 +1066,8 @@ async function fileDiscovered(
  * Accept "add X?": the company walks through `resolveEntity` — a domain
  * already held attaches, else it is born — and is filed in the card's space,
  * or the hinted subspace when one matches. The birth's `entity.created` is
- * owed after the commit, so an auto-enrich scoped to the space sees the
- * filing.
+ * drained after the accept commits, so an auto-enrich scoped to the space
+ * sees the filing.
  * - `resolveEntity` commits on its own connection: a failure after it
  *   leaves the company and the card open, and a retry attaches by domain.
  */
@@ -1578,7 +1578,8 @@ export const acceptProgram = Effect.fn('acceptProgram')(function* (
       }),
     catch: asFailure,
   })
-  for (const event of owed) yield* Effect.promise(() => emitDomainEvent(event))
+  // Each event is in the outbox already, written in the accept's transaction.
+  if (owed.some((event) => event !== null)) yield* drainEventsProgram()
   // A person accepting "Add" made the company: the filing chain places it.
   if (accepted.kind === 'add_record' && accepted.resolved.action === 'created')
     yield* enqueuePlacementsProgram([

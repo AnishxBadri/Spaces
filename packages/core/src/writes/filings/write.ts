@@ -8,6 +8,7 @@ import { readSpaceTagPayload } from '../../ai/space-tag'
 import { rejectionStands } from '../../standing/rejection'
 import { raiseSensitivity } from '../ai/stamp-sensitivity'
 import { filed } from '../events/dispatch'
+import { recordEvent } from '../events/record'
 import { criteriaHistoryOn } from '../standing/read'
 
 /**
@@ -18,8 +19,9 @@ import { criteriaHistoryOn } from '../standing/read'
  * - An **app row** is a placement: `source: 'ai'` and no `created_by`. A row
  *   from before placements with `source: 'ai'` and a person in `created_by`
  *   was a person accepting a suggestion, so it is a pin too.
- * - A new filing raises the record's chunks to `sensitive` in the caller's
- *   transaction and hands back the `filed` event owed after the commit. A
+ * - A new filing raises the record's chunks to `sensitive` and writes its
+ *   `filed` event to the outbox, both in the caller's transaction, and hands
+ *   the event back; the caller drains the outbox after the commit. A
  *   removal leaves the lowering to its caller, after the commit.
  * - A person's filing and unfiling, a placement and its removal, `Keep`,
  *   `Wrong` and a move take the (record, space) pair's advisory lock first,
@@ -112,11 +114,12 @@ async function lockPair(
   )
 }
 
-/** The `filed` a new filing owes, and its sensitivity raise. */
+/** A new filing's sensitivity raise, and its `filed` written to the outbox. */
 async function afterInsert(
   tx: Tx,
   entityId: string,
   spaceId: string,
+  autoEnrich?: false,
 ): Promise<DomainEvent | null> {
   await raiseSensitivity(tx, { kind: 'filed', entityId, spaceId })
   const kind = (
@@ -125,7 +128,13 @@ async function afterInsert(
       .from(entity)
       .where(eq(entity.id, entityId))
   ).at(0)?.kind
-  return kind === undefined ? null : filed(entityId, kind, spaceId)
+  const event = kind === undefined ? null : filed(entityId, kind, spaceId)
+  await recordEvent(
+    tx,
+    event,
+    autoEnrich === false ? { autoEnrich } : undefined,
+  )
+  return event
 }
 
 // ---------- a person's filing ----------
@@ -137,6 +146,8 @@ export type PersonFiling = {
   createdBy: string | null
   /** The model's confidence, kept when a person accepts a proposed space. */
   confidence?: number | null
+  /** False: the `filed` starts no auto-enrich (an import's filings). */
+  autoEnrich?: false
 }
 
 /**
@@ -145,7 +156,7 @@ export type PersonFiling = {
  */
 export type PersonFiled = {
   readonly outcome: 'new' | 'pinned' | 'held'
-  /** The `filed` owed after the commit; only a new filing owes one. */
+  /** The `filed` written to the outbox; only a new filing writes one. */
   readonly emit: DomainEvent | null
 }
 
@@ -184,7 +195,7 @@ export async function fileByPerson(
   if (!row.inserted) return { outcome: 'pinned', emit: null }
   return {
     outcome: 'new',
-    emit: await afterInsert(tx, f.entityId, f.spaceId),
+    emit: await afterInsert(tx, f.entityId, f.spaceId, f.autoEnrich),
   }
 }
 

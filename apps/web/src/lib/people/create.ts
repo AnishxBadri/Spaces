@@ -5,7 +5,7 @@ import { entity } from '@spaces/db/schema'
 import { activity } from '@spaces/db/schema/activity'
 import { resolveEntity } from '@spaces/core/writes/entities/resolve'
 import { enqueueSourceEmbed } from '#/lib/ai/enqueue-embed'
-import { emitDomainEvent } from '#/lib/events/emit'
+import { drainEventsProgram } from '#/lib/events/emit'
 import { afterValuesWrite } from '#/lib/records/after-values-write'
 import { serverQueryIn } from '#/lib/server/query'
 import { setPersonCompanyProgram } from './companies'
@@ -44,8 +44,8 @@ export const createPersonProgram = Effect.fn('createPersonProgram')(function* (
   // The birth's embeddable values, queued once the resolve has returned —
   // core hands them back rather than reaching the queue.
   for (const s of reembed) yield* Effect.promise(() => enqueueSourceEmbed(s))
-  // A manual birth's `entity.created`; null on an attach.
-  yield* Effect.promise(() => emitDomainEvent(emit))
+  // A manual birth's `entity.created`, in the outbox; null on an attach.
+  if (emit !== null) yield* drainEventsProgram()
   // The picked company joins the person's `companies` through the one
   // write path — on an attach too, where birth values are not written —
   // and runs the steps a link made from the rail runs.

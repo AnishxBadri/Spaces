@@ -100,7 +100,8 @@ export const scopeFacts = Effect.fn('scopeFacts')(function* (
       return facts
     }
     case 'entity.created':
-    case 'identity.added': {
+    case 'identity.added':
+    case 'value.changed': {
       const facts: ScopeFacts = {
         dealParty: wantsDeal ? yield* isDealParty(event.entityId) : false,
         filedPaths: wantsSpace ? yield* filedPathsOf(event.entityId) : [],

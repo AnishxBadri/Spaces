@@ -100,6 +100,7 @@ export const inScope = (
       return inChosenSpace(scope, facts)
     case 'entity.created':
     case 'identity.added':
+    case 'value.changed':
       return (
         (scope.scopes.includes('deal') && facts.dealParty) ||
         inChosenSpace(scope, facts)

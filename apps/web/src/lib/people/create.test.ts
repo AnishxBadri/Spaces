@@ -5,6 +5,7 @@ import { resolveEntity } from '@spaces/core/writes/entities/resolve'
 import { FIXTURE_ACTOR } from '../../../vitest.seed'
 import { enqueued } from '#/test/queue-stub'
 import { afterValuesWrite } from '#/lib/records/after-values-write'
+import { drainEvents } from '#/lib/events/emit'
 import { setRelationProgram } from '#/lib/records/relation-edit'
 import { createPersonProgram } from './create'
 
@@ -37,6 +38,10 @@ async function aCompany() {
     keys: { domain: `kestrel-${tag}.example` },
     source: { class: 'manual' },
   })
+  // The fixture's own birth event goes out here, so neither route's drain
+  // sends it.
+  await drainEvents()
+  enqueued.length = 0
   return r.entityId
 }
 
@@ -46,13 +51,11 @@ function seen(personId: string) {
     JSON.parse(JSON.stringify(x).replaceAll(personId, '<person>'))
   return {
     queued: neutral(enqueued),
-    handed: vi.mocked(afterValuesWrite).mock.calls.map(([result]) =>
-      neutral({
-        reembed: result.reembed,
-        dealParties: result.dealParties,
-        identityAdded: result.identityAdded,
-      }),
-    ),
+    handed: vi
+      .mocked(afterValuesWrite)
+      .mock.calls.map(([result]) =>
+        neutral({ reembed: result.reembed, placeAfter: result.placeAfter }),
+      ),
   }
 }
 

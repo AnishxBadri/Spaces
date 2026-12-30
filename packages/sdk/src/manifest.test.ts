@@ -206,6 +206,7 @@ describe('manifestSchema', () => {
         'deal.linked',
         'identity.added',
         'interaction.logged',
+        'value.changed',
       ])
       const m = base()
       m.jobs.onFiled = { trigger: 'event', uses: ['Facts'], on: ['filed'] }
@@ -233,6 +234,16 @@ describe('manifestSchema', () => {
         trigger: 'event',
         uses: ['Facts'],
         on: ['interaction.logged'],
+      }
+      expect(issues(m)).toEqual([])
+    })
+
+    it('takes value.changed as an event', () => {
+      const m = base()
+      m.jobs.onChange = {
+        trigger: 'event',
+        uses: ['Facts'],
+        on: ['value.changed'],
       }
       expect(issues(m)).toEqual([])
     })

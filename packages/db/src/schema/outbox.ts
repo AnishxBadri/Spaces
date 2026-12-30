@@ -33,6 +33,27 @@ export type OutboxEvent =
       readonly interactionId: string
       readonly interactionKind: 'meeting' | 'call'
     })
+  | (OutboxEventBase & {
+      readonly name: 'value.changed'
+      readonly slug: string
+      readonly actor: 'user' | 'integration'
+    })
+
+/**
+ * How the dispatcher delivers a stored event, kept beside it and never sent
+ * to a plugin: the dispatcher builds a job's input field by field.
+ */
+export type OutboxDelivery = {
+  /** False: the event starts no auto-enrich (an import's filings). */
+  readonly autoEnrich?: false
+  /** The integration whose own job made the change; its event jobs do not hear it. */
+  readonly writer?: string
+  /** Failed dispatches so far; the drain gives a row up after its last. */
+  readonly attempts?: number
+}
+
+/** A row's `event`: the event, and how it is delivered. */
+export type StoredEvent = OutboxEvent & { readonly delivery?: OutboxDelivery }
 
 /**
  * Domain events written in the transaction that made the change, dispatched
@@ -45,7 +66,7 @@ export const domainEventOutbox = pgTable(
   'domain_event_outbox',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    event: jsonb('event').$type<OutboxEvent>().notNull(),
+    event: jsonb('event').$type<StoredEvent>().notNull(),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),

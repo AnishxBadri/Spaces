@@ -9,7 +9,7 @@ import { jsonString } from '@spaces/core/json'
 import { logFailure } from '#/lib/failures'
 import { requireUser } from './shared'
 import { enqueueSourceEmbed } from '#/lib/ai/enqueue-embed'
-import { emitDomainEvent } from '#/lib/events/emit'
+import { drainEventsProgram } from '#/lib/events/emit'
 import { afterValuesWrite } from '#/lib/records/after-values-write'
 import { enqueuePlacementsProgram } from '#/lib/spaces/place-enqueue'
 import { pagedListInput, pageOptions } from '#/lib/views/page-input'
@@ -113,8 +113,8 @@ const createCompanyProgram = Effect.fn('createCompanyProgram')(function* (
   // The birth's embeddable values, queued once the resolve has returned —
   // core hands them back rather than reaching the queue.
   for (const s of reembed) yield* Effect.promise(() => enqueueSourceEmbed(s))
-  // A manual birth's `entity.created`; null on an attach.
-  yield* Effect.promise(() => emitDomainEvent(emit))
+  // A manual birth's `entity.created`, in the outbox; null on an attach.
+  if (emit !== null) yield* drainEventsProgram()
 
   if (result.action === 'created') {
     yield* serverQuery(
@@ -489,8 +489,7 @@ const tagManyIntoSpaceProgram = Effect.fn('tagManyIntoSpaceProgram')(function* (
       )
     }),
   )
-  for (const emit of result.emits)
-    yield* Effect.promise(() => emitDomainEvent(emit))
+  if (result.emits.length > 0) yield* drainEventsProgram()
   return { tagged: result.tagged }
 })
 

@@ -49,6 +49,8 @@ export type SourceRow = {
 export type AutoEnrichContext = {
   readonly settings: EnrichmentSettings
   readonly rows: ReadonlyArray<SourceRow>
+  /** The run's job id when a stored event asks, so a redelivery queues none. */
+  readonly jobId?: string
 }
 
 /** A source the run may ask: the built-in Website or a plugin row. */
@@ -104,16 +106,18 @@ const skipped = (
 ): AutoEnrichOutcome => ({ outcome: 'skipped', check })
 
 /** Send one run keyed on its record; null when one is already queued. */
-export const sendRun = (data: EnrichmentRunData, startAfter: Date | null) =>
+export const sendRun = (
+  data: EnrichmentRunData,
+  startAfter: Date | null,
+  id?: string,
+) =>
   Effect.gen(function* () {
     const sender = yield* Enqueue
-    return yield* sender.enqueue(
-      QUEUES.enrichmentRun,
-      data,
-      startAfter === null
-        ? { singletonKey: data.entityId }
-        : { singletonKey: data.entityId, startAfter },
-    )
+    return yield* sender.enqueue(QUEUES.enrichmentRun, data, {
+      singletonKey: data.entityId,
+      ...(startAfter === null ? {} : { startAfter }),
+      ...(id === undefined ? {} : { id }),
+    })
   })
 
 export const autoEnrichProgram = Effect.fn('autoEnrichProgram')(function* (
@@ -181,7 +185,7 @@ export const autoEnrichProgram = Effect.fn('autoEnrichProgram')(function* (
   const startAfter = parkedBy === null ? null : nextUtcMidnight(now)
 
   // 5. Not already queued: the singleton send.
-  const jobId = yield* sendRun(data, startAfter)
+  const jobId = yield* sendRun(data, startAfter, ctx.jobId)
   if (jobId === null) return skipped('queued')
   const out: AutoEnrichOutcome =
     parkedBy === null || startAfter === null

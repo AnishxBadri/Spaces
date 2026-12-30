@@ -3,6 +3,7 @@ import { and, eq, sql } from 'drizzle-orm'
 import { describe, expect, it, vi } from 'vitest'
 import { db } from '@spaces/db'
 import {
+  domainEventOutbox,
   entity,
   entityAlias,
   entitySpace,
@@ -11,7 +12,7 @@ import {
   spaceWatchDismissal,
   suggestion,
 } from '@spaces/db/schema'
-import type { DomainEvent } from '@spaces/sdk'
+import type { OutboxEvent } from '@spaces/db/schema'
 import { readAddRecordPayload } from '@spaces/core/ai/discovery'
 import {
   previewResolve,
@@ -26,13 +27,16 @@ import { listInboxProgram } from '#/lib/inbox/queue'
 import { acceptProgram, rejectProgram } from './propose'
 import { FIXTURE_ACTOR } from '../../../vitest.seed'
 
-const emitted = vi.hoisted((): Array<DomainEvent> => [])
-vi.mock('#/lib/events/emit', () => ({
-  emitDomainEvent: (event: DomainEvent | null) => {
-    if (event !== null) emitted.push(event)
-    return Promise.resolve()
-  },
-}))
+vi.mock('#/lib/queue', () => import('#/test/queue-stub'))
+
+/** The events the outbox holds, in the order they were written. */
+const recorded = async (): Promise<Array<OutboxEvent>> =>
+  (
+    await db
+      .select({ event: domainEventOutbox.event })
+      .from(domainEventOutbox)
+      .orderBy(domainEventOutbox.createdAt)
+  ).map((r) => r.event)
 
 /**
  * The two discovery cards a space's watch hands back: one open
@@ -204,7 +208,6 @@ describe('discovery cards', () => {
       }),
     )
     if (card.outcome !== 'proposed') throw new Error('expected a new card')
-    emitted.length = 0
 
     const accepted = await Effect.runPromise(
       acceptProgram(card.suggestion.id, decider),
@@ -231,7 +234,7 @@ describe('discovery cards', () => {
       .from(entityAlias)
       .where(eq(entityAlias.entityId, companyId))
     expect(aliases.map((a) => a.value)).toContain('Lease Co')
-    expect(emitted).toEqual(
+    expect(await recorded()).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           name: 'entity.created',

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { Effect } from 'effect'
 import { and, eq } from 'drizzle-orm'
 import { db } from '@spaces/db'
@@ -24,9 +25,9 @@ import { autoEnrichProgram } from '../enrichment/auto'
 import { scopeFacts } from './scope-facts'
 
 /**
- * The domain-event dispatcher: an emitted event becomes one
- * `plugin.<id>.<job>` enqueue per subscribed event job, through the
- * process's own `Enqueue`. No outbox, no NOTIFY bus.
+ * The domain-event dispatcher: an event becomes one `plugin.<id>.<job>`
+ * enqueue per subscribed event job, through the process's own `Enqueue`.
+ * The outbox drain (`drainOutbox`) is its usual caller.
  * - Runnable means `enabled` and status `enabled`: one predicate skips a
  *   degraded, an operator-disabled and a breaker-tripped row alike.
  * - A row's auto-enrich scope (`scopeFor`: the workspace's enrichment
@@ -35,6 +36,10 @@ import { scopeFacts } from './scope-facts'
  * - One enqueue per subscribed queue per event, never one per job match.
  * - An enrichment source's event jobs are not sent: auto-enrich is the
  *   host's `enrichment.run`, queued behind its checks (`autoEnrichProgram`).
+ * - A stored event's enqueues carry a job id made from the event's id and
+ *   the queue (`outboxJobId`), so a second delivery enqueues nothing new.
+ * - `value.changed` starts no auto-enrich, and the integration whose own job
+ *   wrote the value does not hear it.
  * - Never fails: the write that emitted the event has already committed.
  */
 
@@ -177,6 +182,15 @@ const eventData = (event: DomainEvent) => {
           interactionKind: event.interactionKind,
         },
       }
+    case 'value.changed':
+      return {
+        event: {
+          name: event.name,
+          ...base,
+          slug: event.slug,
+          actor: event.actor,
+        },
+      }
   }
 }
 
@@ -216,7 +230,82 @@ export type DispatchOptions = {
    * still hear the event.
    */
   readonly autoEnrich?: boolean
+  /**
+   * The outbox row's id: each enqueue carries `outboxJobId(eventId, queue)`
+   * as its job id, so a redelivery is refused by the queue.
+   */
+  readonly eventId?: string
+  /** The integration whose own job made the change; its jobs are not sent. */
+  readonly writer?: string
 }
+
+/**
+ * The job id an outbox event's enqueue on `queue` carries: a name-based
+ * uuid (RFC 4122 version 5 layout) over both, so the same pair always
+ * answers the same id.
+ */
+export const outboxJobId = (eventId: string, queue: string): string => {
+  const hex = createHash('sha1')
+    .update(`${eventId}:${queue}`)
+    .digest('hex')
+    .slice(0, 32)
+  const variant = ((parseInt(hex.charAt(16), 16) & 0x3) | 0x8).toString(16)
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    `5${hex.slice(13, 16)}`,
+    `${variant}${hex.slice(17, 20)}`,
+    hex.slice(20, 32),
+  ].join('-')
+}
+
+/**
+ * The dispatch itself, failing when a read it needs, auto-enrich included,
+ * or a send fails, so the drain leaves the row for the sweep. Answers the
+ * queues it was sent to.
+ */
+export const dispatchStored = Effect.fn('dispatchStored')(function* (
+  event: DomainEvent,
+  options: DispatchOptions = {},
+) {
+  const settings = yield* enrichmentSettings
+  const rows = yield* runnableRows
+  const { eventId, writer } = options
+  const keyed = (queue: EnqueueTarget) =>
+    eventId === undefined ? undefined : { id: outboxJobId(eventId, queue) }
+  const sent: Array<EnqueueTarget> = []
+  const subs = subscriptions(
+    event,
+    rows.filter(
+      (row) => !isEnrichmentSource(row.manifest) && row.id !== writer,
+    ),
+    (row) => scopeFor(settings, row.id, row.config),
+  )
+  if (subs.length > 0) {
+    const facts = yield* scopeFacts(
+      event,
+      subs.map((s) => s.scope),
+    )
+    const queues = queuesInScope(event, subs, facts)
+    const sender = yield* Enqueue
+    const data = eventData(event)
+    for (const queue of queues) yield* sender.enqueue(queue, data, keyed(queue))
+    sent.push(...queues)
+  }
+  // A field changing is a rule's trigger, never a paid enrichment run.
+  if (options.autoEnrich === false || event.name === 'value.changed')
+    return sent
+  const auto = yield* autoEnrichProgram(event, {
+    settings,
+    rows,
+    ...(eventId === undefined
+      ? {}
+      : { jobId: outboxJobId(eventId, QUEUES.enrichmentRun) }),
+  })
+  if (auto.outcome === 'queued' || auto.outcome === 'parked')
+    sent.push(QUEUES.enrichmentRun)
+  return sent
+})
 
 /**
  * Dispatch one event; answers the queues it was sent to, `enrichment.run`
@@ -231,36 +320,7 @@ export const dispatchDomainEvent: (
 )(
   function* (event: DomainEvent | null, options: DispatchOptions = {}) {
     if (event === null) return []
-    const settings = yield* enrichmentSettings
-    const rows = yield* runnableRows
-    const sent: Array<EnqueueTarget> = []
-    const subs = subscriptions(
-      event,
-      rows.filter((row) => !isEnrichmentSource(row.manifest)),
-      (row) => scopeFor(settings, row.id, row.config),
-    )
-    if (subs.length > 0) {
-      const facts = yield* scopeFacts(
-        event,
-        subs.map((s) => s.scope),
-      )
-      const queues = queuesInScope(event, subs, facts)
-      const sender = yield* Enqueue
-      const data = eventData(event)
-      for (const queue of queues) yield* sender.enqueue(queue, data)
-      sent.push(...queues)
-    }
-    if (options.autoEnrich === false) return sent
-    const auto = yield* autoEnrichProgram(event, { settings, rows }).pipe(
-      Effect.catchCause((cause) =>
-        Effect.logError('[events] auto-enrich failed', cause).pipe(
-          Effect.as(null),
-        ),
-      ),
-    )
-    if (auto?.outcome === 'queued' || auto?.outcome === 'parked')
-      sent.push(QUEUES.enrichmentRun)
-    return sent
+    return yield* dispatchStored(event, options)
   },
   Effect.catchCause((cause) =>
     Effect.logError('[events] dispatch failed', cause).pipe(

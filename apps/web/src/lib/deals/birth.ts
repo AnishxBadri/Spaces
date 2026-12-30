@@ -9,16 +9,13 @@ import {
   EntityNotFound,
   setValuesInTx,
 } from '@spaces/core/writes/attributes/values'
-import type { DealParty, Tx } from '@spaces/core/writes/attributes/values'
+import type { Tx } from '@spaces/core/writes/attributes/values'
 import { enqueueSourceEmbed } from '#/lib/ai/enqueue-embed'
 import type { EmbedSource } from '@spaces/core/writes/ai/chunk-sources'
 import { birthHolding } from '#/lib/portfolio/holding'
-import { webEnqueue } from '#/lib/enqueue-live'
-import {
-  dealLinked,
-  dispatchDomainEvent,
-  entityCreated,
-} from '@spaces/core/writes/events/dispatch'
+import { drainEventsProgram } from '#/lib/events/emit'
+import { entityCreated } from '@spaces/core/writes/events/dispatch'
+import { recordEvent } from '@spaces/core/writes/events/record'
 
 /**
  * **Deal birth** — the one program a deal is born through; `createDeal` and
@@ -110,19 +107,14 @@ function suppliedOf(input: BirthDealInput): Record<string, unknown> {
 }
 
 /**
- * The birth itself, inside a transaction the caller owns. Returns the
- * embeddable values it set, to be chunked once that transaction commits —
- * the same hand-off `setValuesInTx` makes.
+ * The birth itself, inside a transaction the caller owns, its events written
+ * to the outbox there. Returns the embeddable values it set, to be chunked
+ * once that transaction commits — the same hand-off `setValuesInTx` makes.
  */
 export async function birthDealInTx(
   tx: Tx,
   input: BirthDealInput,
-): Promise<
-  BirthDealResult & {
-    reembed: Array<EmbedSource>
-    dealParties: Array<DealParty>
-  }
-> {
+): Promise<BirthDealResult & { reembed: Array<EmbedSource> }> {
   const objectId = await objectIdForKindAsync('deal')
   const born = (
     await tx
@@ -137,11 +129,14 @@ export async function birthDealInTx(
       .returning({ id: entity.id })
   ).at(0)
   if (!born) throw new Error('Deal insert returned no row')
+  // The birth's event first, then each party's `deal.linked`, which the
+  // values write records (none for an import).
+  await recordEvent(tx, entityCreated(born.id, 'deal', input.source))
 
   // Birth = supplied values, then defaults. Owner is not stamped
   // here: `deal.owner` defaults to current-user, so the dialog, an import
   // and any other path with a human present agree on who owns it.
-  const { reembed, dealParties } = await setValuesInTx(tx, {
+  const { reembed } = await setValuesInTx(tx, {
     entityId: born.id,
     patch: suppliedOf(input),
     actor: { type: 'user', id: input.actorId },
@@ -167,14 +162,15 @@ export async function birthDealInTx(
           )
         ).id
       : null
-  return { id: born.id, holdingId, reembed, dealParties }
+  return { id: born.id, holdingId, reembed }
 }
 
 /**
  * The program. Without `tx` it opens its own transaction and, once that
- * commits, queues the embeddable values it set and dispatches the birth's
- * `entity.created` and each party's `deal.linked` (none for an `import`
- * birth); with one, it runs inside the caller's and leaves those steps to whoever commits it.
+ * commits, queues the embeddable values it set and drains the outbox of the
+ * birth's `entity.created` and each party's `deal.linked` (none for an
+ * `import` birth); with one, it runs inside the caller's and leaves those
+ * steps to whoever commits it.
  */
 export const birthDealProgram = Effect.fn('birthDealProgram')(function* (
   input: BirthDealInput,
@@ -197,13 +193,7 @@ export const birthDealProgram = Effect.fn('birthDealProgram')(function* (
   if (!tx) {
     for (const source of out.reembed)
       yield* Effect.promise(() => enqueueSourceEmbed(source))
-    yield* dispatchDomainEvent(
-      entityCreated(out.id, 'deal', input.source),
-    ).pipe(Effect.provide(webEnqueue))
-    for (const party of out.dealParties)
-      yield* dispatchDomainEvent(dealLinked(party, input.source)).pipe(
-        Effect.provide(webEnqueue),
-      )
+    yield* drainEventsProgram()
   }
   return { id: out.id, holdingId: out.holdingId }
 })

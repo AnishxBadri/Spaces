@@ -50,7 +50,8 @@ import {
 import { enqueueSourceEmbed } from '#/lib/ai/enqueue-embed'
 import { companyName } from '#/lib/arrival/participants'
 import { birthDealProgram } from '#/lib/deals/birth'
-import { emitDomainEvent } from '#/lib/events/emit'
+import { drainEvents } from '#/lib/events/emit'
+import type { DomainEvent } from '@spaces/sdk'
 import { recordPath } from '#/lib/record-path'
 import { tagByHand } from '#/lib/spaces/tag'
 import { liveImportSpaces, loadReceiptSpaces } from './filings'
@@ -277,6 +278,12 @@ const reembedAll =
     for (const s of sources) await enqueueSourceEmbed(s)
   }
 
+/** The outbox drained after the commit, when the write recorded an event. */
+const drainOwed =
+  (event: DomainEvent | null): AfterCommit =>
+  () =>
+    event === null ? Promise.resolve() : drainEvents()
+
 /** `resolveEntity`'s step 3, after the commit — never fatal to the row. */
 const resolveSweep =
   (entityId: string, nameNorm: string): AfterCommit =>
@@ -317,7 +324,7 @@ async function makeSecondary(
       valuesSource: 'import',
       batchId: ctx.batchId,
     })
-    const after = [reembedAll(out.reembed), () => emitDomainEvent(out.emit)]
+    const after = [reembedAll(out.reembed), drainOwed(out.emit)]
     if (out.sweepName !== null)
       after.push(resolveSweep(out.entityId, out.sweepName))
     return { id: out.entityId, after }
@@ -393,12 +400,17 @@ async function fileRecord(
   const wanted = (plan.spaces ?? []).filter((id) => ctx.liveSpaces.has(id))
   const filed: Array<ImportFiling> = []
   for (const spaceId of wanted) {
-    const out = await tagByHand(tx, { entityId, spaceId, actorId: ctx.userId })
-    if (!out.tagged) continue
-    filed.push({ entityId, spaceId })
     // A plugin's event job still hears the filing; auto-enrich does not, or
     // a large import would queue one paid run per company filed.
-    after.push(() => emitDomainEvent(out.emit, { autoEnrich: false }))
+    const out = await tagByHand(tx, {
+      entityId,
+      spaceId,
+      actorId: ctx.userId,
+      autoEnrich: false,
+    })
+    if (!out.tagged) continue
+    filed.push({ entityId, spaceId })
+    after.push(drainOwed(out.emit))
   }
   return filed
 }
@@ -526,7 +538,7 @@ async function writeRecord(
       valuesSource: 'import',
       batchId: ctx.batchId,
     })
-    after.push(reembedAll(out.reembed), () => emitDomainEvent(out.emit))
+    after.push(reembedAll(out.reembed), drainOwed(out.emit))
     if (out.sweepName !== null)
       after.push(resolveSweep(out.entityId, out.sweepName))
     if (out.action === 'attached') {

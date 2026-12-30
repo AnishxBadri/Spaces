@@ -1,3 +1,4 @@
+import { vi } from 'vitest'
 import {
   TEST_WORKERS,
   currentPoolId,
@@ -36,6 +37,12 @@ process.env.DATABASE_URL = workerDatabaseUrl(base, 'web', poolId)
 // The blob store and `secret.key` live under `DATA_DIR`, isolated per worker
 // the same way.
 await isolateDataDir(process.env.DATABASE_URL)
+
+// No test file reaches a real pg-boss: each file's fresh module registry
+// would start its own sender, whose pool nothing stops, and a run would
+// leak connections file by file. A file that mocks the queue itself still
+// wins; the rest get the stub.
+vi.mock('#/lib/queue', () => import('#/test/queue-stub'))
 
 const { db } = await import('@spaces/db')
 await truncatePublicTables((text) => db.$client.query(text))

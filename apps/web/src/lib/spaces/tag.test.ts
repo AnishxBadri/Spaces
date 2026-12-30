@@ -41,7 +41,7 @@ describe('one entity_space insert for tagging', () => {
     expect(start).toBeGreaterThan(-1)
     const body = src.slice(start, end)
     expect(body).toContain('tagByHand(')
-    expect(body).toContain('emitDomainEvent(emit)')
+    expect(body).toContain('drainEventsProgram()')
     expect(src).not.toMatch(INSERT)
     expect(read('lib/server/companies.ts')).not.toMatch(INSERT)
     const tag = read('lib/spaces/tag.ts')
@@ -56,9 +56,10 @@ describe('one entity_space insert for tagging', () => {
     expect(src).not.toMatch(/\.delete\(\s*entitySpace\s*\)/)
   })
 
-  it('a new tag hands back the filed event its callers dispatch after the commit', () => {
+  it('a new tag writes its filed event to the outbox, which its callers drain after the commit', () => {
     expect(read('lib/spaces/tag.ts')).toContain('fileByPerson(tx, input)')
     expect(WRITER).toContain('filed(entityId, kind, spaceId)')
+    expect(WRITER).toContain('await recordEvent(')
     expect(read('lib/ai/propose.ts')).toContain('owed.push(emit)')
   })
 

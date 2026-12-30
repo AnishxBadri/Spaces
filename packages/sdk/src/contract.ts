@@ -670,6 +670,7 @@ export const DOMAIN_EVENTS = [
   'deal.linked',
   'identity.added',
   'interaction.logged',
+  'value.changed',
 ] as const
 export type DomainEventName = (typeof DOMAIN_EVENTS)[number]
 
@@ -691,6 +692,12 @@ type DomainEventBase = {
  * - `interaction.logged`: the company or person became a participant of the
  *   meeting or call `interactionId` — a synced meeting, or a recorder's
  *   payload (SDK 1.5).
+ * - `value.changed`: a person or another plugin changed the record's field
+ *   `slug`; `actor` says which. Never for a record's birth, an import, a
+ *   seed, a merge, a chain's own write, or this plugin's own.
+ *
+ * Delivery is at least once: a job may hear one event twice, and should
+ * act on what the record holds now.
  */
 export type DomainEvent =
   | (DomainEventBase & { readonly name: 'entity.created' })
@@ -711,6 +718,11 @@ export type DomainEvent =
       readonly kind: 'company' | 'person'
       readonly interactionId: string
       readonly interactionKind: 'meeting' | 'call'
+    })
+  | (DomainEventBase & {
+      readonly name: 'value.changed'
+      readonly slug: string
+      readonly actor: 'user' | 'integration'
     })
 
 /**

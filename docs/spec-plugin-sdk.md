@@ -275,8 +275,10 @@ watch:    (input: { watchId, spaceId, settings, state }) → Effect<{ state }, J
 The types are `packages/sdk/src/contract.ts` (sdk-4a), one file: `JobError`
 is `JobRetryable | JobRateLimited | JobPermanent`, the worker's three
 `runJob` outcomes under the same tags; `DomainEvent` is closed over
-`DOMAIN_EVENTS` (`entity.created` in v1 — the manifest's `on` validates
-against it); `PORT_NAMES` is the §4 table minus Clock (Effect ships one) and
+`DOMAIN_EVENTS` (`entity.created`, `filed`, `deal.linked`,
+`identity.added`, `interaction.logged` and, from the next sdk release,
+`value.changed` —
+the manifest's `on` validates against it); `PORT_NAMES` is the §4 table minus Clock (Effect ships one) and
 is what `uses` validates against.
 
 **A webhook job has no `verify` (checkpoint review, 2026-10-01).** Plugin
@@ -288,6 +290,21 @@ before the payload is stored; the job is handed the stored payload like any
 other. If a provider ever needs a plugin-side check, it arrives as an
 optional field — a minor; shipping `verify` now and removing it later would
 have been a major.
+
+**`value.changed` (the next sdk release).** `{ name: 'value.changed', entityId, kind,
+slug, actor: 'user' | 'integration', occurredAt }`: a company's, person's or
+deal's field `slug` changed. It is sent from the one values write path, for
+a person's write and for another plugin's, and never for a record's birth,
+an import, a seed, a merge, a chain's own write, or a write by the
+subscribing plugin's own jobs, so a job cannot trigger itself. A manifest
+subscribes with `on: ['value.changed']`; the row's auto-enrich scope gates
+it as it gates `entity.created`, and it never starts auto-enrich.
+
+**Delivery is at least once.** An event is written to an outbox in the
+transaction that made the change and dispatched after commit, and again by
+the worker's minute sweep until it is stamped. A redelivery enqueues
+nothing new: each enqueue's job id is made from the event's id and the
+queue. A job should still act on what the record holds when it runs.
 
 **A job calls ports; it does not return claims (D52).** Each write port
 calls its lane at once and returns what the lane decided —

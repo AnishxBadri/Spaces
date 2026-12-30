@@ -18,8 +18,8 @@ import { spacesQuery } from './query'
  * - A record already in the space keeps its row (`(entity_id, space_id)` is
  *   the primary key) and the answer is `tagged: false`; an app placement
  *   there becomes the person's pin.
- * - A new tag hands back the `filed` event its caller dispatches after the
- *   commit, and raises the record's chunks to `sensitive` in the caller's
+ * - A new tag writes its `filed` event to the outbox and hands it back; the
+ *   caller drains the outbox after the commit. It also raises the record's chunks to `sensitive` in the caller's
  *   transaction when the space or an ancestor is sensitive.
  * - Outside the server-fn module so the accept path can call it without a
  *   request, and nothing here reaches the client bundle.
@@ -31,11 +31,13 @@ export type TagIntoSpaceInput = {
   /** The model's confidence for an accepted proposal; null for a person's own. */
   confidence: number | null
   createdBy: string
+  /** False: the `filed` starts no auto-enrich (an import's filings). */
+  autoEnrich?: false
 }
 
 /**
- * Whether the tag was new, and the `filed` it owes once the caller's
- * transaction commits (null for a kind no event names, or no new tag).
+ * Whether the tag was new, and the `filed` it wrote to the outbox (null for
+ * a kind no event names, or no new tag).
  */
 export type SpaceTagged = {
   readonly tagged: boolean
@@ -90,12 +92,14 @@ export type HandFiling = {
   entityId: string
   spaceId: string
   actorId: string
+  /** False: the `filed` starts no auto-enrich (an import's filings). */
+  autoEnrich?: false
 }
 
 /**
  * A person tags a record into a space: the filing through `insertSpaceTag`
  * and its `space.tagged` history line, in the caller's transaction. The
- * `filed` event it hands back is dispatched after the commit.
+ * caller drains the outbox after the commit.
  * - A record already in the space is a no-op: no filing, no history line.
  */
 export async function tagByHand(tx: Tx, f: HandFiling): Promise<SpaceTagged> {
@@ -104,6 +108,7 @@ export async function tagByHand(tx: Tx, f: HandFiling): Promise<SpaceTagged> {
     spaceId: f.spaceId,
     confidence: null,
     createdBy: f.actorId,
+    ...(f.autoEnrich === false ? { autoEnrich: f.autoEnrich } : {}),
   })
   if (!tagged.tagged) return tagged
   await tx.insert(activity).values({

@@ -81,6 +81,11 @@ import { RECHECK_EXPIRE_SECONDS, recheckSpace } from './jobs/recheck-space'
 import { resumeChain } from './jobs/resume-chain'
 import { wakeChains } from './jobs/wake-chains'
 import { fingerprintSpaces } from './jobs/fingerprint-spaces'
+import {
+  outboxEnqueue,
+  sweepOutboxJob,
+  sweepWhenOwed,
+} from './jobs/sweep-outbox'
 import { extractKeyTerms } from './jobs/extract-key-terms'
 import { visionDocument } from './jobs/vision-document'
 import { attributeRun } from './jobs/attribute-run'
@@ -791,6 +796,20 @@ async function main() {
     { includeMetadata: true },
     runJob(wakeChains, { host, layer: Layer.empty }),
   )
+  // The outbox sweep, on the minute schedule below: what no post-commit
+  // drain stamped is dispatched through the worker's sender. An idle minute
+  // skips the ledger (`sweepWhenOwed`). `singleton`, so
+  // a slow sweep never runs beside the next; created before the plain create
+  // loop below, since a queue's policy is fixed at create.
+  await createQueue(boss, QUEUES.sweepOutbox, {
+    policy: 'singleton',
+    retryLimit: 0,
+  })
+  await boss.work(
+    QUEUES.sweepOutbox,
+    { includeMetadata: true },
+    sweepWhenOwed(runJob(sweepOutboxJob, { host, layer: outboxEnqueue })),
+  )
   // The fingerprint catch-up, on the hourly schedule below: one read of the
   // spaces with no fingerprint and an embed sent for each. No Layer.
   await boss.work(
@@ -849,8 +868,9 @@ async function main() {
   )
 
   // The clock's jobs (`CORE_SCHEDULES`): dedupe, orphan blobs, ingress
-  // prune, stats roll, storage change poll, feed poll, prune and logos, and
-  // the MCP log sweep.
+  // prune, stats roll, storage change poll, feed poll, prune and logos, the
+  // MCP log sweep, the chain wake, the fingerprint catch-up and the outbox
+  // sweep.
   await scheduleCoreJobs(boss)
 
   // The heartbeat. Last, so the row only appears once this process

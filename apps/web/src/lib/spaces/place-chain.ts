@@ -50,7 +50,7 @@ import {
   walkTreeProgram,
 } from '#/lib/ai/space-walk'
 import type { TreeSpace } from '#/lib/ai/space-walk'
-import { emitDomainEvent } from '#/lib/events/emit'
+import { drainEventsProgram } from '#/lib/events/emit'
 import { liveSpaceSql } from './live'
 import { shortlistSpacesProgram } from './shortlist'
 import { restampUntagged } from './tag'
@@ -1104,10 +1104,9 @@ const actStep = step.act('act', { input: Decided, output: PlaceOutput }, (d) =>
         }),
       catch: writeFailed,
     })
-    // Owed after the commit: each new filing's event, and each removal's
-    // sensitivity lowered.
-    for (const emit of written.emits)
-      yield* Effect.promise(() => emitDomainEvent(emit))
+    // Owed after the commit: each new filing's event drained from the
+    // outbox, and each removal's sensitivity lowered.
+    if (written.emits.length > 0) yield* drainEventsProgram()
     for (const spaceId of written.removed)
       yield* Effect.promise(() => restampUntagged(d.companyId, spaceId))
     return {

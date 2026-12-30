@@ -2,21 +2,29 @@ import { Effect } from 'effect'
 import { eq } from 'drizzle-orm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@spaces/db'
-import { entity, integration, space } from '@spaces/db/schema'
+import {
+  domainEventOutbox,
+  entity,
+  integration,
+  space,
+} from '@spaces/db/schema'
 import type { IntegrationConfig } from '@spaces/db/schema'
 import { resolveEntity } from '@spaces/core/writes/entities/resolve'
+import { outboxJobId } from '@spaces/core/writes/events/dispatch'
+import { sweepOutbox } from '@spaces/core/writes/events/outbox'
 import { FIXTURE_ACTOR } from '../../../vitest.seed'
 import { enqueued } from '#/test/queue-stub'
 import { birthDealProgram, dealFromDialog } from '#/lib/deals/birth'
+import { webOutboxEnqueue } from '#/lib/enqueue-live'
 import { insertSpaceTag } from '#/lib/spaces/tag'
-import { emitDomainEvent } from './emit'
+import { drainEvents } from './emit'
 
 vi.mock('#/lib/queue', () => import('#/test/queue-stub'))
 
 /**
- * Web's writes emit their domain events through `webEnqueue` once they have
- * committed, and the dispatcher sends only what the row's auto-enrich scope
- * covers: `createCompany` (`entity.created`), `createDeal` (the deal's
+ * Web's writes record their domain events in the outbox, the drain sends
+ * them through `webOutboxEnqueue` once they have committed, and the dispatcher
+ * sends only what the row's auto-enrich scope covers: `createCompany` (`entity.created`), `createDeal` (the deal's
  * `entity.created` and its company's `deal.linked`) and a space tag
  * (`filed`).
  */
@@ -66,7 +74,7 @@ const createCompany = async (keys: { domain?: string }) => {
     source: { class: 'manual' },
     createdBy: FIXTURE_ACTOR.id,
   })
-  await emitDomainEvent(result.emit)
+  await drainEvents()
   return result
 }
 
@@ -80,7 +88,7 @@ const createDeal = (companyId: string) =>
 
 /** `tagIntoSpace`'s handler below `requireUser`. */
 const tagIntoSpace = async (entityId: string, spaceId: string) => {
-  const { emit } = await db.transaction((tx) =>
+  await db.transaction((tx) =>
     insertSpaceTag(tx, {
       entityId,
       spaceId,
@@ -88,7 +96,7 @@ const tagIntoSpace = async (entityId: string, spaceId: string) => {
       createdBy: FIXTURE_ACTOR.id,
     }),
   )
-  await emitDomainEvent(emit)
+  await drainEvents()
 }
 
 const aSpace = async (slug: string) => {
@@ -120,7 +128,7 @@ describe('createCompany', () => {
       keys: { domain: domain() },
       source: { class: 'import' },
     })
-    await emitDomainEvent(seeded.emit)
+    await drainEvents()
     expect(seeded.emit).toBeNull()
     expect(eventsSent()).toEqual([])
   })
@@ -212,5 +220,95 @@ describe('tagIntoSpace', () => {
     const company = await createCompany({ domain: domain() })
     await tagIntoSpace(company.entityId, sp)
     expect(eventsSent()).toEqual([])
+  })
+})
+
+describe('the outbox', () => {
+  /** The worker's minute sweep, run here through web's sender. */
+  const sweep = () =>
+    Effect.runPromise(
+      sweepOutbox(new Date()).pipe(Effect.provide(webOutboxEnqueue)),
+    )
+
+  /** A filing committed with its `filed` in the outbox, and no drain after. */
+  const fileWithoutDrain = async () => {
+    const chosen = await aSpace(`swept_${++n}`)
+    const company = await createCompany({ domain: domain() })
+    await db.transaction((tx) =>
+      insertSpaceTag(tx, {
+        entityId: company.entityId,
+        spaceId: chosen,
+        confidence: null,
+        createdBy: FIXTURE_ACTOR.id,
+      }),
+    )
+    return { companyId: company.entityId, spaceId: chosen }
+  }
+
+  // Every space in scope, so each test's filing is heard.
+  beforeEach(() => installApollo({ autoEnrichScopes: ['space'] }))
+
+  const filedRows = async (spaceId: string) =>
+    (await db.select().from(domainEventOutbox)).filter(
+      (r) => r.event.name === 'filed' && r.event.spaceId === spaceId,
+    )
+
+  it('a committed write the process never drained is delivered by the sweep', async () => {
+    const { companyId, spaceId } = await fileWithoutDrain()
+    expect(eventsSent()).toEqual([])
+    const owed = (await filedRows(spaceId)).at(0)
+    expect(owed?.dispatchedAt).toBeNull()
+
+    await sweep()
+    expect(eventsSent().map((e) => e.data)).toEqual([
+      {
+        event: {
+          name: 'filed',
+          entityId: companyId,
+          kind: 'company',
+          spaceId,
+          occurredAt: expect.any(String),
+        },
+      },
+    ])
+    const stamped = (await filedRows(spaceId)).at(0)
+    expect(stamped?.dispatchedAt).toBeInstanceOf(Date)
+  })
+
+  it('drained twice, and delivered twice when the stamp was lost, it enqueues once', async () => {
+    const { spaceId } = await fileWithoutDrain()
+    await drainEvents()
+    await drainEvents()
+    expect(eventsSent()).toHaveLength(1)
+
+    // The process died after the enqueue and before the stamp: the row is
+    // owed again, and its second delivery carries the same job id.
+    const row = (await filedRows(spaceId)).at(0)
+    if (row === undefined) throw new Error('no outbox row')
+    await db
+      .update(domainEventOutbox)
+      .set({ dispatchedAt: null })
+      .where(eq(domainEventOutbox.id, row.id))
+    await drainEvents()
+    expect(eventsSent()).toHaveLength(1)
+    expect(eventsSent()[0]?.options?.id).toBe(outboxJobId(row.id, QUEUE))
+    const again = (await filedRows(spaceId)).at(0)
+    expect(again?.dispatchedAt).toBeInstanceOf(Date)
+  })
+
+  it('the sweep prunes dispatched rows past seven days and keeps the rest', async () => {
+    const { spaceId } = await fileWithoutDrain()
+    await drainEvents()
+    const row = (await filedRows(spaceId)).at(0)
+    if (row === undefined) throw new Error('no outbox row')
+    const eightDaysAgo = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000)
+    await db
+      .update(domainEventOutbox)
+      .set({ dispatchedAt: eightDaysAgo })
+      .where(eq(domainEventOutbox.id, row.id))
+    const kept = await fileWithoutDrain()
+    await sweep()
+    expect(await filedRows(spaceId)).toEqual([])
+    expect(await filedRows(kept.spaceId)).toHaveLength(1)
   })
 })

@@ -50,6 +50,7 @@ import {
   splitName,
 } from '../../attributes/person-name'
 import { startsChains } from '../../chain/actor'
+import { recordEvents } from '../events/record'
 import type { ChainMeans } from '../../chain/actor'
 
 /**
@@ -521,6 +522,12 @@ export type SetValuesInput = {
    */
   fillDefaults?: { now: Date }
   /**
+   * Part of a record's birth without its defaults: the identity a birth
+   * claims before its values (`insertResolved`). Like `fillDefaults`, it owes
+   * no `identity.added`, `value.changed` or placement.
+   */
+  birth?: true
+  /**
    * Fill-blanks mode (`Facts.fill`: never overwrite a manually-edited
    * field). Decided after the `FOR UPDATE` row lock, against the values it
    * returned: deciding "blank" before the transaction is the race the lock
@@ -612,14 +619,15 @@ export type SetValuesResult = {
   skipped: Array<string>
   /**
    * Records this write made a party of a deal — targets added to a deal's
-   * `company` or `people` — for the caller to emit `deal.linked` once it
-   * has committed.
+   * `company` or `people`. Their `deal.linked`, when owed, is already in
+   * the outbox (`owedEvents`).
    */
   dealParties: Array<DealParty>
   /**
    * A domain or email this write claimed for a company or person after its
-   * birth, as the `identity.added` the caller dispatches once it has
-   * committed. Never for a birth (`fillDefaults`), an import, a seed or a merge.
+   * birth, as `identity.added`. Never for a birth (`fillDefaults`, `birth`), an
+   * import, a seed or a merge; written to the outbox only for a person's
+   * write (`owedEvents`).
    */
   identityAdded: Array<IdentityAddedEvent>
   /**
@@ -648,6 +656,61 @@ const SILENT_IDENTITY: ReadonlySet<EventSource> = new Set([
   'seed',
   'merge',
 ])
+
+/**
+ * The domain events one values write owes, written to the outbox in its
+ * transaction:
+ * - `deal.linked` and `identity.added` for a person's write, never a
+ *   chain's own (`startsChains`), an integration's, an import, a seed or a
+ *   merge;
+ * - `value.changed` per field a person or an integration changed, on a
+ *   company, person or deal, never at its birth, for those same doors, or
+ *   for a chain's own write. The dispatcher keeps an integration's own
+ *   event jobs from hearing its write.
+ */
+function owedEvents(w: {
+  entityId: string
+  kind: string
+  actor: Actor
+  source: EventSource
+  birth: boolean
+  changed: ReadonlyArray<string>
+  dealParties: ReadonlyArray<DealParty>
+  identityAdded: ReadonlyArray<IdentityAddedEvent>
+}): Array<DomainEvent> {
+  if (SILENT_IDENTITY.has(w.source) || !startsChains(w.actor)) return []
+  const occurredAt = new Date().toISOString()
+  const person = w.actor.type === 'user'
+  const linked: Array<DomainEvent> = person
+    ? w.dealParties.map((p) => ({
+        name: 'deal.linked',
+        entityId: p.entityId,
+        kind: p.kind,
+        dealId: p.dealId,
+        occurredAt,
+      }))
+    : []
+  const kind =
+    w.kind === 'company' || w.kind === 'person' || w.kind === 'deal'
+      ? w.kind
+      : null
+  const actor =
+    w.actor.type === 'user' || w.actor.type === 'integration'
+      ? w.actor.type
+      : null
+  const changed: Array<DomainEvent> =
+    kind === null || actor === null || w.birth
+      ? []
+      : w.changed.map((slug) => ({
+          name: 'value.changed',
+          entityId: w.entityId,
+          kind,
+          slug,
+          actor,
+          occurredAt,
+        }))
+  return [...linked, ...(person ? w.identityAdded : []), ...changed]
+}
 
 /** A company or person that became a party of a deal. */
 export type DealParty = {
@@ -741,6 +804,7 @@ export async function setValuesInTx(
     identitySource,
     name,
   } = opts
+  const birth = fillDefaults !== undefined || opts.birth === true
   const claimSource = identitySource ?? aliasSource(actor, source)
   const actorId = actor.type === 'user' ? actor.id : null
   // The other half of the typed actor: set iff type = 'integration', which
@@ -1035,7 +1099,7 @@ export async function setValuesInTx(
   const identityAdded: Array<IdentityAddedEvent> = []
   const ownKind =
     ent.kind === 'company' || ent.kind === 'person' ? ent.kind : null
-  if (ownKind !== null && !fillDefaults && !SILENT_IDENTITY.has(source)) {
+  if (ownKind !== null && !birth && !SILENT_IDENTITY.has(source)) {
     const at = new Date().toISOString()
     for (const def of registry) {
       const key = def.options.identityKey
@@ -1059,13 +1123,28 @@ export async function setValuesInTx(
     ent.kind === 'company' &&
     actor.type === 'user' &&
     startsChains(actor) &&
-    !fillDefaults &&
+    !birth &&
     !SILENT_IDENTITY.has(source) &&
     changes.some(
       (c) => c.slug === PLACEMENT_MATERIAL_SLUG && c.door !== 'default',
     )
       ? [{ companyId: entityId, memberId: actor.id }]
       : []
+
+  await recordEvents(
+    tx,
+    owedEvents({
+      entityId,
+      kind: ent.kind,
+      actor,
+      source,
+      birth,
+      changed: changes.filter((c) => c.door !== 'default').map((c) => c.slug),
+      dealParties,
+      identityAdded,
+    }),
+    actor.type === 'integration' ? { writer: actor.id } : undefined,
+  )
 
   const owners = await writeInverse(tx, entityId, inverse, opts)
 

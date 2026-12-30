@@ -23,7 +23,6 @@ import { activity } from '@spaces/db/schema/activity'
 import { Content, JobPermanent, JobRetryable } from '@spaces/sdk'
 import type {
   DocumentClaim,
-  DomainEvent,
   EmailClaim,
   EmailResult,
   InteractionClaim,
@@ -68,7 +67,6 @@ import type {
   MeetingInput,
   ParticipantInput,
 } from '../interactions/meeting-lane'
-import { dispatchDomainEvent } from '../events/dispatch'
 import type { DocumentFilingTarget } from '../../documents/filing'
 import { Enqueue } from '../../queue/enqueue'
 import { QUEUES } from '../../queue/names'
@@ -100,7 +98,8 @@ import { ReceiptNotOwned, checkReceipt, insertReceipt } from './receipts'
  * - A `recorder` payload is stored as a receipt first, then handed to
  *   `writeRecordedInteraction`; it writes no note. `logRecordedNote` is the
  *   recorder note contract (`writeRecordedNote`, `removeRecordedNotesProgram`).
- * - `interaction.logged` events are dispatched once the write commits.
+ * - `interaction.logged` events are written to the outbox with the edges;
+ *   the worker's minute sweep dispatches them.
  */
 
 /**
@@ -382,10 +381,6 @@ export const readMeetingClaim = (
     },
   }
 }
-
-/** Dispatch what a committed write handed back; never fails. */
-const dispatchAll = (events: ReadonlyArray<DomainEvent>) =>
-  Effect.forEach(events, (event) => dispatchDomainEvent(event))
 
 const participantShape = Schema.Struct({
   email: text,
@@ -860,7 +855,6 @@ export const ContentLive = (
               })
             : retryable('logInteraction')(cause),
       })
-      yield* dispatchAll(recorded.events)
       return { interactionId: recorded.interactionId }
     }
 
@@ -892,7 +886,6 @@ export const ContentLive = (
       catch: retryable('logInteraction'),
     })
     if (written.kind === 'written') {
-      yield* dispatchAll(written.events)
       return { interactionId: written.interactionId }
     }
 
@@ -1103,7 +1096,6 @@ export const ContentLive = (
             })
           : retryable('logRecordedNote')(cause),
     })
-    yield* dispatchAll(written.events)
     const transcript = written.followUp?.transcript ?? null
     const tasks = written.followUp?.tasks ?? null
     // Before the transcript: a retry finds the note held and queues nothing.

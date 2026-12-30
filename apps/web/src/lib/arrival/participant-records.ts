@@ -6,12 +6,11 @@ import { mailbox } from '@spaces/db/schema'
 import { user } from '@spaces/db/schema/auth'
 import { registrableDomain } from '@spaces/sdk/identity'
 import { resolveEntity } from '@spaces/core/writes/entities/resolve'
-import { dispatchDomainEvent } from '@spaces/core/writes/events/dispatch'
 import type {
   ResolveResult,
   ResolveSource,
 } from '@spaces/core/writes/entities/resolve'
-import { webEnqueue } from '#/lib/enqueue-live'
+import { drainEventsProgram } from '#/lib/events/emit'
 import { isFreeEmailDomain } from './free-email-domains'
 import type { ArrivalMessage } from './message'
 import { decideParticipants } from './participants'
@@ -168,9 +167,9 @@ export const resolveParticipantsProgram = Effect.fn('resolveParticipants')(
         )
       }
     }
-    // Each birth has committed by now; an attach emits nothing.
-    for (const r of results)
-      yield* dispatchDomainEvent(r.emit).pipe(Effect.provide(webEnqueue))
+    // Each birth has committed its `entity.created` to the outbox; an
+    // attach records nothing.
+    if (results.some((r) => r.emit !== null)) yield* drainEventsProgram()
     return {
       entityIds: [...new Set(results.map((r) => r.entityId))],
       created: results.filter((r) => r.action === 'created').length,

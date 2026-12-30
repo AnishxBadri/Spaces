@@ -7,7 +7,6 @@ import { Identity, JobPermanent, JobRetryable } from '@spaces/sdk'
 import type { AliasClaim, AliasResult, IdentityClaim } from '@spaces/sdk'
 import type { Enqueue } from '../../queue/enqueue'
 import { enqueueEmbeds } from '../ai/enqueue-embed'
-import { dispatchDomainEvent } from '../events/dispatch'
 import {
   RESOLVE_NEEDS_NAME_OR_KEY,
   normalizeKeys,
@@ -106,7 +105,6 @@ export const IdentityLive = (
             })
           }
           yield* claimAll(result.entityId, claim)
-          yield* dispatchDomainEvent(result.emit)
           return { entityId: result.entityId, outcome: result.action }
         }).pipe(Effect.provide(context))
 

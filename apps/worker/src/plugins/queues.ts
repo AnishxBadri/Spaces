@@ -473,6 +473,12 @@ export const eventData = Schema.Struct({
       interactionId: uuid,
       interactionKind: Schema.Literals(['meeting', 'call']),
     }),
+    Schema.Struct({
+      name: Schema.Literal('value.changed'),
+      ...eventBase,
+      slug: nonEmpty,
+      actor: Schema.Literals(['user', 'integration']),
+    }),
   ]),
 })
 /** Exported for its characterisation table. */

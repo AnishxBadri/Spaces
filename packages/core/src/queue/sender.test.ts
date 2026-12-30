@@ -196,3 +196,33 @@ describe('the queue sender', () => {
     expect(lines[0][0]).toBe('[queue] could not enqueue document.extract')
   }, 20000)
 })
+
+describe('a sender whose start fails', () => {
+  it('stops the client it built, so a retry leaves no pool behind', async () => {
+    let built = 0
+    let stopped = 0
+    const sender = createSender({
+      connectionString: CLOSED_PORT,
+      client: () => {
+        built++
+        return {
+          on: () => undefined,
+          start: () => Promise.reject(new Error('no pgboss schema')),
+          send: () => Promise.resolve('job-1'),
+          findJobs: () => Promise.resolve([]),
+          stop: () => {
+            stopped++
+            return Promise.resolve(undefined)
+          },
+        }
+      },
+    })
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    expect(await sender.enqueue(QUEUES.wakeChains, {})).toBeNull()
+    await expect(sender.send(QUEUES.wakeChains, {})).rejects.toThrow(
+      'no pgboss schema',
+    )
+    expect(built).toBe(2)
+    expect(stopped).toBe(2)
+  })
+})

@@ -24,7 +24,7 @@ import {
   rejectProgram,
   suggestionMessage,
 } from '#/lib/ai/propose'
-import { emitDomainEvent } from '#/lib/events/emit'
+import { drainEvents } from '#/lib/events/emit'
 import {
   decoderFor,
   modelSchema,
@@ -335,7 +335,7 @@ export const addFindRowProgram = Effect.fn('ask.addFindRow')(function* (
   })
   yield* Effect.promise(async () => {
     for (const s of resolved.reembed) await enqueueSourceEmbed(s)
-    await emitDomainEvent(resolved.emit)
+    if (resolved.emit !== null) await drainEvents()
   })
   // A person added it by hand: the filing chain places it, as them.
   if (resolved.action === 'created')

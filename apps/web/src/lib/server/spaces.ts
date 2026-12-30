@@ -295,14 +295,14 @@ export const moveIntoSubspace = createServerFn({ method: 'POST' })
     const u = await requireUser()
     const { moveHereMessage, moveHereProgram } = await import('../spaces/split')
     const { restampUntagged } = await import('../spaces/tag')
-    const { emitDomainEvent } = await import('../events/emit')
+    const { drainEvents } = await import('../events/emit')
     const { effectFn } = await import('./effect')
     const result = await effectFn(moveHereProgram)(u.id, data).catch(
       (failure: unknown) => {
         throw new Error(moveHereMessage(failure))
       },
     )
-    for (const emit of result.emits) await emitDomainEvent(emit)
+    if (result.emits.length > 0) await drainEvents()
     for (const entityId of result.moved)
       await restampUntagged(entityId, data.fromSpaceId)
     return { moved: result.moved.length }

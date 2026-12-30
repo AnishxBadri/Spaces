@@ -13,6 +13,7 @@ import type { CoreIdentityKey } from '../../attributes/registry'
 import type { Actor, EventSource } from '../attributes/values'
 import type { EmbedSource } from '../ai/chunk-sources'
 import { entityCreated } from '../events/dispatch'
+import { recordEvent } from '../events/record'
 import type { DomainEvent } from '@spaces/sdk'
 import {
   canonicalId,
@@ -108,9 +109,9 @@ export type ResolveResult = {
    */
   reembed: Array<EmbedSource>
   /**
-   * The `entity.created` this birth emits, for the caller to dispatch once
-   * the birth has committed (`dispatchDomainEvent`). Null on an attach and
-   * for a `seed` or `import` birth.
+   * The `entity.created` this birth wrote to the outbox in its transaction;
+   * the caller drains the outbox once it has committed. Null on an attach
+   * and for a `seed` or `import` birth.
    */
   emit: DomainEvent | null
 }
@@ -453,9 +454,19 @@ export async function resolveEntity(
   const objectId = await (
     await import('../attributes/objects')
   ).objectIdForKindAsync(input.kind)
-  const created = await db.transaction((tx) =>
-    insertResolved(tx, input, keys, name, canonicalName, objectId),
-  )
+  const emit = (id: string) => entityCreated(id, input.kind, input.source.class)
+  const created = await db.transaction(async (tx) => {
+    const row = await insertResolved(
+      tx,
+      input,
+      keys,
+      name,
+      canonicalName,
+      objectId,
+    )
+    await recordEvent(tx, emit(row.id))
+    return row
+  })
 
   // Birth values: supplied first, then defaults for the blanks. After the
   // transaction, since setValues takes its own row lock. `birthActor` reads
@@ -479,7 +490,7 @@ export async function resolveEntity(
     entityId: created.id,
     action: 'created',
     reembed,
-    emit: entityCreated(created.id, input.kind, input.source.class),
+    emit: emit(created.id),
   }
 }
 
@@ -546,6 +557,7 @@ async function insertResolved(
       ...(input.valuesSource ? { source: input.valuesSource } : {}),
       ...(input.batchId !== undefined ? { batchId: input.batchId } : {}),
       identitySource: input.source,
+      birth: true,
     })
   }
   return ent
@@ -622,6 +634,8 @@ export async function resolveEntityInTx(
       withoutIdentity(input.kind, await birthSupplied(input)) ?? {},
     ).filter(([, v]) => v !== undefined && v !== null && v !== ''),
   )
+  const emit = entityCreated(created.id, input.kind, input.source.class)
+  await recordEvent(tx, emit)
   const { reembed } = await setValuesInTx(tx, {
     entityId: created.id,
     patch: values,
@@ -635,7 +649,7 @@ export async function resolveEntityInTx(
     action: 'created',
     sweepName: name ? normalizeName(name) : null,
     reembed,
-    emit: entityCreated(created.id, input.kind, input.source.class),
+    emit,
   }
 }
 

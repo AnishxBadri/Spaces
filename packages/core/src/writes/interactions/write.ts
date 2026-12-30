@@ -19,6 +19,7 @@ import type {
 import type { DomainEvent } from '@spaces/sdk'
 import { readInteractionMeta } from '../../json'
 import { birthLinkDocument } from '../documents/birth'
+import { recordEvents } from '../events/record'
 import type { Tx } from '../entities/resolve'
 import { interactionParticipants, recomputeInteractionStats } from './stats'
 
@@ -55,8 +56,9 @@ import { interactionParticipants, recomputeInteractionStats } from './stats'
  * included — so `interaction_stat` cannot disagree with a committed row.
  *
  * **Every write hands back its `interaction.logged` events**: one per company
- * or person newly edged to a meeting or a call. The caller dispatches them
- * once its transaction commits; the meeting auto-enrich scope reads them.
+ * or person newly edged to a meeting or a call, already written to the
+ * outbox in the write's transaction. The caller drains the outbox once it
+ * commits; the meeting auto-enrich scope reads them.
  */
 
 /** A long body is kept whole in `body_md` up to here, not truncated at 1 MB by accident. */
@@ -145,7 +147,8 @@ async function insertEdges(
 
 /**
  * `interaction.logged` for each live company or person among `entityIds`,
- * when the row is a meeting or a call; nothing for any other kind.
+ * when the row is a meeting or a call, written to the outbox in `tx`;
+ * nothing for any other kind.
  */
 async function loggedEvents(
   tx: Tx,
@@ -161,7 +164,7 @@ async function loggedEvents(
     .from(entity)
     .where(and(inArray(entity.id, [...entityIds]), isNull(entity.mergedIntoId)))
   const kinds = new Map(rows.map((r) => [r.id, r.kind]))
-  return entityIds.flatMap((entityId): Array<DomainEvent> => {
+  const events = entityIds.flatMap((entityId): Array<DomainEvent> => {
     const of = kinds.get(entityId)
     return of === 'company' || of === 'person'
       ? [
@@ -176,6 +179,8 @@ async function loggedEvents(
         ]
       : []
   })
+  await recordEvents(tx, events)
+  return events
 }
 
 /**

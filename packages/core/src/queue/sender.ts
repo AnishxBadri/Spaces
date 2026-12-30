@@ -32,9 +32,16 @@ export function senderOptions(connectionString: string): ConstructorOptions {
  * - `singletonKey`: on a queue created `exclusive` or `stately`, a second
  *   job with the same key in a state the policy holds one of is not
  *   inserted, and `send` answers `null`;
- * - `startAfter`: the job is not fetched before then (a parked run).
+ * - `startAfter`: the job is not fetched before then (a parked run);
+ * - `id`: the job's own id, a uuid. A second send with an id the queue
+ *   still holds, in any state, is not inserted and answers `null`, until
+ *   pg-boss deletes the job (`deleteAfterSeconds`).
  */
-export type EnqueueOptions = { singletonKey?: string; startAfter?: Date }
+export type EnqueueOptions = {
+  singletonKey?: string
+  startAfter?: Date
+  id?: string
+}
 
 /**
  * One job as a sender reads it back — the slice of pg-boss's
@@ -96,6 +103,17 @@ export type Sender = {
     options?: EnqueueOptions,
   ) => Promise<string | null>
   /**
+   * Enqueue, telling a refusal from a failure: `null` only when pg-boss
+   * refused the job (its id or singleton key is held), a rejection when the
+   * queue could not be reached. The outbox's drain sends through this, so a
+   * failed send leaves its event owed.
+   */
+  send: (
+    queue: EnqueueTarget,
+    data: Record<string, unknown>,
+    options?: EnqueueOptions,
+  ) => Promise<string | null>
+  /**
    * The jobs on `queue` carrying `singletonKey = key`, any state; `null` when
    * the queue is unreachable — the same non-fatal answer `enqueue` gives.
    */
@@ -124,7 +142,14 @@ export function createSender(config: SenderConfig): Sender {
       instance.on('error', (err: Error) =>
         console.error('[queue] pg-boss error', err),
       )
-      await instance.start()
+      try {
+        await instance.start()
+      } catch (err) {
+        // A failed start may already hold a pool; close it, or every retry
+        // leaves one more behind.
+        await instance.stop().catch(() => undefined)
+        throw err
+      }
       return instance
     })().catch((err: unknown) => {
       // Don't cache a rejected promise — the next enqueue should retry the
@@ -146,6 +171,12 @@ export function createSender(config: SenderConfig): Sender {
         console.error(`[queue] could not enqueue ${queue}`, err)
         return null
       }
+    },
+    async send(queue, data, options) {
+      const client = await connect()
+      return options === undefined
+        ? client.send(queue, data)
+        : client.send(queue, data, options)
     },
     async jobsByKey(queue, key) {
       try {

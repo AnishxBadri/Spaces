@@ -64,6 +64,19 @@ export async function enqueue(
 }
 
 /**
+ * Onto a queue, telling a refusal (`null`) from a failure (a rejection): the
+ * outbox drain's send (`Sender.send`). An unset DATABASE_URL rejects.
+ */
+export async function send(
+  queue: EnqueueTarget,
+  data: Record<string, unknown>,
+  options?: EnqueueOptions,
+): Promise<string | null> {
+  sender ??= createSender({ connectionString: requireEnv('DATABASE_URL') })
+  return sender.send(queue, data, options)
+}
+
+/**
  * The jobs on `queue` keyed `key`, any state, or `null` when the queue cannot
  * be read (what `readDeckStatus` reads).
  */

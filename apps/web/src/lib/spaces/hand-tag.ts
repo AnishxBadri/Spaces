@@ -1,6 +1,6 @@
 import { Effect } from 'effect'
 import { db } from '@spaces/db'
-import { emitDomainEvent } from '#/lib/events/emit'
+import { drainEventsProgram } from '#/lib/events/emit'
 import { readIfNotes } from '#/lib/notes/filing'
 import { serverQuery } from '#/lib/server/query'
 import { restampUntagged, tagByHand, untagByHand } from './tag'
@@ -22,7 +22,7 @@ export const tagIntoSpaceProgram = Effect.fn('tagIntoSpaceProgram')(function* (
     () => db.transaction((tx) => tagByHand(tx, filing)),
     'saveSpace',
   )
-  yield* Effect.promise(() => emitDomainEvent(emit))
+  if (emit !== null) yield* drainEventsProgram()
   return { ok: true }
 })
 

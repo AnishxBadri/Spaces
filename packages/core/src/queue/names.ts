@@ -288,6 +288,13 @@ export const QUEUES = {
    * embedding model set; it never fails.
    */
   fingerprintSpaces: 'space.fingerprint',
+  /**
+   * Every minute: the domain-event outbox's rows no post-commit drain
+   * stamped, dispatched (`sweepOutbox`), and dispatched rows past their
+   * seven days pruned. `singleton`, so one sweep runs at a time; it never
+   * fails, and the next tick is its retry.
+   */
+  sweepOutbox: 'events.sweep',
 } as const
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES]

@@ -18,6 +18,7 @@ import { FEED_LOGO_CRON, FEED_POLL_CRON } from '@spaces/core/feeds/fetch'
  * - MCP call log rows past their 90 days are deleted nightly.
  * - A chain run left waiting on a decided card is woken every quarter hour.
  * - A live space with no fingerprint has one queued hourly.
+ * - The domain-event outbox is swept every minute.
  */
 export const CORE_SCHEDULES: ReadonlyArray<{
   readonly queue: QueueName
@@ -38,6 +39,8 @@ export const CORE_SCHEDULES: ReadonlyArray<{
   { queue: QUEUES.wakeChains, cron: '*/15 * * * *' },
   // A space no fingerprint trigger has reached.
   { queue: QUEUES.fingerprintSpaces, cron: '25 * * * *' },
+  // A domain event no post-commit drain delivered.
+  { queue: QUEUES.sweepOutbox, cron: '* * * * *' },
 ]
 
 export const CORE_SCHEDULE_TZ = 'Etc/UTC'
