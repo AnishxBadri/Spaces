@@ -414,6 +414,7 @@ function CompanyRecordPage() {
               entityId={company.id}
               spaces={company.spaces}
               allSpaces={allSpaces}
+              fitsNowhere={company.fitsNowhere}
             />
 
             <WaitingRail entityId={company.id} waiting={waiting} />

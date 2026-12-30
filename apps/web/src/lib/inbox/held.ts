@@ -89,6 +89,13 @@ const heldDecisionSchema = Schema.Union([
     batchId: uuid,
     spaceId: uuid,
   }),
+  // A record's Spaces row: `Keep` pins the app's placement, `Wrong` takes
+  // it out until the space's criteria change.
+  Schema.Struct({
+    verb: Schema.Literals(['keep-placement', 'wrong-placement']),
+    entityId: uuid,
+    spaceId: uuid,
+  }),
   // What Ask remembers for the reader alone, and the memory of theirs it
   // replaces; the writer refuses past its own length.
   Schema.Struct({
@@ -173,6 +180,8 @@ export function heldView(decisions: Iterable<HeldDecision>): HeldView {
       // no queue row hides.
       case 'remove-import-filings':
       case 'remember':
+      case 'keep-placement':
+      case 'wrong-placement':
         break
     }
   }

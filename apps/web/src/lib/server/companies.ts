@@ -16,7 +16,7 @@ import { pagedListInput, pageOptions } from '#/lib/views/page-input'
 import type { SetValuesResult } from '@spaces/core/writes/attributes/values'
 import type { Condition } from '@spaces/core/views/filter'
 import type { ListPageOptions } from '#/lib/views/paging'
-import { recordSpaces } from '#/lib/spaces/filed-in'
+import { fitsNowhereProgram, recordSpaces } from '#/lib/spaces/filed-in'
 import { input } from './input'
 import { serverQueryIn } from './query'
 
@@ -220,6 +220,7 @@ const getCompanyProgram = Effect.fn('getCompanyProgram')(function* (
   )
 
   const spaces = yield* serverQuery(() => recordSpaces(id))
+  const fitsNowhere = yield* fitsNowhereProgram(id)
 
   // Team, Associated deals and every other relationship, both halves,
   // through the one resolver.
@@ -312,6 +313,7 @@ const getCompanyProgram = Effect.fn('getCompanyProgram')(function* (
     picture,
     aliases,
     spaces,
+    fitsNowhere,
     relations,
     dealStages,
     teamRoles,

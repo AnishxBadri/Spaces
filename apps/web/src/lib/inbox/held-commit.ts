@@ -21,6 +21,12 @@ import {
   filingsMessage,
   removeImportFilingsProgram,
 } from '#/lib/import/filings'
+import {
+  markPlacementWrongProgram,
+  pinPlacementProgram,
+  placementMessage,
+} from '#/lib/spaces/placement'
+import { FilingNotFound } from '@spaces/core/writes/filings/write'
 import { logFailure } from '#/lib/failures'
 import { readHeldBeacon } from './held'
 import type { HeldDecision } from './held'
@@ -189,6 +195,24 @@ export const runHeldDecisionProgram = Effect.fn('runHeldDecisionProgram')(
         return r._tag === 'Success'
           ? done(r.success.removed === 0)
           : yield* failed(r.failure, filingsMessage(r.failure))
+      }
+      case 'keep-placement':
+      case 'wrong-placement': {
+        const verdict = {
+          entityId: decision.entityId,
+          spaceId: decision.spaceId,
+          actorId,
+        }
+        const r = yield* Effect.result(
+          decision.verb === 'keep-placement'
+            ? Effect.map(pinPlacementProgram(verdict), (k) => !k.kept)
+            : Effect.as(markPlacementWrongProgram(verdict), false),
+        )
+        if (r._tag === 'Success') return done(r.success)
+        // A filing gone meanwhile was settled by another hand.
+        return r.failure instanceof FilingNotFound
+          ? done(true)
+          : yield* failed(r.failure, placementMessage(r.failure))
       }
       case 'remember': {
         const r = yield* Effect.result(
