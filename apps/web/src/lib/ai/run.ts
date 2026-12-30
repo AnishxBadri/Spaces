@@ -60,6 +60,8 @@ export type RunStepInput = {
   skipped?: 'sensitive' | 'settled'
   /** A re-check asked whether a filed record still belongs. */
   question?: 'still'
+  /** What a re-check's answer did to the app's own filing of the record. */
+  filing?: 'placed' | 'replaced' | 'removed'
   /** The import batch whose offer asked the question. */
   batch?: string
   /** The chain step this was, its outcome and what it stored. */
@@ -163,6 +165,7 @@ export const addStepProgram = Effect.fn('addStep')(function* (
     ...(input.subject === undefined ? {} : { subject: input.subject }),
     ...(input.skipped === undefined ? {} : { skipped: input.skipped }),
     ...(input.question === undefined ? {} : { question: input.question }),
+    ...(input.filing === undefined ? {} : { filing: input.filing }),
     ...(input.batch === undefined ? {} : { batch: input.batch }),
     ...(input.chainStep === undefined ? {} : { chain_step: input.chainStep }),
   }

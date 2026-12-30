@@ -111,8 +111,11 @@ export type AiRunStatus = (typeof aiRunStatus.enumValues)[number]
  *   `sensitive`, the record may not reach the lane's route; `settled`,
  *   every space it could be proposed is already carried or answered.
  * - `question: 'still'` marks a re-check step that asked whether a record
- *   filed in the space still belongs; absent, it asked whether one turned
- *   down belongs now.
+ *   filed in the space still belongs; absent, it asked of one not filed
+ *   there (turned down, or near it) whether it belongs now.
+ * - `filing` is what a re-check's answer did to the app's own filing of the
+ *   step's company: `placed`, `replaced` (its strength and reason rewritten)
+ *   or `removed`.
  * - `batch` is the import whose offer asked the question; the batch report
  *   counts a company asked once a finished run carries it.
  * - `chain_step` marks a step of a chain (`ChainStepRecord`); `tool` is then
@@ -133,6 +136,7 @@ export type AiRunStep = {
   subject?: string
   skipped?: 'sensitive' | 'settled'
   question?: 'still'
+  filing?: 'placed' | 'replaced' | 'removed'
   batch?: string
   chain_step?: ChainStepRecord
 }

@@ -8,8 +8,11 @@ import { JobPermanent } from '../run-job'
 import type { JobDef } from '../run-job'
 
 /**
- * space.recheck: each company once turned down for a space asked again
- * after its criteria changed, enqueued only by `Re-check`.
+ * space.recheck: after a space's criteria changed, the companies the app
+ * placed in it, those near it, those a person filed in it and the records
+ * once turned down for it asked again, enqueued only by `Re-check`. The
+ * app's own filings follow the answers at once; a pin and a turned-down
+ * record other than a company leave a card in Review.
  * - Never retried: a refusal (a space gone or archived) is permanent, and a
  *   retry would re-spend on every company already asked.
  * - A run the daily cap stopped completes, its `ai_run` closed `failed`; a
@@ -35,7 +38,7 @@ export const runRecheckSpace = (
     Effect.tap((r) =>
       Effect.sync(() => {
         console.log(
-          `[worker] re-check ${data.spaceId}: ${String(r.asked)} asked, ${String(r.proposed)} proposed, ${String(r.skipped)} skipped, ${String(r.failed.length)} failed${r.stopped === null ? '' : `, stopped: ${r.stopped}`}`,
+          `[worker] re-check ${data.spaceId}: ${String(r.asked)} asked, ${String(r.added)} added, ${String(r.removed)} removed, ${String(r.proposed)} proposed, ${String(r.skipped)} skipped, ${String(r.failed.length)} failed${r.stopped === null ? '' : `, stopped: ${r.stopped}`}`,
         )
       }),
     ),

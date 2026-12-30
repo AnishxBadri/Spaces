@@ -4,14 +4,14 @@ import { toast } from 'sonner'
 import { Button } from '#/components/ui/button'
 import { recheckSpace, recheckSpaceStatus } from '#/lib/server-fns'
 import type { RecheckOffer, RecheckStatus } from '#/lib/server-fns'
-import { companiesWord } from '#/lib/spaces/recheck'
+import { companiesWord, recheckDoneLine } from '#/lib/spaces/recheck'
 
 /**
  * The space's re-check, as its page offers it: the save toast, the `···`
  * item and the Criteria box all press the one `press`. Nothing runs until
  * one is pressed. The run is a worker job, polled while it runs; if the
- * person is still on the space when it ends, a toast says what it left in
- * Review and the page reloads.
+ * person is still on the space when it ends, a toast says what it added,
+ * removed and left in Review, and the page reloads.
  */
 export function useRecheck(spaceId: string): {
   running: boolean
@@ -35,20 +35,17 @@ export function useRecheck(spaceId: string): {
       pressed.current = false
       if (status.state === 'failed') toast.error(status.message)
       if (status.state === 'done') {
-        const skipped =
-          status.skipped === 0
-            ? ''
-            : ` · ${String(status.skipped)} sensitive skipped`
-        toast(
-          `Re-check done · ${String(status.proposed)} in Review${skipped}`,
-          {
+        // `Open Review` only when the run left a person something to decide.
+        const line = recheckDoneLine(status)
+        if (status.proposed === 0) toast(line)
+        else
+          toast(line, {
             action: {
               label: 'Open Review',
               onClick: () =>
                 void navigate({ to: '/review', search: { space: spaceId } }),
             },
-          },
-        )
+          })
       }
       void router.invalidate()
     },

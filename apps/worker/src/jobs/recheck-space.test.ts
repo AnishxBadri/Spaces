@@ -1,14 +1,17 @@
 import { Effect } from 'effect'
 import { MockLanguageModelV4 } from 'ai/test'
-import { and, eq, isNotNull, sql } from 'drizzle-orm'
+import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@spaces/db'
 import {
   aiRoute,
   aiRun,
+  company,
+  standingLine,
   credential,
   entity,
   entitySpace,
+  objectDef,
   space,
   suggestion,
   workspace,
@@ -16,6 +19,7 @@ import {
 import { readSpaceTagPayload } from '@spaces/core/ai/space-tag'
 import { readSpaceUntagPayload } from '@spaces/core/ai/space-untag'
 import { QUEUES } from '@spaces/core/queue/names'
+import { setValuesEffect } from '@spaces/core/writes/attributes/values'
 import { setSpaceCriteriaProgram } from '@spaces/core/writes/entities/space'
 import { proposeProgram } from '@spaces/core/writes/suggestions/propose'
 import { storeCredential } from '@spaces/core/writes/vault'
@@ -38,7 +42,8 @@ vi.mock('#web/lib/queue', () => import('#web/test/queue-stub'))
 
 /**
  * The re-check end to end: the offer after a criteria change, the press,
- * the run over the companies once turned down, and its answers in Review.
+ * the run over the records it asks, the app's own filings it rewrites and
+ * the cards it leaves in Review.
  * Through an injected model (`MockLanguageModelV4`): the route, the
  * sensitivity read, the context, the run log and the suggestion rows are
  * real; nothing reaches a network.
@@ -49,29 +54,27 @@ const DECIDER = { type: 'user', id: USER } as const
 
 type Answer = { belongs: boolean; confidence: number; reason: string }
 
-/** The decision's wire form of an answer: yes or no as the pick. */
-const wire = ({ belongs, ...rest }: Answer) => ({ pick: belongs, ...rest })
+/**
+ * The decision's wire form of an answer: for a company, asked where it
+ * stands, `does` or `no`; for any other record, yes or no.
+ */
+const wire = (asked: string, { belongs, ...rest }: Answer) => ({
+  pick: asked.includes('Where does') ? (belongs ? 'does' : 'no') : belongs,
+  ...rest,
+})
 
 /** A model answering each call from the record its question names. */
 function answering(answerFor: (asked: string) => Answer) {
   return new MockLanguageModelV4({
     provider: 'mock',
     modelId: 'mock-model',
-    doGenerate: (options) =>
-      Promise.resolve({
+    doGenerate: (options) => {
+      const asked = JSON.stringify(
+        options.prompt.filter((m) => m.role === 'user'),
+      )
+      return Promise.resolve({
         content: [
-          {
-            type: 'text',
-            text: JSON.stringify(
-              wire(
-                answerFor(
-                  JSON.stringify(
-                    options.prompt.filter((m) => m.role === 'user'),
-                  ),
-                ),
-              ),
-            ),
-          },
+          { type: 'text', text: JSON.stringify(wire(asked, answerFor(asked))) },
         ],
         finishReason: { unified: 'stop', raw: 'stop' },
         usage: {
@@ -84,7 +87,8 @@ function answering(answerFor: (asked: string) => Answer) {
           outputTokens: { total: 10, text: 10, reasoning: undefined },
         },
         warnings: [],
-      }),
+      })
+    },
   })
 }
 
@@ -114,7 +118,7 @@ async function routeClassify(sensitivity: 'normal' | 'sensitive' = 'normal') {
   )
 }
 
-async function mkEntity(kind: 'space' | 'company', name: string) {
+async function mkEntity(kind: 'space' | 'company' | 'person', name: string) {
   const row = (
     await db
       .insert(entity)
@@ -122,6 +126,33 @@ async function mkEntity(kind: 'space' | 'company', name: string) {
       .returning({ id: entity.id })
   ).at(0)
   if (!row) throw new Error('insert returned nothing')
+  return row.id
+}
+
+/** A company with a description: what a re-check reads of it. */
+async function mkCompany(name: string, description = `${name} makes things.`) {
+  const objectId = (
+    await db
+      .select({ id: objectDef.id })
+      .from(objectDef)
+      .where(eq(objectDef.slug, 'companies'))
+  ).at(0)?.id
+  if (objectId === undefined) throw new Error('no companies object')
+  const row = (
+    await db
+      .insert(entity)
+      .values({ kind: 'company', canonicalName: name, objectId })
+      .returning({ id: entity.id })
+  ).at(0)
+  if (!row) throw new Error('insert returned nothing')
+  await db.insert(company).values({ entityId: row.id })
+  await Effect.runPromise(
+    setValuesEffect({
+      entityId: row.id,
+      patch: { description },
+      actor: { type: 'user', id: USER },
+    }),
+  )
   return row.id
 }
 
@@ -186,8 +217,8 @@ beforeEach(async () => {
   tag = Math.random().toString(36).slice(2, 8)
   energy = await mkSpace('Energy', `en_${tag}`, null)
   storage = await mkSpace('Storage', `en_${tag}.storage`, energy)
-  volt = await mkEntity('company', `Voltstack ${tag}`)
-  ledger = await mkEntity('company', `Ledgerly ${tag}`)
+  volt = await mkCompany(`Voltstack ${tag}`)
+  ledger = await mkCompany(`Ledgerly ${tag}`)
   await setCriteria(energy, 'Companies making or storing energy.')
   await setCriteria(storage, 'Batteries for the home.')
   await turnDown(volt, storage)
@@ -274,12 +305,18 @@ describe('re-check — the press', () => {
 })
 
 describe('re-check — the run', () => {
-  it('a yes is a space tag under the space in Review; a no writes nothing', async () => {
+  it('a turned-down company that fits now is placed at once; one that does not stays out', async () => {
     await routeClassify()
     await setCriteria(storage, 'Batteries for the grid.')
     const model = answering((asked) => (asked.includes('Voltstack') ? YES : NO))
     const result = await run(storage, model)
-    expect(result).toMatchObject({ asked: 2, proposed: 1, skipped: 0 })
+    expect(result).toMatchObject({
+      asked: 2,
+      added: 1,
+      removed: 0,
+      proposed: 0,
+      skipped: 0,
+    })
     expect(model.doGenerateCalls).toHaveLength(2)
 
     // The model was shown the path and the criteria down it.
@@ -288,19 +325,31 @@ describe('re-check — the run', () => {
     expect(system).toContain('Companies making or storing energy.')
     expect(system).toContain('Batteries for the grid.')
 
-    const tags = await openTagsFor(volt)
-    expect(tags).toHaveLength(1)
-    const payload = readSpaceTagPayload(tags.at(0)?.payload)
-    const live = (await offer(storage)).lineSince
-    expect(live).not.toBeNull()
-    expect(payload).toMatchObject({
-      spaceId: storage,
-      confidence: 0.8,
-      origin: { kind: 'recheck', spaceId: storage },
-    })
-    const lineId =
-      payload?.origin?.kind === 'recheck' ? payload.origin.lineId : null
+    // The app's own row, naming the live line and the run; no card.
+    const lineId = (
+      await db
+        .select({ id: standingLine.id })
+        .from(standingLine)
+        .where(
+          and(eq(standingLine.spaceId, storage), isNull(standingLine.endedAt)),
+        )
+    ).at(0)?.id
     expect(lineId).toEqual(expect.any(String))
+    const rows = await db
+      .select()
+      .from(entitySpace)
+      .where(eq(entitySpace.spaceId, storage))
+    expect(rows).toEqual([
+      expect.objectContaining({
+        entityId: volt,
+        source: 'ai',
+        createdBy: null,
+        strength: 'does',
+        confidence: 0.8,
+        reason: expect.objectContaining({ lineId, batchId: result.runId }),
+      }),
+    ])
+    expect(await openTagsFor(volt)).toEqual([])
     expect(await openTagsFor(ledger)).toEqual([])
 
     // One run, one step per company, each naming it and the live line.
@@ -315,9 +364,40 @@ describe('re-check — the run', () => {
       runRow?.steps.every((s) => s.input_refs.includes(`line:${lineId ?? ''}`)),
     ).toBe(true)
 
-    // In Review: one head for the space, the company in May now belong.
+    // Nothing waits in Review for the space, and nobody is left to ask.
+    const inbox = await Effect.runPromise(listInboxProgram({ record: null }))
+    expect(
+      inbox.some((r) => r.kind === 'space_answers' && r.space.id === storage),
+    ).toBe(false)
+    expect(await offer(storage)).toMatchObject({
+      count: 0,
+      groups: { mayNowBelong: 0, mayNoLongerBelong: 0 },
+    })
+  })
+
+  it('a turned-down record that is not a company is still a card in May now belong', async () => {
+    await routeClassify()
+    const ada = await mkEntity('person', `Ada Grid ${tag}`)
+    await turnDown(ada, storage)
+    await tick()
+    await setCriteria(storage, 'Batteries for the grid.')
+    const model = answering((asked) => (asked.includes('Ada Grid') ? YES : NO))
+    expect(await run(storage, model)).toMatchObject({
+      asked: 3,
+      added: 0,
+      proposed: 1,
+    })
+    const tags = await openTagsFor(ada)
+    expect(tags).toHaveLength(1)
+    expect(readSpaceTagPayload(tags.at(0)?.payload)).toMatchObject({
+      spaceId: storage,
+      confidence: 0.8,
+      origin: { kind: 'recheck', spaceId: storage },
+    })
     const rows = await Effect.runPromise(listInboxProgram({ record: null }))
-    const head = rows.find((r) => r.kind === 'space_answers')
+    const head = rows.find(
+      (r) => r.kind === 'space_answers' && r.space.id === storage,
+    )
     expect(head).toMatchObject({
       kind: 'space_answers',
       space: { id: storage, path: 'Energy / Storage' },
@@ -325,12 +405,8 @@ describe('re-check — the run', () => {
     })
     if (head?.kind === 'space_answers') {
       expect(head.groups.map((g) => g.label)).toEqual(['May now belong'])
-      expect(head.groups.at(0)?.entries.map((e) => e.record.id)).toEqual([volt])
+      expect(head.groups.at(0)?.entries.map((e) => e.record.id)).toEqual([ada])
     }
-    expect(
-      rows.some((r) => r.kind === 'suggestion' && r.record.id === volt),
-    ).toBe(false)
-    // The offer now leaves both out, and counts the answer waiting.
     expect(await offer(storage)).toMatchObject({
       count: 0,
       groups: { mayNowBelong: 1 },
@@ -369,7 +445,12 @@ describe('re-check — the run', () => {
       return YES
     })
     const result = await run(storage, model)
-    expect(result).toMatchObject({ asked: 1, proposed: 1, skipped: 1 })
+    expect(result).toMatchObject({
+      asked: 1,
+      added: 1,
+      proposed: 0,
+      skipped: 1,
+    })
     expect(model.doGenerateCalls).toHaveLength(1)
 
     // The finish toast's numbers, read the way the page reads them.
@@ -387,7 +468,13 @@ describe('re-check — the run', () => {
       ],
       runRow,
     )
-    expect(status).toMatchObject({ state: 'done', proposed: 1, skipped: 1 })
+    expect(status).toMatchObject({
+      state: 'done',
+      added: 1,
+      removed: 0,
+      proposed: 0,
+      skipped: 1,
+    })
     // A skipped company was not asked, so it stays in the offer.
     expect((await offer(storage)).count).toBe(1)
   })
@@ -412,18 +499,35 @@ describe('re-check — the run', () => {
 describe('re-check — what no longer belongs', () => {
   let solar: string
   let paper: string
+  let placed: string
   let below: string
 
-  /** Three companies filed directly in Storage, and one filed only below it. */
+  /**
+   * Three companies filed directly in Storage, and one filed only below it:
+   * two pins (by hand, by a person's accepted tag) and one app placement.
+   */
   async function fileHere() {
-    solar = await mkEntity('company', `Sunvault ${tag}`)
-    paper = await mkEntity('company', `Paperwork ${tag}`)
-    below = await mkEntity('company', `Deepcell ${tag}`)
+    solar = await mkCompany(`Sunvault ${tag}`)
+    paper = await mkCompany(`Paperwork ${tag}`)
+    placed = await mkCompany(`Appcell ${tag}`)
+    below = await mkCompany(`Deepcell ${tag}`)
     const grid = await mkSpace('Grid', `en_${tag}.storage.grid`, storage)
     await db.insert(entitySpace).values([
-      // By hand, by a model's accepted tag: every source is asked.
       { entityId: solar, spaceId: storage, source: 'manual', createdBy: USER },
-      { entityId: paper, spaceId: storage, source: 'ai', confidence: 0.6 },
+      {
+        entityId: paper,
+        spaceId: storage,
+        source: 'ai',
+        confidence: 0.6,
+        createdBy: USER,
+      },
+      {
+        entityId: placed,
+        spaceId: storage,
+        source: 'ai',
+        strength: 'does',
+        confidence: 0.6,
+      },
       { entityId: below, spaceId: grid, source: 'manual', createdBy: USER },
     ])
   }
@@ -450,28 +554,39 @@ describe('re-check — what no longer belongs', () => {
       .map((f) => f.entityId)
       .sort()
 
-  /** Says no to Paperwork and yes to everyone else. */
+  /** Says no to Paperwork and Appcell and yes to everyone else. */
   const narrowed = () =>
-    answering((asked) => (asked.includes('The record: Paperwork') ? NO : YES))
+    answering((asked) =>
+      asked.includes('The company: Paperwork') ||
+      asked.includes('The company: Appcell')
+        ? NO
+        : YES,
+    )
 
-  it('narrowed criteria put a company that no longer fits under May no longer belong', async () => {
+  it('narrowed criteria take out the app’s own filing and put a pin under May no longer belong', async () => {
     await routeClassify()
     await fileHere()
     await tick()
     await setCriteria(storage, 'Batteries for the grid.')
-    // Two turned down, two filed directly; the subspace's company is not here.
-    expect((await offer(storage)).count).toBe(4)
+    // Two turned down, three filed directly; the subspace's company is not here.
+    expect((await offer(storage)).count).toBe(5)
 
     const model = narrowed()
     const result = await run(storage, model)
-    expect(result).toMatchObject({ asked: 4, proposed: 3, skipped: 0 })
+    expect(result).toMatchObject({
+      asked: 5,
+      added: 2,
+      removed: 1,
+      proposed: 1,
+      skipped: 0,
+    })
     const asked = JSON.stringify(model.doGenerateCalls.map((c) => c.prompt))
     expect(asked).not.toContain('Deepcell')
-    expect(asked).toContain('The record is filed in this space now.')
-    expect(asked).toContain(`Does Paperwork ${tag} still belong in`)
+    expect(asked).toContain('A person filed the company in this space.')
+    expect(asked).toContain(`Where does Paperwork ${tag} stand with`)
 
-    // A no is a proposal, never a removal: the filings all stand.
-    expect(await filed()).toEqual([solar, paper].sort())
+    // The app's row went with no card; both pins stand, one questioned.
+    expect(await filed()).toEqual([solar, paper, volt, ledger].sort())
     const removals = await openRemovals()
     expect(removals.map((r) => r.entityId)).toEqual([paper])
     const payload = readSpaceUntagPayload(removals.at(0)?.payload)
@@ -489,21 +604,20 @@ describe('re-check — what no longer belongs', () => {
       await db.select().from(aiRun).where(eq(aiRun.entityId, storage))
     ).at(0)
     const still = runRow?.steps.filter((s) => s.question === 'still')
-    expect(still?.map((s) => s.subject).sort()).toEqual([solar, paper].sort())
+    expect(still?.map((s) => s.subject).sort()).toEqual(
+      [solar, paper, placed].sort(),
+    )
 
     const rows = await Effect.runPromise(listInboxProgram({ record: null }))
     const head = rows.find(
       (r) => r.kind === 'space_answers' && r.space.id === storage,
     )
     if (head?.kind !== 'space_answers') throw new Error('no head')
-    expect(head.groups.map((g) => g.label)).toEqual([
-      'May now belong',
-      'May no longer belong',
-    ])
-    expect(head.groups.at(1)?.entries.map((e) => e.record.id)).toEqual([paper])
+    expect(head.groups.map((g) => g.label)).toEqual(['May no longer belong'])
+    expect(head.groups.at(0)?.entries.map((e) => e.record.id)).toEqual([paper])
     expect(await offer(storage)).toMatchObject({
       count: 0,
-      groups: { mayNowBelong: 2, mayNoLongerBelong: 1 },
+      groups: { mayNowBelong: 0, mayNoLongerBelong: 1 },
     })
   })
 
@@ -517,7 +631,7 @@ describe('re-check — what no longer belongs', () => {
     if (!removal) throw new Error('no removal')
 
     await Effect.runPromise(rejectProgram(removal.id, DECIDER))
-    expect(await filed()).toEqual([solar, paper].sort())
+    expect(await filed()).toEqual([solar, paper, volt, ledger].sort())
     const again = narrowed()
     expect(await run(storage, again)).toMatchObject({ runId: null, asked: 0 })
     expect(again.doGenerateCalls).toHaveLength(0)
@@ -530,10 +644,10 @@ describe('re-check — what no longer belongs', () => {
     const next = (await openRemovals()).at(0)
     if (!next) throw new Error('no second removal')
     await Effect.runPromise(acceptProgram(next.id, DECIDER))
-    expect(await filed()).toEqual([solar])
+    expect(await filed()).toEqual([solar, volt, ledger].sort())
   })
 
-  it('a yes writes nothing and is not asked again until the criteria change', async () => {
+  it('a yes keeps every filing, and none is asked again until the criteria change', async () => {
     await routeClassify()
     await fileHere()
     await tick()
@@ -546,9 +660,9 @@ describe('re-check — what no longer belongs', () => {
     expect((await offer(storage)).count).toBe(0)
     await tick()
     await setCriteria(storage, 'Batteries for the grid, at scale.')
-    // The two filed companies are asked again; the two turned down are not,
-    // their yeses still wait open in Review.
-    expect((await offer(storage)).count).toBe(2)
+    // Every company filed directly is asked again: the three filed before,
+    // and the two the last run placed.
+    expect((await offer(storage)).count).toBe(5)
   })
 
   it('a space with its criteria cleared asks nothing of its filings', async () => {
