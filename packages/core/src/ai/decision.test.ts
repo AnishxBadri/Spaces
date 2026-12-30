@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { JsonSchema } from '@spaces/core/ai/schema'
+import type { JsonSchema } from './schema'
 import { decision, decisionJsonSchema, readDecision } from './decision'
 
 /**

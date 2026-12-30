@@ -11,7 +11,7 @@ import type {
 } from '@spaces/core/import/spaces'
 import { liveSpaceSql } from '#/lib/spaces/live'
 import { decideProgram } from '#/lib/ai/decide'
-import { decision } from '#/lib/ai/decision'
+import { decision } from '@spaces/core/ai/decision'
 import { ImportFailed } from './stage'
 
 /**

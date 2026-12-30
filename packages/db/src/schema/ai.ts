@@ -115,9 +115,11 @@ export type AiRunStatus = (typeof aiRunStatus.enumValues)[number]
  *   down belongs now.
  * - `batch` is the import whose offer asked the question; the batch report
  *   counts a company asked once a finished run carries it.
+ * - `chain_step` marks a step of a chain (`ChainStepRecord`); `tool` is then
+ *   the lane its calls ran on, null for a kind that calls no model.
  */
 export type AiRunStep = {
-  tool: AiLane
+  tool: AiLane | null
   input_refs: ReadonlyArray<string>
   output_ref: string | null
   job_run_id: string | null
@@ -132,6 +134,26 @@ export type AiRunStep = {
   skipped?: 'sensitive' | 'settled'
   question?: 'still'
   batch?: string
+  chain_step?: ChainStepRecord
+}
+
+/**
+ * A chain's step as its run keeps it, so a parked or waiting run resumes
+ * from the first step with no `done` record.
+ * - `index` is the step's place in the chain; a step that parked and later
+ *   finished has two records at one index.
+ * - `output` is a `done` step's output as its schema stores it: what the
+ *   next step reads back on resume.
+ * - `input` is held on a stopped first step only, where no earlier output
+ *   carries the chain's input.
+ */
+export type ChainStepRecord = {
+  kind: 'fetch' | 'decide' | 'create' | 'act' | 'ask'
+  name: string
+  index: number
+  outcome: 'done' | 'parked' | 'waiting' | 'failed'
+  output?: Json
+  input?: Json
 }
 
 /**
@@ -142,7 +164,7 @@ export type AiRunStep = {
  * - A second table, not a widening of `job_run`: a step is 0..1 worker
  *   attempts, and a request-path call has no job at all.
  * - The only writers are `openRunProgram`, `addStepProgram`,
- * `closeRunProgram`, each one row write.
+ * `closeRunProgram` and `reopenRunProgram`, each one row write.
  */
 export const aiRun = pgTable(
   'ai_run',

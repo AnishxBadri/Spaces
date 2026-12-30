@@ -32,7 +32,7 @@ import type {
 import { capMessage } from './caps'
 import { completeMessage, laneTargetProgram } from './complete'
 import { decideProgram } from './decide'
-import { decision } from './decision'
+import { decision } from '@spaces/core/ai/decision'
 import type { CompleteFailure } from './complete'
 import { renderPrompt } from './prompt'
 import { suggestionMessage } from './propose'

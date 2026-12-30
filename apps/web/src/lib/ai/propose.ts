@@ -77,6 +77,7 @@ import {
   markNewerVersionInTx,
   supersedesMessage,
 } from '@spaces/core/writes/links/supersedes'
+import type { NewerVersionWritten } from '@spaces/core/writes/links/supersedes'
 import { writeSuggestedNoteInTx } from '#/lib/notes/from-suggestion'
 import {
   insertSpaceTag,
@@ -93,6 +94,10 @@ import { proposeNewerVersionProgram } from '@spaces/core/writes/documents/newer-
 import { documentFilingRefusal } from '@spaces/core/documents/filing'
 import type { DocumentFilingTarget } from '@spaces/core/documents/filing'
 import { enqueueRestamp } from '#/lib/ai/enqueue-restamp'
+import {
+  chainCardDecidedProgram,
+  wakeRunsOnCardsProgram,
+} from '#/lib/ai/chain-resume'
 import { fileDocumentInTx, unfileDocumentInTx } from '#/lib/documents/refile'
 import { markInput, roundInput } from '#/lib/portfolio/inputs'
 import {
@@ -610,7 +615,7 @@ async function acceptSupersedesInTx(
   tx: Tx,
   row: Anchored,
   actor: Decider,
-): Promise<{ written: boolean }> {
+): Promise<NewerVersionWritten> {
   const pair = supersedesOf(row.payload)
   try {
     return await markNewerVersionInTx(
@@ -1255,6 +1260,8 @@ export const acceptProgram = Effect.fn('acceptProgram')(function* (
   const untagged: Array<{ entityId: string; spaceId: string }> = []
   // A re-file's follow-ups, also after the commit.
   const refiled: Array<{ documentId: string; after: RefileAfter }> = []
+  // The other open cards for one pair a supersedes accept closed.
+  const closedAlongside: Array<string> = []
   // Values writes whose embed work and events run once the commit lands;
   // a rolled-back accept never reaches them.
   const valuesWritten: Array<SetValuesResult> = []
@@ -1453,7 +1460,8 @@ export const acceptProgram = Effect.fn('acceptProgram')(function* (
                   'fields: a newer version is accepted whole, not by field',
               },
             ])
-          const { written } = await acceptSupersedesInTx(tx, row, actor)
+          const { written, closed } = await acceptSupersedesInTx(tx, row, actor)
+          closedAlongside.push(...closed)
           const decided = await close(tx, id, 'accepted', actor)
           return {
             kind: 'supersedes',
@@ -1578,6 +1586,10 @@ export const acceptProgram = Effect.fn('acceptProgram')(function* (
     if (after.lowered.length > 0)
       yield* Effect.promise(() => enqueueRestamp(after.lowered))
   }
+  // A chain's ask step may wait on this card, or on one the accept closed
+  // beside it; a partial accept leaves the card open.
+  yield* chainCardDecidedProgram(accepted.suggestion)
+  yield* wakeRunsOnCardsProgram(closedAlongside)
   return accepted
 })
 
@@ -1729,7 +1741,7 @@ export const rejectProgram = Effect.fn('rejectProgram')(function* (
   id: string,
   actor: Decider,
 ): Effect.fn.Return<Suggestion, SuggestionFailure> {
-  return yield* Effect.tryPromise({
+  const rejected = yield* Effect.tryPromise({
     try: () =>
       db.transaction(async (tx) => {
         const row = await close(tx, id, 'rejected', actor)
@@ -1746,4 +1758,6 @@ export const rejectProgram = Effect.fn('rejectProgram')(function* (
       }),
     catch: asFailure,
   })
+  yield* chainCardDecidedProgram(rejected)
+  return rejected
 })

@@ -73,7 +73,7 @@ describe('markNewerVersionProgram', () => {
     const first = await Effect.runPromise(
       markNewerVersionProgram({ newerId: newer, olderId: older, actorId }),
     )
-    expect(first).toEqual({ written: true })
+    expect(first).toEqual({ written: true, closed: [] })
 
     const edges = await db
       .select()
@@ -104,7 +104,7 @@ describe('markNewerVersionProgram', () => {
     const second = await Effect.runPromise(
       markNewerVersionProgram({ newerId: newer, olderId: older, actorId }),
     )
-    expect(second).toEqual({ written: false })
+    expect(second).toEqual({ written: false, closed: [] })
     expect(
       await db
         .select()

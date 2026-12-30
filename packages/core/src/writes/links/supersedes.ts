@@ -72,6 +72,12 @@ export async function insertSupersedes(
   return rows.length > 0
 }
 
+/** Whether the link was new, and the open cards for the pair it closed. */
+export type NewerVersionWritten = {
+  written: boolean
+  closed: ReadonlyArray<string>
+}
+
 /**
  * "Newer version of…": checks the pair, then writes one `link` row and
  * nothing else, inside the caller's transaction. Throws `SupersedesRefused`.
@@ -79,13 +85,14 @@ export async function insertSupersedes(
  * - Refuses the reverse of an existing edge, so a chain never loops.
  * - Closes every open `supersedes` suggestion for the pair as accepted by
  *   the actor, so Review never offers a link already made. `except` is the
- *   row an accept is closing itself.
+ *   row an accept is closing itself. The closed ids are answered, so the
+ *   caller can wake a chain waiting on one once the transaction commits.
  */
 export async function markNewerVersionInTx(
   tx: Tx,
   edge: SupersedesEdge,
   except: string | null = null,
-): Promise<{ written: boolean }> {
+): Promise<NewerVersionWritten> {
   if (edge.newerId === edge.olderId)
     throw new SupersedesRefused({ reason: 'self' })
 
@@ -130,7 +137,7 @@ export async function markNewerVersionInTx(
   if (reverse.length > 0) throw new SupersedesRefused({ reason: 'reverse' })
 
   const written = await insertSupersedes(tx, edge)
-  await tx
+  const closed = await tx
     .update(suggestion)
     .set({ status: 'accepted', decidedBy: edge.actorId, decidedAt: new Date() })
     .where(
@@ -142,7 +149,8 @@ export async function markNewerVersionInTx(
         except === null ? undefined : ne(suggestion.id, except),
       ),
     )
-  return { written }
+    .returning({ id: suggestion.id })
+  return { written, closed: closed.map((c) => c.id) }
 }
 
 /** `markNewerVersionInTx` in its own transaction: the manual verb's program. */
@@ -150,7 +158,7 @@ export const markNewerVersionProgram = Effect.fn('markNewerVersionProgram')(
   function* (
     edge: SupersedesEdge,
   ): Effect.fn.Return<
-    { written: boolean },
+    NewerVersionWritten,
     SupersedesRefused | SupersedesFailed
   > {
     return yield* Effect.tryPromise({

@@ -261,6 +261,18 @@ export const QUEUES = {
    * refused; never retried — the admin presses again.
    */
   exportWorkspace: 'workspace.export',
+  /**
+   * A chain's waiting run resumed once the card its ask step opened is
+   * decided. `stately` with `singletonKey = runId`, so two decisions queue
+   * one resume; never retried, since a resume that ran re-spends.
+   */
+  resumeChain: 'chain.resume',
+  /**
+   * Quarter-hourly: one `chain.resume` per waiting run whose card is
+   * already decided, for a decision whose own send did not land. It never
+   * fails; the next tick is its retry.
+   */
+  wakeChains: 'chain.wake',
 } as const
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES]

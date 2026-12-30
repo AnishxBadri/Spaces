@@ -1,7 +1,7 @@
 import { Option, Schema } from 'effect'
-import { JSON_SCHEMA_DRAFT } from '@spaces/core/ai/schema'
-import type { JsonSchema } from '@spaces/core/ai/schema'
-import { between, finite } from '@spaces/core/attributes/registry'
+import { JSON_SCHEMA_DRAFT } from './schema'
+import type { JsonSchema } from './schema'
+import { between, finite } from '../attributes/registry'
 
 /**
  * A decision's shapes, pure: what `decideProgram` asks for and how it reads

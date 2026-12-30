@@ -6,7 +6,7 @@ import type {
   CompleteOptions,
   CompleteResult,
 } from './complete'
-import { decisionJsonSchema, readDecision } from './decision'
+import { decisionJsonSchema, readDecision } from '@spaces/core/ai/decision'
 import type {
   AnyOf,
   DecisionReading,
@@ -15,7 +15,7 @@ import type {
   OneOf,
   Score,
   YesNo,
-} from './decision'
+} from '@spaces/core/ai/decision'
 
 /**
  * `decideProgram(question, shape, opts)`: a decision on the `classify` lane.

@@ -1,10 +1,10 @@
 import { Effect, Schema } from 'effect'
 import { FAILURE_LINES } from '#/lib/failures'
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 import { db } from '@spaces/db'
 import { aiRun } from '@spaces/db/schema'
-import type { AiRunStep } from '@spaces/db/schema'
+import type { AiRunStep, ChainStepRecord } from '@spaces/db/schema'
 import type { Caller } from './complete'
 import type { AiLane } from './lanes'
 
@@ -16,6 +16,8 @@ import type { AiLane } from './lanes'
  * - `addStepProgram` appends a step and rolls its tokens into the totals.
  * - `closeRunProgram` settles a `running` row. A process that dies first
  *   leaves it `running`; nothing here guesses that it failed.
+ * - `reopenRunProgram` sets a `parked` or `waiting` chain's run back to
+ *   `running` for its resume.
  */
 
 /** A run-log write that did not land. The action fails rather than go unrecorded. */
@@ -35,7 +37,8 @@ export type OpenRun = {
 }
 
 export type RunStepInput = {
-  tool: AiLane
+  /** The lane the step's calls ran on; null for a chain step that calls none. */
+  tool: AiLane | null
   inputRefs: ReadonlyArray<string>
   outputRef: string | null
   jobRunId: string | null
@@ -59,6 +62,8 @@ export type RunStepInput = {
   question?: 'still'
   /** The import batch whose offer asked the question. */
   batch?: string
+  /** The chain step this was, its outcome and what it stored. */
+  chainStep?: ChainStepRecord
 }
 
 /** What any lane call answered, as far as a step needs to know. */
@@ -159,6 +164,7 @@ export const addStepProgram = Effect.fn('addStep')(function* (
     ...(input.skipped === undefined ? {} : { skipped: input.skipped }),
     ...(input.question === undefined ? {} : { question: input.question }),
     ...(input.batch === undefined ? {} : { batch: input.batch }),
+    ...(input.chainStep === undefined ? {} : { chain_step: input.chainStep }),
   }
   yield* write(() =>
     db
@@ -178,7 +184,11 @@ export const addStepProgram = Effect.fn('addStep')(function* (
 })
 
 export type RunOutcome =
-  { status: 'done' } | { status: 'failed'; error: string }
+  | { status: 'done' }
+  | { status: 'failed'; error: string }
+  /** A chain stopped at the cap, or on a person's answer, to resume later. */
+  | { status: 'parked' }
+  | { status: 'waiting' }
 
 /** Settles a `running` run; a run already settled is left as it is. */
 export const closeRunProgram = Effect.fn('closeRun')(function* (
@@ -195,6 +205,27 @@ export const closeRunProgram = Effect.fn('closeRun')(function* (
       })
       .where(and(eq(aiRun.id, runId), eq(aiRun.status, 'running'))),
   )
+})
+
+/**
+ * A `parked` or `waiting` run back to `running`, for its chain's resume.
+ * Answers the run's steps as the reopen found them, or null for a run in
+ * any other state, so of two resumes racing for one run only the first
+ * goes on, and it goes on from what was true when it took the run.
+ */
+export const reopenRunProgram = Effect.fn('reopenRun')(function* (
+  runId: string,
+): Effect.fn.Return<ReadonlyArray<AiRunStep> | null, RunWriteFailed> {
+  const rows = yield* write(() =>
+    db
+      .update(aiRun)
+      .set({ status: 'running', finishedAt: null })
+      .where(
+        and(eq(aiRun.id, runId), inArray(aiRun.status, ['parked', 'waiting'])),
+      )
+      .returning({ steps: aiRun.steps }),
+  )
+  return rows.at(0)?.steps ?? null
 })
 
 /** What a feature's body sees of its run. */

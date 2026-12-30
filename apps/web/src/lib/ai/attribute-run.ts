@@ -43,8 +43,8 @@ import type {
 } from './complete'
 import { decideProgram } from './decide'
 import type { DecideOptions, Decided } from './decide'
-import { decision } from './decision'
-import type { DecisionShape } from './decision'
+import { decision } from '@spaces/core/ai/decision'
+import type { DecisionShape } from '@spaces/core/ai/decision'
 import {
   proposeProgram,
   registryFor,

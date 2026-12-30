@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { answerField, answerNotes, answerRecord } from './attribute-run'
-import { decision, readDecision } from './decision'
+import { decision, readDecision } from '@spaces/core/ai/decision'
 import { readCapTable } from './ledger-event'
 import { readProviderMeta } from './providers/meta'
 import { actionItemsOf } from './recorded-note-tasks'

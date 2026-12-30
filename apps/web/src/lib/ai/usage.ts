@@ -23,6 +23,7 @@ import {
 } from '@spaces/db/schema'
 import type {
   AiRunStatus,
+  ChainStepRecord,
   actorType,
   suggestionKind,
   suggestionStatus,
@@ -117,7 +118,8 @@ export type UsageView = {
 }
 
 export type RunStepView = {
-  tool: AiLane
+  /** The lane; for a chain step that called none, its kind. */
+  tool: AiLane | ChainStepRecord['kind'] | null
   model: string | null
   tokensIn: number | null
   tokensOut: number | null
@@ -449,7 +451,7 @@ export const runDetailProgram = Effect.fn('runDetail')(function* (
     run,
     credentialId: row.credentialId,
     steps: row.steps.map((s) => ({
-      tool: s.tool,
+      tool: s.tool ?? s.chain_step?.kind ?? null,
       model: s.model,
       tokensIn: s.tokens_in,
       tokensOut: s.tokens_out,

@@ -49,6 +49,7 @@ import {
   joinName,
   splitName,
 } from '../../attributes/person-name'
+import type { ChainMeans } from '../../chain/actor'
 
 /**
  * The one write path for attribute values. Validates against the registry,
@@ -132,9 +133,11 @@ const invalid = (slug: string, detail: string) =>
  * the `integration` row's id (the column's check constraint makes it
  * required); `system` is the merge executor and seeds — rewrites no person
  * asserted.
+ * - `via` marks a member's write made by a chain acting for them
+ *   (`startsChains` reads it); the actor columns still name the member.
  */
 export type Actor =
-  | { type: 'user'; id: string }
+  | { type: 'user'; id: string; via?: ChainMeans }
   | { type: 'integration'; id: string }
   | { type: 'system' }
 

@@ -160,7 +160,8 @@ const WEB_NEVER_PLUGINS_NEVER_WORKER = {
 //   alias and this comment go.
 // The crossing list (`grep -rho "'#web/[^']*'" apps/worker/src`), shipping
 // code first:
-//   lib/ai/{attribute-run, classify-document, column-run, complete,
+//   lib/ai/{attribute-run, chain, chain-resume, classify-document,
+//     column-run, complete,
 //     embed-backfill, embed-document, embed-source, key-terms, read-deck,
 //     read-deck-summarize, recheck-space, recorded-note-tasks, run,
 //     sensitivity-for, suggest-spaces, summarize, summarize-email, vision}

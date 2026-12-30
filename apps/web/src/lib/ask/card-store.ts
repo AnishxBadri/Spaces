@@ -25,6 +25,7 @@ import {
 } from '#/lib/ai/propose'
 import type { CardDraft } from '#/lib/mcp/tools-cards'
 import type { AskCardOutcome, AskCardView } from './cards'
+import { wakeRunsOnCardsProgram } from '#/lib/ai/chain-resume'
 import { askQuery } from './query'
 import type { AskQueryFailed } from './query'
 import type { AskCallCard, AskRef } from './types'
@@ -330,14 +331,17 @@ export const applyCardProgram = Effect.fn('ask.applyCard')(function* (
 ): Effect.fn.Return<AskCardView, AskCardRefused | AskQueryFailed> {
   const card = yield* ownCardProgram(userId, suggestionId)
   if (card.kind === 'move_stage' && (yield* stageMovedProgram(card))) {
-    yield* askQuery(() =>
+    const closed = yield* askQuery(() =>
       db
         .update(suggestion)
         .set({ status: 'accepted', decidedBy: userId, decidedAt: new Date() })
         .where(
           and(eq(suggestion.id, suggestionId), eq(suggestion.status, 'open')),
-        ),
+        )
+        .returning({ id: suggestion.id }),
     )
+    // A chain's ask step may wait on the card this closed.
+    yield* wakeRunsOnCardsProgram(closed.map((c) => c.id))
     return yield* viewOf(userId, card)
   }
   const done = yield* acceptProgram(suggestionId, {

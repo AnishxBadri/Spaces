@@ -77,6 +77,8 @@ import { classifyDocument } from './jobs/classify-document'
 import { proposeLedgerEvent } from './jobs/ledger-event'
 import { suggestSpaces } from './jobs/suggest-spaces'
 import { RECHECK_EXPIRE_SECONDS, recheckSpace } from './jobs/recheck-space'
+import { resumeChain } from './jobs/resume-chain'
+import { wakeChains } from './jobs/wake-chains'
 import { extractKeyTerms } from './jobs/extract-key-terms'
 import { visionDocument } from './jobs/vision-document'
 import { attributeRun } from './jobs/attribute-run'
@@ -187,6 +189,26 @@ async function main() {
     QUEUES.restampSensitivity,
     { batchSize: 1, includeMetadata: true },
     runJob(restampSensitivity, { host, layer: Layer.empty }),
+  )
+  // A chain's waiting run, resumed once its card is decided: `stately` with
+  // `singletonKey = runId`, so two decisions queue one resume. Never
+  // retried (`resumeChain.retry`); an hour, since the steps after the card
+  // may each call a model. Created before the plain create loop below.
+  await createQueue(boss, QUEUES.resumeChain, {
+    policy: 'stately',
+    expireInSeconds: 60 * 60,
+  })
+  if (resumeChain.retry)
+    await updateQueue(boss, QUEUES.resumeChain, {
+      retryLimit: resumeChain.retry.limit,
+      retryDelay: resumeChain.retry.delaySeconds,
+      retryBackoff: resumeChain.retry.backoff,
+      expireInSeconds: 60 * 60,
+    })
+  await boss.work(
+    QUEUES.resumeChain,
+    { batchSize: 1, includeMetadata: true },
+    runJob(resumeChain, { host, layer: Layer.empty }),
   )
   // A binding's sync: `stately` with `singletonKey = bindingId`, so two
   // syncs of one binding never overlap and a re-sync sent meanwhile runs
@@ -743,6 +765,13 @@ async function main() {
         fetchStorageEnqueue,
       ),
     }),
+  )
+  // The chain wake, on the quarter-hour schedule below: one read of the
+  // waiting runs and a send per decided card. No Layer.
+  await boss.work(
+    QUEUES.wakeChains,
+    { includeMetadata: true },
+    runJob(wakeChains, { host, layer: Layer.empty }),
   )
   // The nightly dedupe sweep, on the 03:30 schedule below. One statement per
   // run, so the default batch of one is right; includeMetadata is what

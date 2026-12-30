@@ -26,6 +26,7 @@
     "./timeline/*": "./src/timeline/*.ts",
     "./interactions/*": "./src/interactions/*.ts",
     "./ai/*": "./src/ai/*.ts",
+    "./chain/*": "./src/chain/*.ts",
     "./import/*": "./src/import/*.ts",
     "./plugins/*": "./src/plugins/*.ts",
     "./enrichment/*": "./src/enrichment/*.ts",

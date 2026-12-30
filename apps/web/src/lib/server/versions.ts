@@ -18,8 +18,10 @@ export const markNewerVersion = createServerFn({ method: 'POST' })
     const { markNewerVersionProgram, supersedesMessage } =
       await import('@spaces/core/writes/links/supersedes')
     const { effectFn } = await import('./effect')
+    const { wakeRunsOnCardsProgram } = await import('../ai/chain-resume')
+    let marked
     try {
-      return await effectFn(markNewerVersionProgram)({
+      marked = await effectFn(markNewerVersionProgram)({
         newerId: data.newerId,
         olderId: data.olderId,
         actorId: u.id,
@@ -27,6 +29,9 @@ export const markNewerVersion = createServerFn({ method: 'POST' })
     } catch (failure) {
       throw new Error(supersedesMessage(failure))
     }
+    // The cards for the pair it closed may hold a chain's ask step.
+    await effectFn(wakeRunsOnCardsProgram)(marked.closed)
+    return { written: marked.written }
   })
 
 /** "Save as new version" on a note: a copy that supersedes it. */
