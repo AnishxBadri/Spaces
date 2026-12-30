@@ -6,13 +6,15 @@ import { db } from '@spaces/db'
 import { entity, suggestion } from '@spaces/db/schema'
 import {
   AI_MODE_LABEL,
-  OPTION_LABEL_MAX,
-  optionProposalLine,
+  aiDecisionType,
   readAiConfig,
   readOptionProposals,
   renderAiPrompt,
 } from '@spaces/core/ai/attribute-ai'
-import type { AiAttributeConfig } from '@spaces/core/ai/attribute-ai'
+import type {
+  AiAttributeConfig,
+  AiDecisionType,
+} from '@spaces/core/ai/attribute-ai'
 import {
   JSON_SCHEMA_DRAFT,
   schemaFor,
@@ -33,7 +35,16 @@ import { SimilarLaneLive } from './similar'
 import type { ContextItem } from '@spaces/core/context/types'
 import { updateAttributeProgram } from '@spaces/core/writes/attributes/update'
 import { completeMessage, completeProgram, laneTargetProgram } from './complete'
-import type { CompleteFailure, SensitiveRouteRefused } from './complete'
+import type {
+  CompleteFailure,
+  CompleteOptions,
+  CompleteResult,
+  SensitiveRouteRefused,
+} from './complete'
+import { decideProgram } from './decide'
+import type { DecideOptions, Decided } from './decide'
+import { decision } from './decision'
+import type { DecisionShape } from './decision'
 import {
   proposeProgram,
   registryFor,
@@ -61,11 +72,13 @@ import type {
  *
  * - AI proposes, a person accepts: the answer is an `attribute_patch`
  *   suggestion through `proposeProgram`, never a written value.
- * - No AI-specific code per object: the schema is `schemaFor` narrowed to
- *   the attribute, the context is `recordContextProgram`.
- * - A classify answer naming an unknown option becomes a registry proposal:
- *   an empty patch whose rationale opens with `optionProposalLine`. A label
- *   the person rejected before on this cell is not proposed again.
+ * - The field's type picks the shape: one with options, yes or no, or a
+ *   rating's steps runs as a decision over its own
+ *   options (`decideProgram`), so it proposes one of them or nothing; any
+ *   other is a creation, its schema `schemaFor` narrowed to the attribute.
+ *   The context is `recordContextProgram` either way.
+ * - A registry proposal for a new option, written before fields decided,
+ *   still reads as proposed and still adds its option from Review.
  * - One open proposal per cell: a press on a "proposed" cell is refused, at
  *   the button and again in the job.
  */
@@ -231,75 +244,6 @@ const openFor = (entityId: string, slug: string) =>
     Effect.map((rows) => rows.some((r) => suggestionNames(r, slug))),
   )
 
-// ---------- classify: the vocabulary check ----------
-
-export type ClassifySplit = {
-  /** What stays in the patch — absent when nothing does. */
-  value?: unknown
-  /** Labels the model wanted that the attribute does not have. */
-  wanted: Array<string>
-  /** Why an answer was left out, one line each. */
-  dropped: Array<string>
-}
-
-/**
- * A classify answer held to the attribute's live options. An id or a label
- * of a live option stays (a label is read as its option's id); an archived
- * option is dropped — history, not vocabulary; anything else is wanted as a
- * new option, which is a registry proposal and never a value. Pure, so the
- * rule is one function a test can hold.
- */
-export function splitClassifyValue(
-  def: Pick<AttributeDef, 'type' | 'options' | 'name'>,
-  value: unknown,
-): ClassifySplit {
-  if (def.type === 'checkbox')
-    return typeof value === 'boolean'
-      ? { value, wanted: [], dropped: [] }
-      : { wanted: [], dropped: [] }
-  const all = def.options.options ?? []
-  const live = liveOptions(def)
-  const wanted: Array<string> = []
-  const dropped: Array<string> = []
-  const resolve = (raw: unknown): string | null => {
-    if (typeof raw !== 'string' || raw.trim() === '') return null
-    const text = raw.trim()
-    const lower = text.toLowerCase()
-    const byId = live.find((o) => o.id === text)
-    if (byId) return byId.id
-    const byLabel = live.find((o) => o.label.toLowerCase() === lower)
-    if (byLabel) return byLabel.id
-    const retired = all.find(
-      (o) => o.archived && (o.id === text || o.label.toLowerCase() === lower),
-    )
-    if (retired) {
-      dropped.push(`${retired.label} is an archived option of ${def.name}`)
-      return null
-    }
-    wanted.push(text)
-    return null
-  }
-  if (def.type === 'multi_select') {
-    const ids = [
-      ...new Set(
-        (Array.isArray(value)
-          ? value
-          : value === null || value === undefined
-            ? []
-            : [value]
-        )
-          .map(resolve)
-          .filter((id) => id !== null),
-      ),
-    ]
-    return ids.length > 0
-      ? { value: ids, wanted, dropped }
-      : { wanted, dropped }
-  }
-  const id = resolve(value)
-  return id === null ? { wanted, dropped } : { value: id, wanted, dropped }
-}
-
 // ---------- the prompt ----------
 
 /** A stored value as the prompt shows it: option labels, not ids. */
@@ -323,59 +267,84 @@ function displayValue(def: AttributeDef, raw: unknown): string | null {
   return typeof raw === 'string' ? raw : JSON.stringify(raw)
 }
 
-/**
- * The attribute's fixed text — mode, options, its prompt as written and the
- * answer's form — so a column run over N rows sends one system part N times,
- * byte for byte. Nothing about the row is here: `subjectFor` carries it.
- */
-function instructionsFor(cell: Pick<Cell, 'def' | 'ai'>): string {
-  const { def, ai } = cell
-  const lines: Array<string> = []
-  switch (ai.mode) {
-    case 'classify':
-      lines.push(`Classify the record named last for the field "${def.name}".`)
-      if (def.type === 'checkbox') lines.push('The value is true or false.')
-      else {
-        const live = liveOptions(def)
-        lines.push(
-          live.length === 0
-            ? `"${def.name}" has no options yet.`
-            : 'Options (id — label):',
-          ...live.map((o) => `${o.id} — ${o.label}`),
-          `If no listed option fits and one plainly should exist, name it in "newOption" (a short label) and leave the value out; it is proposed to the registry, not written.`,
-        )
-      }
-      break
-    case 'summarize':
-      lines.push(
-        `Write the field "${def.name}" for the record named last: a short summary of what the context says, in plain prose.`,
-      )
-      break
-    case 'prompt':
-    case 'research':
-      lines.push(
-        `Answer for the record named last, as the field "${def.name}" (a ${def.type} value).`,
-      )
-      break
-  }
-  // Each `{{slug}}` kept as a name, spelled one way, never as this row's value.
+/** The prompt as written, each `{{slug}}` kept as a name, never this row's value. */
+function guidanceLines(ai: AiAttributeConfig): Array<string> {
   const variables = ai.variables ?? []
   const guidance = renderAiPrompt(
     ai.prompt,
     Object.fromEntries(variables.map((slug) => [slug, `{{${slug}}}`])),
   ).trim()
-  if (guidance !== '') {
-    lines.push(`Instructions: ${guidance}`)
-    if (variables.length > 0)
-      lines.push(
-        "Each {{slug}} in the instructions stands for the record's value listed under it last.",
-      )
-  }
+  if (guidance === '') return []
+  return [
+    `Instructions: ${guidance}`,
+    ...(variables.length > 0
+      ? [
+          "Each {{slug}} in the instructions stands for the record's value listed under it last.",
+        ]
+      : []),
+  ]
+}
+
+/**
+ * A creation's fixed text — mode, its prompt as written and the answer's
+ * form — so a column run over N rows sends one system part N times, byte for
+ * byte. Nothing about the row is here: `subjectFor` carries it.
+ */
+function creationInstructions(cell: Pick<Cell, 'def' | 'ai'>): string {
+  const { def, ai } = cell
+  const lines =
+    ai.mode === 'summarize'
+      ? [
+          `Write the field "${def.name}" for the record named last: a short summary of what the context says, in plain prose.`,
+        ]
+      : [
+          `Answer for the record named last, as the field "${def.name}" (a ${def.type} value).`,
+        ]
   lines.push(
+    ...guidanceLines(ai),
     `Put the answer under "${def.slug}" as {value, refs, confidence} — refs are the [ref]s of the context items the answer rests on, confidence between 0 and 1 — and give a short reason. Omit "${def.slug}" when the context does not support an answer.`,
   )
   return lines.join('\n')
 }
+
+/** A decision's fixed text: the field, its options as the answer names them, the prompt. */
+function decisionInstructions(
+  cell: Pick<Cell, 'def' | 'ai'>,
+  type: AiDecisionType,
+): string {
+  const { def, ai } = cell
+  const lines: Array<string> = []
+  switch (type) {
+    case 'checkbox':
+      lines.push(
+        `Decide for the record named last whether the field "${def.name}" holds: true or false.`,
+      )
+      break
+    case 'select':
+    case 'status':
+    case 'multi_select':
+      lines.push(
+        type === 'multi_select'
+          ? `Classify the record named last for the field "${def.name}": pick every option that fits, most likely first, or none.`
+          : `Classify the record named last for the field "${def.name}": pick the one option that fits best.`,
+        'Options (id — label); answer with the id:',
+        ...liveOptions(def).map((o) => `${o.id} — ${o.label}`),
+      )
+      break
+    case 'rating':
+      lines.push(
+        `Rate the record named last for the field "${def.name}", from 1 to ${String(ratingMax(def))}.`,
+      )
+      break
+  }
+  lines.push(
+    ...guidanceLines(ai),
+    'Give a confidence between 0 and 1 and a one-line reason.',
+  )
+  return lines.join('\n')
+}
+
+const ratingMax = (def: Pick<AttributeDef, 'options'>) => def.options.max ?? 5
 
 /** The row: its name and the values its prompt's `{{slug}}`s read. */
 function subjectFor(cell: Cell): string {
@@ -393,18 +362,11 @@ function subjectFor(cell: Cell): string {
   return lines.join('\n')
 }
 
-/** `schemaFor` narrowed to the one attribute, plus the reason (and, for classify, a new option). */
-function outputSchema(cell: Cell): JsonSchema {
+/** A creation's schema: `schemaFor` narrowed to the one attribute, plus the reason. */
+function creationSchema(cell: Cell): JsonSchema {
   const field = schemaFor([cell.def]).properties?.[cell.def.slug]
   const properties: Record<string, JsonSchema> = {}
   if (field !== undefined) properties[cell.def.slug] = field
-  if (cell.ai.mode === 'classify' && cell.def.type !== 'checkbox')
-    properties.newOption = {
-      type: 'string',
-      maxLength: OPTION_LABEL_MAX,
-      description:
-        'Only when no listed option fits: the label of the option that should exist.',
-    }
   properties.reason = {
     type: 'string',
     description: 'One or two sentences: what in the context gave the answer.',
@@ -422,10 +384,7 @@ function outputSchema(cell: Cell): JsonSchema {
 const decodeRecord = Schema.decodeUnknownOption(plainRecord(Schema.Unknown))
 
 const decodeNotes = Schema.decodeUnknownOption(
-  Schema.Struct({
-    reason: Schema.optional(Schema.String),
-    newOption: Schema.optional(Schema.String),
-  }),
+  Schema.Struct({ reason: Schema.optional(Schema.String) }),
 )
 
 const decodeField = Schema.decodeUnknownOption(
@@ -441,7 +400,7 @@ export function answerRecord(output: unknown) {
   return Option.getOrNull(decodeRecord(output))
 }
 
-/** The answer's reason and proposed option, read leniently; null when malformed. */
+/** The answer's reason, read leniently; null when malformed. */
 export function answerNotes(answer: { readonly [k: string]: unknown }) {
   return Option.getOrNull(decodeNotes(answer))
 }
@@ -472,10 +431,8 @@ export type AttributeRunInput = {
 }
 
 export type AttributeRunResult = {
-  /** The value suggestion, then one registry proposal per wanted option. */
+  /** The value suggestion, when there is one. */
   suggestions: Array<Suggestion>
-  /** Labels proposed to the registry. */
-  proposedOptions: Array<string>
   /** Answers left out, each with why. */
   dropped: Array<string>
   /** Set when the run wrote nothing, with why. */
@@ -542,23 +499,33 @@ const attributeRunInRun = Effect.fn('attributeRun.inRun')(function* (
   }))
   const contextRefs = context.items.map((i) => i.ref)
 
-  const instructions = instructionsFor(cell)
   const subject = subjectFor(cell)
+  const type = aiDecisionType(def.type)
+  if (
+    (type === 'select' || type === 'status' || type === 'multi_select') &&
+    liveOptions(def).length === 0
+  )
+    // No call: there is nothing to pick from, so nothing is paid for.
+    return {
+      suggestions: [],
+      dropped: [],
+      skipped: `${def.name} has no options yet`,
+    }
   const runId = yield* run.id
-  const answered = yield* completeProgram(ai.lane, items, outputSchema(cell), {
+  const call: CellCall = {
     caller: { type: 'user', id: input.userId },
     sensitivity: sensitivity.sensitivity,
     ...(sensitivity.sensitivity === 'sensitive'
       ? { via: sensitivity.via }
       : {}),
-    budgetChars:
-      ATTRIBUTE_RUN_CONTEXT_CHARS + instructions.length + subject.length + 2,
-    instructions,
-    subject,
     ...(input.model === undefined ? {} : { model: input.model }),
     ...(input.jobRunId === undefined ? {} : { jobRunId: input.jobRunId }),
     runId,
-  })
+  }
+  const read =
+    type === null
+      ? yield* createCell(cell, items, contextRefs, subject, call)
+      : yield* decideCell(cell, type, items, subject, call)
   const settle = (result: AttributeRunResult) => {
     const first = result.suggestions.at(0)
     return run
@@ -566,7 +533,7 @@ const attributeRunInRun = Effect.fn('attributeRun.inRun')(function* (
         callStep(
           ai.lane,
           contextRefs,
-          answered,
+          read.call,
           first === undefined ? null : suggestionOutputRef(first.id),
           input.jobRunId,
         ),
@@ -574,70 +541,28 @@ const attributeRunInRun = Effect.fn('attributeRun.inRun')(function* (
       .pipe(Effect.as(result))
   }
 
-  const raw = answerRecord(
-    answered.output.kind === 'object' ? answered.output.object : undefined,
-  )
-  if (raw === null)
+  if (read.answer === null)
     return yield* settle({
       suggestions: [],
-      proposedOptions: [],
       dropped: [],
       skipped: `The model answered in no shape ${def.name} can be read from`,
     })
-  const answer = answerNotes(raw)
-  const reason = answer?.reason?.trim() ?? ''
-  const dropped: Array<string> = []
-
-  // The field, read leniently: an envelope the model mangled is one line
-  // in the result, never a thrown run.
-  let value: unknown = undefined
-  let fieldRefs: Array<string> = []
-  let confidence = 0
-  if (def.slug in raw) {
-    const field = answerField(raw[def.slug])
-    if (field === null)
-      dropped.push(
-        `the answer for ${def.name} was not {value, refs, confidence}`,
-      )
-    else {
-      value = field.value
-      confidence = field.confidence
-      const known = new Set(contextRefs)
-      const cited = field.refs ?? []
-      fieldRefs = cited.filter((r) => known.has(r))
-      if (fieldRefs.length < cited.length)
-        dropped.push(
-          `${String(cited.length - fieldRefs.length)} cited ref${cited.length - fieldRefs.length === 1 ? '' : 's'} not in the context`,
-        )
-    }
-  }
-
-  // Classify: the vocabulary check, and the options the model wanted.
-  let wanted: Array<string> = []
-  if (ai.mode === 'classify') {
-    const split = splitClassifyValue(def, value)
-    value = split.value
-    dropped.push(...split.dropped)
-    wanted = split.wanted
-    const extra = answer?.newOption?.trim()
-    if (extra !== undefined && extra !== '') {
-      const check = splitClassifyValue({ ...def, type: 'select' }, extra)
-      // A "new" option that is already an option adds nothing.
-      wanted.push(...check.wanted)
-    }
-  }
+  const { reason, dropped } = read.answer
+  let value = read.answer.value
   if (value === '' || value === null) value = undefined
-
-  const proposedOptions = yield* keepWanted(cell, wanted, dropped)
 
   const droppedLine =
     dropped.length === 0 ? null : `Left out: ${dropped.join('; ')}.`
+  const fieldRefs = read.answer.refs
   const refs = fieldRefs.length > 0 ? fieldRefs : contextRefs
   const suggestions: Array<Suggestion> = []
-  const proposedBy = { type: 'user', id: input.userId } as const
 
   if (value !== undefined) {
-    const envelope = { value, refs: fieldRefs, confidence }
+    const envelope = {
+      value,
+      refs: fieldRefs,
+      confidence: read.answer.confidence,
+    }
     const checked = validateProposal([def], { [def.slug]: envelope })
     const payload = readJson({ [def.slug]: envelope })
     if (!checked.ok || !payload.success)
@@ -662,79 +587,198 @@ const attributeRunInRun = Effect.fn('attributeRun.inRun')(function* (
             .join('\n'),
           refs,
           runId,
-          proposedBy,
+          proposedBy: { type: 'user', id: input.userId },
         }),
       )
   }
 
-  for (const label of proposedOptions)
-    suggestions.push(
-      yield* proposeProgram({
-        entityId: record.id,
-        kind: 'attribute_patch',
-        payload: {},
-        rationale: [
-          optionProposalLine({ slug: def.slug, name: def.name, label }),
-          `${def.name} has no option "${label}"; classifying ${record.name}, the model wanted one.`,
-          reason === '' ? null : reason,
-          'Add the option from this card to put it in the registry, then run the cell again. Accepting or rejecting alone closes this proposal and changes no attribute.',
-        ]
-          .filter((l) => l !== null)
-          .join('\n'),
-        refs,
-        runId,
-        proposedBy,
-      }),
-    )
-
   if (suggestions.length === 0)
     return yield* settle({
       suggestions,
-      proposedOptions,
       dropped,
       skipped: [
         `The model found no answer for ${def.name}`,
-        dropped.length === 0 ? null : droppedLine,
+        dropped.length === 0 ? null : `Left out: ${dropped.join('; ')}.`,
       ]
         .filter((l) => l !== null)
         .join('. '),
     })
-  return yield* settle({ suggestions, proposedOptions, dropped, skipped: null })
+  return yield* settle({ suggestions, dropped, skipped: null })
+})
+
+/** What every cell's call carries, whichever shape it takes. */
+type CellCall = Pick<
+  CompleteOptions,
+  'caller' | 'sensitivity' | 'via' | 'model' | 'jobRunId' | 'runId'
+>
+
+/** One cell's answer, read: null when it was in no shape to be read. */
+type CellRead = {
+  call: CompleteResult
+  answer: {
+    value: unknown
+    /** The context refs the answer cited; a decision cites none. */
+    refs: Array<string>
+    confidence: number
+    reason: string
+    dropped: Array<string>
+  } | null
+}
+
+/**
+ * A text-like field written as a creation: the registry's schema narrowed
+ * to the one attribute, its `{value, refs, confidence}` envelope read
+ * leniently, so a mangled answer is one line, never a thrown run.
+ */
+const createCell = Effect.fn('attributeRun.create')(function* (
+  cell: Cell,
+  items: ReadonlyArray<ContextItem>,
+  contextRefs: ReadonlyArray<string>,
+  subject: string,
+  call: CellCall,
+): Effect.fn.Return<CellRead, AttributeRunFailure> {
+  const { def, ai } = cell
+  // A creation never runs on classify: every type a classify mode holds is
+  // a decision. The narrowing keeps answer schemas off that lane.
+  if (ai.lane === 'classify')
+    return yield* new AttributeRunRefused({
+      message: `${def.name} cannot be written by a model`,
+    })
+  const instructions = creationInstructions(cell)
+  const answered = yield* completeProgram(
+    ai.lane,
+    items,
+    creationSchema(cell),
+    {
+      ...call,
+      budgetChars:
+        ATTRIBUTE_RUN_CONTEXT_CHARS + instructions.length + subject.length + 2,
+      instructions,
+      subject,
+    },
+  )
+  const raw = answerRecord(
+    answered.output.kind === 'object' ? answered.output.object : undefined,
+  )
+  if (raw === null) return { call: answered, answer: null }
+  const reason = answerNotes(raw)?.reason?.trim() ?? ''
+  const dropped: Array<string> = []
+  let value: unknown = undefined
+  let refs: Array<string> = []
+  let confidence = 0
+  if (def.slug in raw) {
+    const field = answerField(raw[def.slug])
+    if (field === null)
+      dropped.push(
+        `the answer for ${def.name} was not {value, refs, confidence}`,
+      )
+    else {
+      value = field.value
+      confidence = field.confidence
+      const known = new Set(contextRefs)
+      const cited = field.refs ?? []
+      refs = cited.filter((r) => known.has(r))
+      if (refs.length < cited.length)
+        dropped.push(
+          `${String(cited.length - refs.length)} cited ref${cited.length - refs.length === 1 ? '' : 's'} not in the context`,
+        )
+    }
+  }
+  return {
+    call: answered,
+    answer: { value, refs, confidence, reason, dropped },
+  }
 })
 
 /**
- * The wanted labels that become registry proposals: trimmed, deduplicated,
- * no longer than an option label may be, and never one the person already
- * rejected for this cell — a rejection is remembered.
+ * A field with options, yes or no, or steps, run as a decision over
+ * its own options: the answer is one of them or nothing. A pick with no
+ * confidence is left out, since a proposal carries one.
  */
-const keepWanted = Effect.fn('attributeRun.keepWanted')(function* (
+const decideCell = Effect.fn('attributeRun.decide')(function* (
   cell: Cell,
-  wanted: ReadonlyArray<string>,
-  dropped: Array<string>,
-): Effect.fn.Return<Array<string>, AttributeRunQueryFailed> {
-  if (wanted.length === 0) return []
-  const rejected = new Set(
-    (yield* patchRows([cell.record.id], 'rejected')).flatMap((r) =>
-      readOptionProposals(r.rationale)
-        .filter((p) => p.slug === cell.def.slug)
-        .map((p) => p.label.toLowerCase()),
-    ),
-  )
-  const out: Array<string> = []
-  for (const label of wanted) {
-    const lower = label.toLowerCase()
-    if (out.some((l) => l.toLowerCase() === lower)) continue
-    if (label.length > OPTION_LABEL_MAX) {
-      dropped.push(`"${label.slice(0, 24)}…" is too long for an option`)
-      continue
-    }
-    if (rejected.has(lower)) {
-      dropped.push(`"${label}" was proposed as an option before and rejected`)
-      continue
-    }
-    out.push(label)
+  type: AiDecisionType,
+  items: ReadonlyArray<ContextItem>,
+  subject: string,
+  call: CellCall,
+): Effect.fn.Return<CellRead, AttributeRunFailure> {
+  const { def } = cell
+  const instructions = decisionInstructions(cell, type)
+  const opts: DecideOptions = {
+    ...call,
+    items,
+    budgetChars:
+      ATTRIBUTE_RUN_CONTEXT_CHARS + instructions.length + subject.length + 2,
+    instructions,
+    withReason: true,
   }
-  return out
+  const ids = liveOptions(def).map((o) => o.id)
+  const read = <TPick>(
+    d: Decided<DecisionShape>,
+    picks: ReadonlyArray<{ pick: TPick; confidence?: number }>,
+    toValue: (picks: ReadonlyArray<TPick>) => unknown,
+  ): CellRead => {
+    if (!d.readable) return { call: d.call, answer: null }
+    const dropped = d.dropped.map((x) =>
+      x.why === 'off-list'
+        ? `${JSON.stringify(x.value)} is not an option of ${def.name}`
+        : `${JSON.stringify(x.value)} was named twice or past the limit`,
+    )
+    const unsure = picks.find((p) => p.confidence === undefined)
+    if (picks.length === 0 || unsure !== undefined) {
+      if (unsure !== undefined)
+        dropped.push(`the answer for ${def.name} carried no confidence`)
+      return {
+        call: d.call,
+        answer: {
+          value: undefined,
+          refs: [],
+          confidence: 0,
+          reason: d.reason ?? '',
+          dropped,
+        },
+      }
+    }
+    return {
+      call: d.call,
+      answer: {
+        value: toValue(picks.map((p) => p.pick)),
+        refs: [],
+        confidence: Math.min(...picks.map((p) => p.confidence ?? 0)),
+        reason: d.reason ?? '',
+        dropped,
+      },
+    }
+  }
+  switch (type) {
+    case 'checkbox': {
+      const d = yield* decideProgram(subject, decision.yesNo, opts)
+      return read(d, d.answer === null ? [] : [d.answer], (p) => p.at(0))
+    }
+    case 'select':
+    case 'status': {
+      const d = yield* decideProgram(subject, decision.oneOf(ids), opts)
+      return read(d, d.answer === null ? [] : [d.answer], (p) => p.at(0))
+    }
+    case 'multi_select': {
+      const d = yield* decideProgram(
+        subject,
+        decision.anyOf(ids, { max: ids.length }),
+        opts,
+      )
+      return read(d, d.answer, (p) => [...p])
+    }
+    case 'rating': {
+      const steps = Array.from({ length: ratingMax(def) }, (_, i) =>
+        String(i + 1),
+      )
+      const d = yield* decideProgram(subject, decision.oneOf(steps), opts)
+      return read(d, d.answer === null ? [] : [d.answer], (p) => {
+        const step = p.at(0)
+        return step === undefined ? undefined : Number(step)
+      })
+    }
+  }
 })
 
 // ---------- the press ----------

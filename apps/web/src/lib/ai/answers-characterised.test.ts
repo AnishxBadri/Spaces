@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { answerField, answerNotes, answerRecord } from './attribute-run'
-import { readKindsAnswer } from './classify-document'
+import { decision, readDecision } from './decision'
 import { readCapTable } from './ledger-event'
 import { readProviderMeta } from './providers/meta'
 import { actionItemsOf } from './recorded-note-tasks'
-import { readSpacesAnswer } from './suggest-spaces'
-import { categoriesOf } from './summarize-email'
 import { readToolList, readToolResult, rpcMessages } from '#/lib/ask/mount'
 
 /**
@@ -40,20 +38,15 @@ table('attribute-run: the answer record', answerRecord, [
 ])
 
 table(
-  'attribute-run: the reason and new option',
+  'attribute-run: the reason',
   (input) =>
     typeof input === 'object' && input !== null && !Array.isArray(input)
       ? answerNotes(Object.fromEntries(Object.entries(input)))
       : 'not a record',
   [
     ['neither', { stage: 1 }, {}],
-    [
-      'both',
-      { reason: ' Read it ', newOption: ' Climate ', stage: 1 },
-      { reason: ' Read it ', newOption: ' Climate ' },
-    ],
+    ['a reason', { reason: ' Read it ', stage: 1 }, { reason: ' Read it ' }],
     ['a reason that is not text', { reason: 3 }, null],
-    ['a null option', { newOption: null }, null],
   ],
 )
 
@@ -80,44 +73,54 @@ table('attribute-run: one field', answerField, [
   ['a bare value', 'seed', null],
 ])
 
-table('classify-document: the kinds', (o) => readKindsAnswer(o)?.kinds ?? [], [
-  [
-    'kinds with and without confidence',
-    {
-      kinds: [
-        { kind: 'deck', confidence: 0.9 },
-        { kind: 'memo', x: 1 },
-      ],
-      reason: 'r',
-    },
-    [{ kind: 'deck', confidence: 0.9 }, { kind: 'memo' }],
-  ],
-  ['no kinds', { kinds: [] }, []],
-  ['a kinds key missing', { reason: 'r' }, []],
-  [
-    'one kind out of range',
-    { kinds: [{ kind: 'deck', confidence: 2 }, { kind: 'memo' }] },
-    [],
-  ],
-  ['a reason that is not text', { kinds: [{ kind: 'deck' }], reason: 1 }, []],
-  ['a list', [{ kind: 'deck' }], []],
-  ['nothing', undefined, []],
-])
+const KINDS = decision.anyOf(['deck', 'memo'], { max: 3 })
 
-table('suggest-spaces: the spaces', (o) => readSpacesAnswer(o)?.spaces ?? [], [
+table(
+  'a decision: the kinds a document may be',
+  (o) => readDecision(KINDS, o, true).answer,
   [
-    'spaces with and without confidence',
-    { spaces: [{ spaceId: 's1', confidence: 0 }, { spaceId: 's2' }] },
-    [{ spaceId: 's1', confidence: 0 }, { spaceId: 's2' }],
+    [
+      'kinds with and without confidence',
+      {
+        picks: [
+          { pick: 'deck', confidence: 0.9 },
+          { pick: 'memo', x: 1 },
+        ],
+        reason: 'r',
+      },
+      [{ pick: 'deck', confidence: 0.9 }, { pick: 'memo' }],
+    ],
+    ['no kinds', { picks: [] }, []],
+    ['a picks key missing', { reason: 'r' }, []],
+    [
+      'one kind out of range',
+      { picks: [{ pick: 'deck', confidence: 2 }, { pick: 'memo' }] },
+      [],
+    ],
+    ['a reason that is not text', { picks: [{ pick: 'deck' }], reason: 1 }, []],
+    ['a list', [{ pick: 'deck' }], []],
+    ['nothing', undefined, []],
   ],
-  ['a space id that is a number', { spaces: [{ spaceId: 1 }] }, []],
+)
+
+table(
+  'a decision: the spaces',
+  (o) => readDecision(decision.anyOf(['s1', 's2'], { max: 3 }), o, true).answer,
   [
-    'a confidence below zero',
-    { spaces: [{ spaceId: 's', confidence: -1 }] },
-    [],
+    [
+      'spaces with and without confidence',
+      { picks: [{ pick: 's1', confidence: 0 }, { pick: 's2' }] },
+      [{ pick: 's1', confidence: 0 }, { pick: 's2' }],
+    ],
+    ['a space id that is a number', { picks: [{ pick: 1 }] }, []],
+    [
+      'a confidence below zero',
+      { picks: [{ pick: 's1', confidence: -1 }] },
+      [],
+    ],
+    ['nothing', null, []],
   ],
-  ['nothing', null, []],
-])
+)
 
 table('ledger-event: the cap table', readCapTable, [
   ['nothing read', {}, {}],
@@ -166,17 +169,36 @@ table('ledger-event: the cap table', readCapTable, [
   ['text', 'cap table', null],
 ])
 
-table('summarize-email: the categories', categoriesOf, [
+const CATEGORIES = decision.anyOf(['pitch', 'legal', 'admin', 'intro'], {
+  max: 3,
+})
+
+table(
+  'a decision: an email’s categories',
+  (o) => {
+    const read = readDecision(CATEGORIES, o, false)
+    return read.readable ? read.answer.map((c) => c.pick) : null
+  },
   [
-    'known ones kept, deduped and capped',
-    { categories: ['pitch', 'spam', 'pitch', 'legal', 'admin', 'intro'] },
-    ['pitch', 'legal', 'admin'],
+    [
+      'known ones kept, deduped and capped',
+      {
+        picks: ['pitch', 'spam', 'pitch', 'legal', 'admin', 'intro'].map(
+          (pick) => ({ pick }),
+        ),
+      },
+      ['pitch', 'legal', 'admin'],
+    ],
+    ['none', { picks: [] }, []],
+    [
+      'a category that is not text',
+      { picks: [{ pick: 'pitch' }, { pick: 1 }] },
+      null,
+    ],
+    ['no picks key', {}, null],
+    ['nothing', undefined, null],
   ],
-  ['none', { categories: [] }, []],
-  ['a category that is not text', { categories: ['pitch', 1] }, null],
-  ['no categories key', {}, null],
-  ['nothing', undefined, null],
-])
+)
 
 table('recorded-note-tasks: the items', actionItemsOf, [
   [

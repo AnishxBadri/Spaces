@@ -52,13 +52,19 @@ type Answer = {
   reason: string
 }
 
+/** The decision's wire form of an answer: each kind as a pick. */
+const wire = ({ kinds, reason }: Answer) => ({
+  picks: kinds.map(({ kind, confidence }) => ({ pick: kind, confidence })),
+  reason,
+})
+
 function mockModel(answer: Answer) {
   return new MockLanguageModelV4({
     provider: 'mock',
     modelId: 'mock-model',
     doGenerate: () =>
       Promise.resolve({
-        content: [{ type: 'text', text: JSON.stringify(answer) }],
+        content: [{ type: 'text', text: JSON.stringify(wire(answer)) }],
         finishReason: { unified: 'stop', raw: 'stop' },
         usage: {
           inputTokens: {

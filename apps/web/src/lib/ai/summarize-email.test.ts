@@ -60,7 +60,9 @@ function mockModel() {
           {
             type: 'text',
             text: labelling
-              ? JSON.stringify({ categories: ['update', 'gossip'] })
+              ? JSON.stringify({
+                  picks: [{ pick: 'update' }, { pick: 'gossip' }],
+                })
               : `  ${SUMMARY}\n`,
           },
         ],

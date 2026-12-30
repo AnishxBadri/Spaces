@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  aiLaneFor,
   aiModesFor,
   buildAiConfig,
   optionProposalLine,
@@ -18,18 +19,13 @@ describe('the mode × type matrix', () => {
     expect(aiModesFor('multi_select')).toEqual(['classify'])
     expect(aiModesFor('status')).toEqual(['classify'])
     expect(aiModesFor('checkbox')).toEqual(['classify'])
+    expect(aiModesFor('rating')).toEqual(['classify'])
     expect(aiModesFor('number')).toEqual(['prompt'])
     expect(aiModesFor('currency')).toEqual(['prompt'])
     expect(aiModesFor('date')).toEqual(['prompt'])
     expect(aiModesFor('url')).toEqual(['research'])
     expect(aiModesFor('domain')).toEqual(['research'])
-    for (const t of [
-      'email',
-      'phone',
-      'rating',
-      'record_reference',
-      'actor_reference',
-    ])
+    for (const t of ['email', 'phone', 'record_reference', 'actor_reference'])
       expect(aiModesFor(t)).toEqual([])
   })
 
@@ -48,6 +44,26 @@ describe('the mode × type matrix', () => {
     expect(
       buildAiConfig('select', { mode: 'summarize', prompt: '' }, []).ok,
     ).toBe(false)
+  })
+
+  it('runs a field whose type has options, yes or no or steps as a decision, on classify', () => {
+    expect(aiLaneFor('number', 'prompt')).toBe('synthesize')
+    expect(aiLaneFor('rating', 'classify')).toBe('classify')
+    expect(aiLaneFor('text', 'prompt')).toBe('synthesize')
+    expect(aiLaneFor('currency', 'prompt')).toBe('synthesize')
+    expect(aiLaneFor('url', 'research')).toBe('research')
+    expect(
+      buildAiConfig('rating', { mode: 'classify', prompt: 'Rate it' }, []),
+    ).toEqual({
+      ok: true,
+      config: { mode: 'classify', prompt: 'Rate it', lane: 'classify' },
+    })
+    expect(
+      readAiConfig({
+        type: 'number',
+        options: { ai: { mode: 'prompt', prompt: '', lane: 'classify' } },
+      })?.lane,
+    ).toBe('synthesize')
   })
 
   it('reads the variables off the prompt, refusing a slug the object lacks', () => {

@@ -1,4 +1,4 @@
-import { Effect, Option, Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 import { FAILURE_LINES } from '#/lib/failures'
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import type { LanguageModel } from 'ai'
@@ -10,10 +10,7 @@ import {
 } from '@spaces/core/writes/standing/read'
 import { readSpaceTagPayload } from '@spaces/core/ai/space-tag'
 import type { SpaceTagPayload } from '@spaces/core/ai/space-tag'
-import { JSON_SCHEMA_DRAFT } from '@spaces/core/ai/schema'
-import type { JsonSchema } from '@spaces/core/ai/schema'
 import { QUEUES } from '@spaces/core/queue/names'
-import { between, finite } from '@spaces/core/attributes/registry'
 import { enqueue, jobsByKey } from '#/lib/queue'
 import { liveSpaceSql } from '#/lib/spaces/live'
 import { rejectionStands } from '@spaces/core/standing/rejection'
@@ -21,7 +18,11 @@ import type { QueuedJob } from '#/lib/queue'
 import { recordContextProgram } from '@spaces/core/writes/context/record'
 import { SimilarLaneLive } from './similar'
 import type { ContextItem } from '@spaces/core/context/types'
-import { completeMessage, completeProgram, laneTargetProgram } from './complete'
+import { completeMessage, laneTargetProgram } from './complete'
+import { decideProgram } from './decide'
+import type { Decided } from './decide'
+import { decision } from './decision'
+import type { AnyOf } from './decision'
 import { renderPrompt } from './prompt'
 import { callStep, withRun } from './run'
 import type { RunScope } from './run'
@@ -42,7 +43,7 @@ import type {
 } from './sensitivity-for'
 
 /**
- * Space-tag suggestions: "Suggest spaces" asks `complete('classify')` where a
+ * Space-tag suggestions: "Suggest spaces" asks a decision (`decideProgram`) where a
  * record belongs in the live space tree, one level at a time; each branch's
  * answer becomes a `space_tag` suggestion. Only accepting one tags the
  * record — AI tags are never silently written.
@@ -211,54 +212,6 @@ const CONTAINS_MAX = 8
 /** The answer that ends a branch at the space above the options. */
 const STAYS_HERE = 'stays here'
 
-/** The answer's shape, read leniently: the ids are checked after. */
-const answerSchema = Schema.decodeUnknownOption(
-  Schema.Struct({
-    spaces: Schema.Array(
-      Schema.Struct({
-        spaceId: Schema.String,
-        confidence: Schema.optional(Schema.Number.check(finite, between(0, 1))),
-      }),
-    ),
-    reason: Schema.optional(Schema.String),
-  }),
-)
-
-/** The model's answer, read leniently; null when it is in no shape to be read. */
-export function readSpacesAnswer(output: unknown) {
-  return Option.getOrNull(answerSchema(output))
-}
-
-function outputSchema(ids: ReadonlyArray<string>): JsonSchema {
-  return {
-    $schema: JSON_SCHEMA_DRAFT,
-    title: 'space picks',
-    type: 'object',
-    properties: {
-      spaces: {
-        type: 'array',
-        description: `The listed spaces the record belongs under, most likely first; at most ${String(PICKS_PER_LEVEL)}. Empty when none fits.`,
-        maxItems: PICKS_PER_LEVEL,
-        items: {
-          type: 'object',
-          properties: {
-            spaceId: { type: 'string', enum: [...ids] },
-            confidence: { type: 'number', minimum: 0, maximum: 1 },
-          },
-          required: ['spaceId', 'confidence'],
-          additionalProperties: false,
-        },
-      },
-      reason: {
-        type: 'string',
-        description: 'One or two sentences: what in the record placed it.',
-      },
-    },
-    required: ['spaces', 'reason'],
-    additionalProperties: false,
-  }
-}
-
 const INSTRUCTIONS = [
   'Place the record below in the fund’s space tree, one level at a time. A space is a market, sector or theme the fund tracks, and its criteria say what belongs in it. A record may sit under several spaces, or under none.',
   `Each question lists the spaces at one level. Answer with at most ${String(PICKS_PER_LEVEL)} of their ids, most likely first, each with a confidence between 0 and 1, and give a short reason. Where "${STAYS_HERE}" is listed, it means the record belongs in the space above and none of the listed spaces fits it better. Propose only what the context supports; an empty answer is right when nothing fits.`,
@@ -312,55 +265,48 @@ type Dropped = { spaceId: string; why: string }
 type LevelPick = { to: TreeSpace | null; confidence: number | undefined }
 
 /**
- * The validator for one level's answer, held to the options it was asked
- * over: an id not among them, a repeat, or a pick past the first three is
- * dropped with why, never followed and never a failure.
+ * One level's answer held to the options it was asked over: the decision
+ * already admits only those, so what is left is to say why each answer it
+ * dropped was dropped. A dropped answer is never followed and never a failure.
  */
 function keepAtLevel(
-  answers: ReadonlyArray<{ spaceId: string; confidence?: number | undefined }>,
+  answer: Pick<Decided<AnyOf<string>>, 'answer' | 'dropped'>,
   level: {
     parent: TreeSpace | null
     options: ReadonlyArray<TreeSpace>
-    staysHere: boolean
     tree: Tree
     whyNot: (s: TreeSpace) => string | null
   },
 ): { picks: Array<LevelPick>; dropped: Array<Dropped> } {
   const offered = new Map(level.options.map((o) => [o.id, o]))
-  const named = new Set<string>()
-  const picks: Array<LevelPick> = []
-  const dropped: Array<Dropped> = []
-  for (const a of answers) {
-    const here = a.spaceId === STAYS_HERE && level.staysHere
-    const found = offered.get(a.spaceId)
-    if (!here && found === undefined) {
-      // A space kept off the list because it can lead to no proposal says why.
-      const known =
-        a.spaceId === STAYS_HERE ? level.parent : level.tree.byId.get(a.spaceId)
-      const why =
-        known !== undefined && known !== null ? level.whyNot(known) : null
-      dropped.push({
-        spaceId: a.spaceId,
-        why:
-          why ?? `${JSON.stringify(a.spaceId)} is not among the spaces asked`,
-      })
-      continue
+  const nameOf = (id: string) => offered.get(id)?.label ?? `"${STAYS_HERE}"`
+  const picks = answer.answer.map((p) => ({
+    to: offered.get(p.pick) ?? null,
+    confidence: p.confidence,
+  }))
+  const dropped = answer.dropped.map((d): Dropped => {
+    switch (d.why) {
+      case 'repeat':
+        return { spaceId: d.value, why: `${nameOf(d.value)} was named twice` }
+      case 'past-max':
+        return {
+          spaceId: d.value,
+          why: `${nameOf(d.value)} is past the first ${String(PICKS_PER_LEVEL)} at its level`,
+        }
+      case 'off-list': {
+        // A space kept off the list because it can lead to no proposal says why.
+        const known =
+          d.value === STAYS_HERE ? level.parent : level.tree.byId.get(d.value)
+        const why =
+          known !== undefined && known !== null ? level.whyNot(known) : null
+        return {
+          spaceId: d.value,
+          why:
+            why ?? `${JSON.stringify(d.value)} is not among the spaces asked`,
+        }
+      }
     }
-    const name = found === undefined ? `"${STAYS_HERE}"` : found.label
-    if (named.has(a.spaceId)) {
-      dropped.push({ spaceId: a.spaceId, why: `${name} was named twice` })
-      continue
-    }
-    named.add(a.spaceId)
-    if (picks.length >= PICKS_PER_LEVEL) {
-      dropped.push({
-        spaceId: a.spaceId,
-        why: `${name} is past the first ${String(PICKS_PER_LEVEL)} at its level`,
-      })
-      continue
-    }
-    picks.push({ to: found ?? null, confidence: a.confidence })
-  }
+  })
   return { picks, dropped }
 }
 
@@ -612,29 +558,32 @@ const suggestSpacesInRun = Effect.fn('suggestSpaces.inRun')(function* (
     subject: string,
     ids: ReadonlyArray<string>,
   ) {
-    const answered = yield* completeProgram('classify', [], outputSchema(ids), {
-      caller: { type: 'user', id: input.userId },
-      sensitivity: sensitivity.sensitivity,
-      ...(sensitivity.sensitivity === 'sensitive'
-        ? { via: sensitivity.via }
-        : {}),
-      // The instructions, the shared context and the whole subject: neither
-      // the context, already cut to its share, nor a level is cut again.
-      budgetChars: INSTRUCTIONS.length + 2 + shared.length + subject.length + 1,
-      instructions: INSTRUCTIONS,
-      shared,
+    const decided = yield* decideProgram(
       subject,
-      ...(input.model === undefined ? {} : { model: input.model }),
-      ...(input.jobRunId === undefined ? {} : { jobRunId: input.jobRunId }),
-      runId,
-    })
+      decision.anyOf(ids, { max: PICKS_PER_LEVEL }),
+      {
+        caller: { type: 'user', id: input.userId },
+        sensitivity: sensitivity.sensitivity,
+        ...(sensitivity.sensitivity === 'sensitive'
+          ? { via: sensitivity.via }
+          : {}),
+        // The instructions, the shared context and the whole subject: neither
+        // the context, already cut to its share, nor a level is cut again.
+        budgetChars:
+          INSTRUCTIONS.length + 2 + shared.length + subject.length + 1,
+        instructions: INSTRUCTIONS,
+        shared,
+        withReason: true,
+        ...(input.model === undefined ? {} : { model: input.model }),
+        ...(input.jobRunId === undefined ? {} : { jobRunId: input.jobRunId }),
+        runId,
+      },
+    )
     yield* run.step({
-      ...callStep('classify', refs, answered, null, input.jobRunId),
+      ...callStep('classify', refs, decided.call, null, input.jobRunId),
       ...batch,
     })
-    return readSpacesAnswer(
-      answered.output.kind === 'object' ? answered.output.object : undefined,
-    )
+    return decided
   })
 
   // Breadth first, so every branch gets its next level before any gets two
@@ -659,16 +608,9 @@ const suggestSpacesInRun = Effect.fn('suggestSpaces.inRun')(function* (
       question(record.name, b.path, options, tree, staysHere),
       [...options.map((o) => o.id), ...(staysHere ? [STAYS_HERE] : [])],
     )
-    if (parent === null) readable = answer !== null
-    const said = answer?.reason?.trim()
-    const reason = said === undefined || said === '' ? undefined : said
-    const level = keepAtLevel(answer?.spaces ?? [], {
-      parent,
-      options,
-      staysHere,
-      tree,
-      whyNot,
-    })
+    if (parent === null) readable = answer.readable
+    const reason = answer.reason
+    const level = keepAtLevel(answer, { parent, options, tree, whyNot })
     dropped.push(...level.dropped)
     const deeper = level.picks.flatMap((p) =>
       p.to === null ? [] : [{ to: p.to, confidence: p.confidence }],

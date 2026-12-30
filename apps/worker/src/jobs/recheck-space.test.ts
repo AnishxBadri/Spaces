@@ -49,6 +49,9 @@ const DECIDER = { type: 'user', id: USER } as const
 
 type Answer = { belongs: boolean; confidence: number; reason: string }
 
+/** The decision's wire form of an answer: yes or no as the pick. */
+const wire = ({ belongs, ...rest }: Answer) => ({ pick: belongs, ...rest })
+
 /** A model answering each call from the record its question names. */
 function answering(answerFor: (asked: string) => Answer) {
   return new MockLanguageModelV4({
@@ -60,8 +63,12 @@ function answering(answerFor: (asked: string) => Answer) {
           {
             type: 'text',
             text: JSON.stringify(
-              answerFor(
-                JSON.stringify(options.prompt.filter((m) => m.role === 'user')),
+              wire(
+                answerFor(
+                  JSON.stringify(
+                    options.prompt.filter((m) => m.role === 'user'),
+                  ),
+                ),
               ),
             ),
           },

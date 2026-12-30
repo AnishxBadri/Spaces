@@ -14,7 +14,11 @@ import {
   suggestion,
   workspace,
 } from '@spaces/db/schema'
-import { readOptionProposals } from '@spaces/core/ai/attribute-ai'
+import {
+  optionProposalLine,
+  readOptionProposals,
+} from '@spaces/core/ai/attribute-ai'
+import { proposeProgram } from '@spaces/core/writes/suggestions/propose'
 import { QUEUES } from '@spaces/core/queue/names'
 import { FIXTURE_ACTOR } from '../../vitest.seed'
 import { enqueued } from '#web/test/queue-stub'
@@ -26,9 +30,8 @@ import {
   cellKey,
   openCellProposalsProgram,
   pressAttributeRunProgram,
-  splitClassifyValue,
 } from '#web/lib/ai/attribute-run'
-import { acceptProgram, rejectProgram } from '#web/lib/ai/propose'
+import { acceptProgram } from '#web/lib/ai/propose'
 import { setAiRouteProgram } from '#web/lib/ai/route'
 import {
   createObjectProgram,
@@ -404,35 +407,128 @@ describe('one cell on a custom object', () => {
   })
 })
 
-describe('classify — a new option is a registry proposal', () => {
-  it('an off-registry option is never a value and never a silent option; Add option goes through the option-list edit', async () => {
+/** The schema a call was held to, as the model was handed it. */
+const schemaOf = (model: MockLanguageModelV4) => {
+  const format = model.doGenerateCalls.at(0)?.responseFormat
+  return format?.type === 'json' ? format.schema : undefined
+}
+
+const optionIds = async (attributeId: string) =>
+  (await db.select().from(attribute).where(eq(attribute.id, attributeId)))
+    .at(0)
+    ?.options.options?.map((o) => o.id) ?? []
+
+describe('a field with options runs as a decision over them', () => {
+  it('a select AI field proposes only one of its own options', async () => {
     await routeLanes()
     await configure(strategy, { mode: 'classify', prompt: '' })
-    const { result } = await run(fund, strategy, (refs) => ({
-      strategy: { value: 'Secondaries', refs, confidence: 0.6 },
+    const ids = await optionIds(strategy)
+    expect(ids).toHaveLength(2)
+
+    // Off the list: never a value, never a new option, one line why.
+    const off = await run(fund, strategy, () => ({
+      pick: 'Secondaries',
+      confidence: 0.6,
       reason: 'It buys LP stakes.',
     }))
-    expect(result.proposedOptions).toEqual(['Secondaries'])
+    expect(Reflect.get(schemaOf(off.model) ?? {}, 'properties')).toMatchObject({
+      pick: { type: 'string', enum: ids },
+    })
+    expect(off.result.suggestions).toEqual([])
+    expect(off.result.skipped).toContain(
+      '"Secondaries" is not an option of Strategy',
+    )
+    expect(await patchesOf(fund)).toEqual([])
+
+    // One of its own: proposed, with the reason beside it.
+    const venture = ids[0]
+    const on = await run(fund, strategy, () => ({
+      pick: venture,
+      confidence: 0.8,
+      reason: 'A seed-stage venture fund.',
+    }))
+    expect(on.result.skipped).toBeNull()
     const rows = await patchesOf(fund)
     expect(rows).toHaveLength(1)
-    const proposal = rows[0]
-    // No value in the patch, the option named in the rationale.
-    expect(proposal.payload).toEqual({})
+    expect(rows[0].payload).toMatchObject({
+      strategy: { value: venture, confidence: 0.8 },
+    })
+    expect(rows[0].rationale).toContain('A seed-stage venture fund.')
+  })
+
+  it('a rating picks one of its steps, a checkbox yes or no', async () => {
+    await routeLanes()
+    const make = (name: string, type: 'rating' | 'checkbox') =>
+      Effect.runPromise(
+        createAttributeProgram({
+          objectId: fundObject,
+          name,
+          type,
+          createdBy: USER,
+        }),
+      ).then((a) => a.id)
+    const conviction = await make('Conviction', 'rating')
+    const leads = await make('Leads', 'checkbox')
+    await configure(conviction, { mode: 'classify', prompt: '' })
+    await configure(leads, { mode: 'classify', prompt: '' })
+
+    const rated = await run(fund, conviction, () => ({
+      pick: '4',
+      confidence: 0.7,
+      reason: 'r',
+    }))
+    expect(
+      Reflect.get(schemaOf(rated.model) ?? {}, 'properties'),
+    ).toMatchObject({ pick: { enum: ['1', '2', '3', '4', '5'] } })
+    expect(rated.result.suggestions[0].payload).toMatchObject({
+      conviction: { value: 4 },
+    })
+
+    const ticked = await run(fund, leads, () => ({
+      pick: true,
+      confidence: 0.9,
+      reason: 'r',
+    }))
+    expect(ticked.result.suggestions[0].payload).toMatchObject({
+      leads: { value: true },
+    })
+
+    // Both went to the classify lane.
+    for (const id of [conviction, leads])
+      expect(
+        (
+          await db
+            .select({ options: attribute.options })
+            .from(attribute)
+            .where(eq(attribute.id, id))
+        ).at(0)?.options.ai?.lane,
+      ).toBe('classify')
+  })
+
+  it('an option proposal written before still adds its option from Review', async () => {
+    await routeLanes()
+    await configure(strategy, { mode: 'classify', prompt: '' })
+    const proposal = await Effect.runPromise(
+      proposeProgram({
+        entityId: fund,
+        kind: 'attribute_patch',
+        payload: {},
+        rationale: optionProposalLine({
+          slug: 'strategy',
+          name: 'Strategy',
+          label: 'Secondaries',
+        }),
+        refs: [],
+        proposedBy: ME,
+      }),
+    )
     expect(readOptionProposals(proposal.rationale)).toEqual([
       { slug: 'strategy', name: 'Strategy', label: 'Secondaries' },
-    ])
-    const before = (
-      await db.select().from(attribute).where(eq(attribute.id, strategy))
-    ).at(0)
-    expect(before?.options.options?.map((o) => o.label)).toEqual([
-      'Venture',
-      'Buyout',
     ])
     // The cell reads proposed on the registry proposal too.
     expect(await Effect.runPromise(openCellProposalsProgram([fund]))).toEqual([
       { entityId: fund, slug: 'strategy' },
     ])
-
     const added = await Effect.runPromise(
       addProposedOptionProgram(proposal.id, 'Secondaries', USER),
     )
@@ -454,66 +550,6 @@ describe('classify — a new option is a registry proposal', () => {
     ).at(0)
     expect(closed?.status).toBe('accepted')
     expect(closed?.decidedBy).toBe(USER)
-
-    // The cell is free again, and the new option is now vocabulary.
-    const second = await run(fund, strategy, (refs) => ({
-      strategy: { value: 'secondaries', refs, confidence: 0.8 },
-      reason: 'It buys LP stakes.',
-    }))
-    expect(second.result.proposedOptions).toEqual([])
-    expect(second.result.suggestions).toHaveLength(1)
-    expect(second.result.suggestions[0].payload).toMatchObject({
-      strategy: { value: 'secondaries' },
-    })
-  })
-
-  it('a rejected option is not proposed again for that cell', async () => {
-    await routeLanes()
-    await configure(strategy, { mode: 'classify', prompt: '' })
-    const first = await run(fund, strategy, () => ({
-      newOption: 'Growth',
-      reason: 'x',
-    }))
-    expect(first.result.proposedOptions).toEqual(['Growth'])
-    await Effect.runPromise(
-      rejectProgram(first.result.suggestions[0].id, DECIDER),
-    )
-    const second = await run(fund, strategy, () => ({
-      newOption: 'growth',
-      reason: 'y',
-    }))
-    expect(second.result.suggestions).toEqual([])
-    expect(second.result.skipped).toContain('rejected')
-  })
-
-  it('splitClassifyValue is the rule, pure', () => {
-    const def = {
-      name: 'Stage',
-      type: 'multi_select' as const,
-      options: {
-        options: [
-          { id: 'seed', label: 'Seed' },
-          { id: 'a', label: 'Series A' },
-          { id: 'old', label: 'Old', archived: true },
-        ],
-      },
-    }
-    expect(
-      splitClassifyValue(def, ['seed', 'Series A', 'old', 'Pre-seed', 'seed']),
-    ).toEqual({
-      value: ['seed', 'a'],
-      wanted: ['Pre-seed'],
-      dropped: ['Old is an archived option of Stage'],
-    })
-    expect(splitClassifyValue({ ...def, type: 'select' }, 'Growth')).toEqual({
-      wanted: ['Growth'],
-      dropped: [],
-    })
-    expect(splitClassifyValue({ ...def, type: 'checkbox' }, true)).toEqual({
-      value: true,
-      wanted: [],
-      dropped: [],
-    })
   })
 })
 

@@ -1,4 +1,4 @@
-import { Effect, Option, Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 import { FAILURE_LINES } from '#/lib/failures'
 import { and, eq } from 'drizzle-orm'
 import type { LanguageModel } from 'ai'
@@ -6,11 +6,10 @@ import { db } from '@spaces/db'
 import { document, documentKind, entity, suggestion } from '@spaces/db/schema'
 import { DOCUMENT_KIND_LABELS } from '@spaces/core/documents'
 import type { DocumentKindPayload } from '@spaces/core/ai/document-kind'
-import { JSON_SCHEMA_DRAFT } from '@spaces/core/ai/schema'
-import type { JsonSchema } from '@spaces/core/ai/schema'
 import { ref } from '@spaces/core/context/ref'
-import { between, finite } from '@spaces/core/attributes/registry'
-import { completeMessage, completeProgram } from './complete'
+import { completeMessage } from './complete'
+import { decideProgram } from './decide'
+import { decision } from './decision'
 import { callStep, suggestionOutputRef, withRun } from './run'
 import type { RunScope } from './run'
 import type { CompleteFailure } from './complete'
@@ -53,9 +52,6 @@ const classifiable = (k: SchemaKind): k is ClassifiableKind => k !== 'other'
 /** What the model may answer: the schema's kinds, `other` removed. */
 export const CLASSIFY_OPTIONS: ReadonlyArray<ClassifiableKind> =
   documentKind.enumValues.filter(classifiable)
-
-const isOption = (k: string): k is ClassifiableKind =>
-  CLASSIFY_OPTIONS.some((o) => o === k)
 
 export class ClassifyQueryFailed extends Schema.TaggedError<ClassifyQueryFailed>()(
   'ClassifyQueryFailed',
@@ -113,54 +109,8 @@ export type ClassifyResult =
   | { status: 'proposed'; suggestion: Suggestion }
   | { status: 'skipped'; reason: string }
 
-/** The answer's shape, read leniently: the options are checked after. */
-const answerSchema = Schema.decodeUnknownOption(
-  Schema.Struct({
-    kinds: Schema.Array(
-      Schema.Struct({
-        kind: Schema.String,
-        confidence: Schema.optional(Schema.Number.check(finite, between(0, 1))),
-      }),
-    ),
-    reason: Schema.optional(Schema.String),
-  }),
-)
-
-/** The model's answer, read leniently; null when it is in no shape to be read. */
-export function readKindsAnswer(output: unknown) {
-  return Option.getOrNull(answerSchema(output))
-}
-
-function outputSchema(): JsonSchema {
-  return {
-    $schema: JSON_SCHEMA_DRAFT,
-    title: 'document kind',
-    type: 'object',
-    properties: {
-      kinds: {
-        type: 'array',
-        description: 'Most likely first; one to three.',
-        minItems: 1,
-        maxItems: 3,
-        items: {
-          type: 'object',
-          properties: {
-            kind: { type: 'string', enum: [...CLASSIFY_OPTIONS] },
-            confidence: { type: 'number', minimum: 0, maximum: 1 },
-          },
-          required: ['kind', 'confidence'],
-          additionalProperties: false,
-        },
-      },
-      reason: {
-        type: 'string',
-        description: 'One sentence: what in the text gave it away.',
-      },
-    },
-    required: ['kinds', 'reason'],
-    additionalProperties: false,
-  }
-}
+/** One to three kinds, most likely first; the first one left is proposed. */
+const KINDS = decision.anyOf(CLASSIFY_OPTIONS, { min: 1, max: 3 })
 
 const INSTRUCTIONS = [
   'Classify the document named last by what kind of document it is.',
@@ -238,9 +188,8 @@ const classifyInRun = Effect.fn('classifyDocument.inRun')(function* (
   const filename = doc.filename ?? doc.name
   const sensitivity = yield* sensitivityFor(documentId)
   const runId = yield* run.id
-  const answered = yield* completeProgram(
-    'classify',
-    [
+  const decided = yield* decideProgram(SUBJECT(filename), KINDS, {
+    items: [
       {
         ref: ref.doc(documentId, 0),
         kind: 'doc_chunk',
@@ -249,23 +198,21 @@ const classifyInRun = Effect.fn('classifyDocument.inRun')(function* (
         at: doc.createdAt.toISOString(),
       },
     ],
-    outputSchema(),
-    {
-      // Nobody pressed anything: the lane runs off the extraction, as the
-      // workspace, on the workspace's key.
-      caller: { type: 'system' },
-      sensitivity: sensitivity.sensitivity,
-      ...(sensitivity.sensitivity === 'sensitive'
-        ? { via: sensitivity.via }
-        : {}),
-      budgetChars: CLASSIFY_BUDGET_CHARS,
-      instructions: INSTRUCTIONS,
-      subject: SUBJECT(filename),
-      ...(input.model === undefined ? {} : { model: input.model }),
-      ...(input.jobRunId === undefined ? {} : { jobRunId: input.jobRunId }),
-      runId,
-    },
-  )
+    // Nobody pressed anything: the lane runs off the extraction, as the
+    // workspace, on the workspace's key.
+    caller: { type: 'system' },
+    sensitivity: sensitivity.sensitivity,
+    ...(sensitivity.sensitivity === 'sensitive'
+      ? { via: sensitivity.via }
+      : {}),
+    budgetChars: CLASSIFY_BUDGET_CHARS,
+    instructions: INSTRUCTIONS,
+    withReason: true,
+    ...(input.model === undefined ? {} : { model: input.model }),
+    ...(input.jobRunId === undefined ? {} : { jobRunId: input.jobRunId }),
+    runId,
+  })
+  const answered = decided.call
   const step = (outputRef: string | null) =>
     run.step(
       callStep(
@@ -277,22 +224,16 @@ const classifyInRun = Effect.fn('classifyDocument.inRun')(function* (
       ),
     )
 
-  const parsed = readKindsAnswer(
-    answered.output.kind === 'object' ? answered.output.object : undefined,
-  )
-  const answers = parsed?.kinds ?? []
-  const dropped: Array<string> = []
-  let pick: DocumentKindPayload | null = null
-  for (const a of answers) {
-    if (!isOption(a.kind)) {
-      dropped.push(a.kind)
-      continue
-    }
-    pick ??=
-      a.confidence === undefined
-        ? { kind: a.kind }
-        : { kind: a.kind, confidence: a.confidence }
-  }
+  const first = decided.answer.at(0)
+  const pick: DocumentKindPayload | null =
+    first === undefined
+      ? null
+      : first.confidence === undefined
+        ? { kind: first.pick }
+        : { kind: first.pick, confidence: first.confidence }
+  const dropped = decided.dropped
+    .filter((d) => d.why === 'off-list')
+    .map((d) => d.value)
   const droppedLine =
     dropped.length === 0
       ? null
@@ -303,7 +244,7 @@ const classifyInRun = Effect.fn('classifyDocument.inRun')(function* (
     return {
       status: 'skipped',
       reason: [
-        parsed !== null
+        decided.readable
           ? 'The model named no kind it may propose'
           : 'The model answered in no shape a kind can be read from',
         droppedLine,
@@ -313,10 +254,10 @@ const classifyInRun = Effect.fn('classifyDocument.inRun')(function* (
     }
   }
 
-  const reason = parsed?.reason?.trim()
+  const reason = decided.reason
   const rationale = [
     `Read from the first ${String(head.length)} characters of ${filename}: this looks like ${articled(DOCUMENT_KIND_LABELS[pick.kind])}.`,
-    reason === undefined || reason === '' ? null : reason,
+    reason ?? null,
     droppedLine,
     'Accepting sets the document’s kind; nothing else runs.',
   ]

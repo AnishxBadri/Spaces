@@ -326,7 +326,7 @@ describe('Suggest spaces — the mandate in the system part every level shares',
     })
     const company = await aCompany('Heatco')
     await noteOn(company, 'Heatco sells heat pumps.')
-    const m = model(JSON.stringify({ spaces: [], reason: 'Nothing fits.' }))
+    const m = model(JSON.stringify({ picks: [], reason: 'Nothing fits.' }))
     const ask = () =>
       Effect.runPromise(
         suggestSpacesProgram({ entityId: company, userId: USER, model: m }),

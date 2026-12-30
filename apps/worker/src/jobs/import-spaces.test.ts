@@ -59,6 +59,15 @@ type Answer = {
   reason: string
 }
 
+/** The decision's wire form of an answer: each space id as a pick. */
+const wire = ({ spaces, reason }: Answer) => ({
+  picks: spaces.map(({ spaceId, confidence }) => ({
+    pick: spaceId,
+    confidence,
+  })),
+  reason,
+})
+
 /** A model answering each call from the record its question names. */
 function answering(answerFor: (asked: string) => Answer) {
   return new MockLanguageModelV4({
@@ -69,7 +78,9 @@ function answering(answerFor: (asked: string) => Answer) {
         content: [
           {
             type: 'text',
-            text: JSON.stringify(answerFor(JSON.stringify(options.prompt))),
+            text: JSON.stringify(
+              wire(answerFor(JSON.stringify(options.prompt))),
+            ),
           },
         ],
         finishReason: { unified: 'stop', raw: 'stop' },

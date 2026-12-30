@@ -53,6 +53,15 @@ type Answer = {
 
 const NONE: Answer = { spaces: [], reason: 'Nothing here fits.' }
 
+/** The decision's wire form of an answer: each space id as a pick. */
+const wire = ({ spaces, reason }: Answer) => ({
+  picks: spaces.map(({ spaceId, confidence }) => ({
+    pick: spaceId,
+    confidence,
+  })),
+  reason,
+})
+
 /** A model that answers each call from its user part: the level's question. */
 function walkModel(answerFor: (asked: string) => Answer) {
   return new MockLanguageModelV4({
@@ -64,8 +73,12 @@ function walkModel(answerFor: (asked: string) => Answer) {
           {
             type: 'text',
             text: JSON.stringify(
-              answerFor(
-                JSON.stringify(options.prompt.filter((m) => m.role === 'user')),
+              wire(
+                answerFor(
+                  JSON.stringify(
+                    options.prompt.filter((m) => m.role === 'user'),
+                  ),
+                ),
               ),
             ),
           },

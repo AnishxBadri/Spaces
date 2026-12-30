@@ -1,4 +1,4 @@
-import { Effect, Option, Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 import { FAILURE_LINES } from '#/lib/failures'
 import { and, asc, desc, eq, inArray, isNull, like, ne, sql } from 'drizzle-orm'
 import type { LanguageModel } from 'ai'
@@ -11,11 +11,8 @@ import {
   liveCriteria,
 } from '@spaces/core/writes/standing/read'
 import type { ContextItem } from '@spaces/core/context/types'
-import { JSON_SCHEMA_DRAFT } from '@spaces/core/ai/schema'
-import type { JsonSchema } from '@spaces/core/ai/schema'
 import type { SpaceTagPayload } from '@spaces/core/ai/space-tag'
 import type { SpaceUntagPayload } from '@spaces/core/ai/space-untag'
-import { between, finite } from '@spaces/core/attributes/registry'
 import { QUEUES } from '@spaces/core/queue/names'
 import { recordContextProgram } from '@spaces/core/writes/context/record'
 import { proposeProgram } from '@spaces/core/writes/suggestions/propose'
@@ -33,7 +30,9 @@ import type {
   RecheckQuestion,
 } from '#/lib/spaces/recheck'
 import { capMessage } from './caps'
-import { completeMessage, completeProgram, laneTargetProgram } from './complete'
+import { completeMessage, laneTargetProgram } from './complete'
+import { decideProgram } from './decide'
+import { decision } from './decision'
 import type { CompleteFailure } from './complete'
 import { renderPrompt } from './prompt'
 import { suggestionMessage } from './propose'
@@ -300,38 +299,6 @@ export const recheckOfferProgram = Effect.fn('recheckOffer')(function* (
 const questionMark = (subject: { question: RecheckQuestion }) =>
   subject.question === 'still' ? { question: 'still' as const } : {}
 
-const answerSchema = Schema.decodeUnknownOption(
-  Schema.Struct({
-    belongs: Schema.Boolean,
-    confidence: Schema.optional(Schema.Number.check(finite, between(0, 1))),
-    reason: Schema.optional(Schema.String),
-  }),
-)
-
-/** The model's answer, or null when it is in no shape to be read. */
-export function readRecheckAnswer(output: unknown) {
-  return Option.getOrNull(answerSchema(output))
-}
-
-const OUTPUT_SCHEMA: JsonSchema = {
-  $schema: JSON_SCHEMA_DRAFT,
-  title: 'space fit',
-  type: 'object',
-  properties: {
-    belongs: {
-      type: 'boolean',
-      description: 'Whether the record belongs in the space.',
-    },
-    confidence: { type: 'number', minimum: 0, maximum: 1 },
-    reason: {
-      type: 'string',
-      description: 'One or two sentences: what in the record decided it.',
-    },
-  },
-  required: ['belongs', 'confidence', 'reason'],
-  additionalProperties: false,
-}
-
 const INSTRUCTIONS = [
   'Decide whether the record below belongs in one space of the fund’s space tree. A space is a market, sector or theme the fund tracks; its criteria say what belongs in it, and a space sits inside the spaces above it, so their criteria hold too.',
   'Judge it only against the criteria shown. Answer whether it belongs, with a confidence between 0 and 1 and a short reason.',
@@ -545,7 +512,7 @@ export const recheckSpaceProgram = Effect.fn('recheckSpace')(function* (
     ]
       .filter((part) => part !== '')
       .join('\n\n')
-    const answered = yield* completeProgram('classify', [], OUTPUT_SCHEMA, {
+    const decided = yield* decideProgram(question, decision.yesNo, {
       caller: { type: 'user', id: input.userId },
       sensitivity: sensitivity.sensitivity,
       ...(sensitivity.sensitivity === 'sensitive'
@@ -555,14 +522,13 @@ export const recheckSpaceProgram = Effect.fn('recheckSpace')(function* (
         INSTRUCTIONS.length + 2 + shared.length + question.length + 1,
       instructions: INSTRUCTIONS,
       shared,
-      subject: question,
+      withReason: true,
       ...(input.model === undefined ? {} : { model: input.model }),
       ...(input.jobRunId === undefined ? {} : { jobRunId: input.jobRunId }),
       runId,
     })
-    const answer = readRecheckAnswer(
-      answered.output.kind === 'object' ? answered.output.object : undefined,
-    )
+    const answered = decided.call
+    const answer = decided.answer
     const step = (outputRef: string | null) => ({
       ...callStep(
         'classify',
@@ -574,7 +540,7 @@ export const recheckSpaceProgram = Effect.fn('recheckSpace')(function* (
       subject: subject.id,
       ...questionMark(subject),
     })
-    const said = answer?.reason?.trim() ?? ''
+    const said = decided.reason ?? ''
     const confidence =
       answer?.confidence === undefined ? {} : { confidence: answer.confidence }
     const origin = {
@@ -584,7 +550,7 @@ export const recheckSpaceProgram = Effect.fn('recheckSpace')(function* (
     }
     if (subject.question === 'still') {
       // An answer that does not read never proposes a removal.
-      if (answer === null || answer.belongs) {
+      if (answer === null || answer.pick) {
         yield* addStepProgram(runId, step(null))
         return 'no'
       }
@@ -611,7 +577,7 @@ export const recheckSpaceProgram = Effect.fn('recheckSpace')(function* (
       yield* addStepProgram(runId, step(`suggestion:${proposed.id}`))
       return 'yes'
     }
-    if (answer === null || !answer.belongs) {
+    if (answer === null || !answer.pick) {
       yield* addStepProgram(runId, step(null))
       return 'no'
     }

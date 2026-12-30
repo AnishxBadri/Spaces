@@ -29,17 +29,17 @@ export type AiAttributeLane = AiAttributeConfig['lane']
 
 /**
  * Which types each mode can write. `classify` picks from a vocabulary the
- * type already has (options, or yes/no); `summarize` writes prose; `prompt`
- * answers in the type's own write shape; `research` brings back a line of
- * text or a link. Every other type — email, phone, rating, the two
- * references — holds no mode: a model does not assign an owner, dial a
- * number or claim a record from a cell.
+ * type already has (options, yes/no, or a rating's steps); `summarize`
+ * writes prose; `prompt` answers in the type's own write shape; `research`
+ * brings back a line of text or a link. Every other type — email, phone,
+ * the two references — holds no mode: a model does not assign an owner,
+ * dial a number or claim a record from a cell.
  */
 export const AI_MODE_TYPES: Record<
   AiAttributeMode,
   ReadonlyArray<AttributeType>
 > = {
-  classify: ['select', 'multi_select', 'status', 'checkbox'],
+  classify: ['select', 'multi_select', 'status', 'checkbox', 'rating'],
   summarize: ['text'],
   prompt: ['text', 'number', 'currency', 'date'],
   research: ['text', 'url', 'domain'],
@@ -51,6 +51,33 @@ export const AI_MODE_LANE: Record<AiAttributeMode, AiAttributeLane> = {
   summarize: 'synthesize',
   prompt: 'synthesize',
   research: 'research',
+}
+
+/**
+ * The types whose AI run is a decision over the field's own options (its
+ * select options, yes or no, a rating's steps), whatever the mode; every
+ * other type's run writes. A decision runs on the `classify` lane.
+ */
+export const AI_DECISION_TYPES = [
+  'checkbox',
+  'select',
+  'multi_select',
+  'status',
+  'rating',
+] as const satisfies ReadonlyArray<AttributeType>
+
+export type AiDecisionType = (typeof AI_DECISION_TYPES)[number]
+
+export function aiDecisionType(type: string): AiDecisionType | null {
+  return AI_DECISION_TYPES.find((t) => t === type) ?? null
+}
+
+/** The lane a field's run takes: a decision's is `classify`, else its mode's. */
+export function aiLaneFor(
+  type: string,
+  mode: AiAttributeMode,
+): AiAttributeLane {
+  return aiDecisionType(type) === null ? AI_MODE_LANE[mode] : 'classify'
 }
 
 export const AI_MODE_LABEL: Record<AiAttributeMode, string> = {
@@ -122,13 +149,14 @@ export function readAiConfig(def: {
   if (!parsed.success) return null
   if (!aiModeFits(parsed.data.mode, def.type)) return null
   const { mode, prompt, variables } = parsed.data
+  const lane = aiLaneFor(def.type, mode)
   return variables === undefined
-    ? { mode, prompt, lane: AI_MODE_LANE[mode] }
-    : { mode, prompt, variables, lane: AI_MODE_LANE[mode] }
+    ? { mode, prompt, lane }
+    : { mode, prompt, variables, lane }
 }
 
 /**
- * Input → the stored config: the lane written from the mode and the
+ * Input → the stored config: the lane written from the type and mode, and the
  * variables read off the prompt against the slugs the object has, so
  * neither is a second opinion that could disagree. Null with a reason when
  * the type cannot hold the mode.
@@ -154,7 +182,7 @@ export function buildAiConfig(
   const config: AiAttributeConfig = {
     mode: input.mode,
     prompt: input.prompt,
-    lane: AI_MODE_LANE[input.mode],
+    lane: aiLaneFor(type, input.mode),
   }
   return named.length > 0
     ? { ok: true, config: { ...config, variables: named } }
@@ -207,6 +235,3 @@ function safeJson(json: string): unknown {
     return null
   }
 }
-
-/** The longest option label the option-list edit accepts. */
-export const OPTION_LABEL_MAX = 60

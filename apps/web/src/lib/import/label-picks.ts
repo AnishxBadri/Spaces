@@ -1,23 +1,21 @@
-import { Effect, Option, Schema } from 'effect'
+import { Effect } from 'effect'
 import { and, asc, eq, isNull, sql } from 'drizzle-orm'
 import type { LanguageModel } from 'ai'
 import { db } from '@spaces/db'
 import { entity, space } from '@spaces/db/schema'
 import { liveCriteria } from '@spaces/core/writes/standing/read'
-import { JSON_SCHEMA_DRAFT } from '@spaces/core/ai/schema'
-import type { JsonSchema } from '@spaces/core/ai/schema'
-import { between, finite } from '@spaces/core/attributes/registry'
 import { PICK_CONFIDENCE } from '@spaces/core/import/spaces'
 import type {
   SpaceLabelCount,
   SpaceLabelPick,
 } from '@spaces/core/import/spaces'
 import { liveSpaceSql } from '#/lib/spaces/live'
-import { completeProgram } from '#/lib/ai/complete'
+import { decideProgram } from '#/lib/ai/decide'
+import { decision } from '#/lib/ai/decision'
 import { ImportFailed } from './stage'
 
 /**
- * The AI's picks for a `spaces` column's labels: one `classify` call over
+ * The AI's picks for a `spaces` column's labels: one decision call over
  * the labels no space's name matched, with the map of the tree, answered
  * with a space or nothing for each label and a confidence.
  * - Labels are not records, so the call carries no record's sensitivity;
@@ -107,63 +105,21 @@ function mapLines(spaces: ReadonlyArray<LabelMapSpace>): string {
   ].join('\n')
 }
 
-function outputSchema(ids: ReadonlyArray<string>, count: number): JsonSchema {
-  return {
-    $schema: JSON_SCHEMA_DRAFT,
-    title: 'label spaces',
-    type: 'object',
-    properties: {
-      labels: {
-        type: 'array',
-        description: 'One answer per numbered label.',
-        items: {
-          type: 'object',
-          properties: {
-            n: { type: 'integer', minimum: 1, maximum: count },
-            spaceId: { type: 'string', enum: [...ids, NONE] },
-            confidence: { type: 'number', minimum: 0, maximum: 1 },
-          },
-          required: ['n', 'spaceId', 'confidence'],
-          additionalProperties: false,
-        },
-      },
-    },
-    required: ['labels'],
-    additionalProperties: false,
-  }
-}
-
-/** The answer's shape, read leniently: numbers and ids are checked after. */
-const answerSchema = Schema.decodeUnknownOption(
-  Schema.Struct({
-    labels: Schema.Array(
-      Schema.Struct({
-        n: Schema.Number,
-        spaceId: Schema.String,
-        confidence: Schema.Number.check(finite, between(0, 1)),
-      }),
-    ),
-  }),
-)
-
 /**
  * The model's answer as picks by label key: confident, on the map, the
  * first answer for a label. Anything else is dropped.
  */
-function readLabelPicks(
-  output: unknown,
+function labelPicks(
+  answers: ReadonlyArray<{ n: number; pick: string; confidence?: number }>,
   asked: ReadonlyArray<Pick<SpaceLabelCount, 'key'>>,
-  ids: ReadonlySet<string>,
 ): Record<string, SpaceLabelPick> {
-  const answer = Option.getOrNull(answerSchema(output))
-  if (answer === null) return {}
   const out: Record<string, SpaceLabelPick> = {}
-  for (const a of answer.labels) {
-    const label = Number.isInteger(a.n) ? asked.at(a.n - 1) : undefined
-    if (a.n < 1 || label === undefined || Object.hasOwn(out, label.key))
-      continue
-    if (!ids.has(a.spaceId) || a.confidence < PICK_CONFIDENCE) continue
-    out[label.key] = { spaceId: a.spaceId, confidence: a.confidence }
+  for (const a of answers) {
+    const label = asked.at(a.n - 1)
+    if (label === undefined || Object.hasOwn(out, label.key)) continue
+    if (a.pick === NONE || a.confidence === undefined) continue
+    if (a.confidence < PICK_CONFIDENCE) continue
+    out[label.key] = { spaceId: a.pick, confidence: a.confidence }
   }
   return out
 }
@@ -189,31 +145,22 @@ const askProgram = Effect.fn('labelPicks.ask')(function* (
     'Labels:',
     ...asked.map((l, i) => `${String(i + 1)}. ${clip(l.label)}`),
   ].join('\n')
-  const done = yield* completeProgram(
-    'classify',
-    [],
-    outputSchema(
-      map.map((s) => s.id),
-      asked.length,
-    ),
+  const ids = map.map((s) => s.id)
+  const decided = yield* decideProgram(
+    subject,
+    decision.each(asked.length, decision.oneOf([...ids, NONE])),
     {
       caller: { type: 'user', id: input.userId },
       sensitivity: 'normal',
       instructions: INSTRUCTIONS,
       shared,
-      subject,
       // Sized to what is sent, so nothing is cut: the labels and each
       // criteria line are capped above, and the map is the tree it shows.
       budgetChars: INSTRUCTIONS.length + shared.length + subject.length + 64,
       ...(input.model === undefined ? {} : { model: input.model }),
     },
   )
-  if (done.output.kind !== 'object') return {}
-  return readLabelPicks(
-    done.output.object,
-    asked,
-    new Set(map.map((s) => s.id)),
-  )
+  return labelPicks(decided.answer, asked)
 })
 
 /**

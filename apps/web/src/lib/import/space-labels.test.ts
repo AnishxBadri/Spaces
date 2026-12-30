@@ -362,24 +362,24 @@ describe('the AI’s picks', () => {
     const fintech = await spaceId('Fintech')
     const cooling = await spaceId('Cooling')
     const model = stubModel((prompt) => ({
-      labels: [
+      answers: [
         {
           n: numberOf(prompt, 'fin-tech'),
-          spaceId: fintech,
+          pick: fintech,
           confidence: 0.93,
         },
         {
           n: numberOf(prompt, 'Chillers'),
-          spaceId: cooling,
+          pick: cooling,
           confidence: 0.86,
         },
         // Below the bar: not picked.
         {
           n: numberOf(prompt, 'Rockets'),
-          spaceId: fintech,
+          pick: fintech,
           confidence: 0.4,
         },
-        { n: numberOf(prompt, 'Knitting'), spaceId: 'none', confidence: 0.9 },
+        { n: numberOf(prompt, 'Knitting'), pick: 'none', confidence: 0.9 },
       ],
     }))
     const batchId = await stagedBatch(
@@ -440,8 +440,8 @@ describe('the AI’s picks', () => {
     await routeClassify()
     const fintech = await spaceId('Fintech')
     const model = stubModel((prompt) => ({
-      labels: [
-        { n: numberOf(prompt, 'fin-tech'), spaceId: fintech, confidence: 0.9 },
+      answers: [
+        { n: numberOf(prompt, 'fin-tech'), pick: fintech, confidence: 0.9 },
       ],
     }))
     const batchId = await stagedBatch([['Alpha', 'alpha.com', 'fin-tech']])
@@ -463,7 +463,7 @@ describe('the AI’s picks', () => {
   it('with no route for the lane, there are no picks and nothing fails', async () => {
     // Isolation is per file: an earlier test's route goes first.
     await db.delete(aiRoute).where(eq(aiRoute.lane, 'classify'))
-    const model = stubModel(() => ({ labels: [] }))
+    const model = stubModel(() => ({ answers: [] }))
     const batchId = await stagedBatch([['Alpha', 'alpha.com', 'fin-tech']], {
       userId: ME,
       model,
@@ -484,10 +484,10 @@ describe('the AI’s picks', () => {
       .set({ sensitive: true })
       .where(eq(entity.id, aerospace))
     const model = stubModel(() => ({
-      labels: [
+      answers: [
         // A space off the map is never picked.
-        { n: 1, spaceId: aerospace, confidence: 0.99 },
-        { n: 2, spaceId: cooling, confidence: 0.99 },
+        { n: 1, pick: aerospace, confidence: 0.99 },
+        { n: 2, pick: cooling, confidence: 0.99 },
       ],
     }))
     const picks = await Effect.runPromise(

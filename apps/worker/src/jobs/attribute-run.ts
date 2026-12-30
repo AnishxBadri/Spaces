@@ -36,7 +36,7 @@ export const runAttributeRun = (
       Effect.sync(() => {
         console.log(
           r.skipped === null
-            ? `[worker] attribute run ${data.entityId}/${data.attributeId}: ${String(r.suggestions.length)} suggestion(s), ${String(r.proposedOptions.length)} option proposal(s)`
+            ? `[worker] attribute run ${data.entityId}/${data.attributeId}: ${String(r.suggestions.length)} suggestion(s)`
             : `[worker] attribute run ${data.entityId}/${data.attributeId} skipped: ${r.skipped}`,
         )
       }),

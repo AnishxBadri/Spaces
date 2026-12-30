@@ -1,26 +1,23 @@
-import { Effect, Option, Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 import { FAILURE_LINES } from '#/lib/failures'
 import { and, asc, eq, gt, isNotNull, sql } from 'drizzle-orm'
 import type { LanguageModel } from 'ai'
 import { db } from '@spaces/db'
 import { interaction, interactionEntity, note } from '@spaces/db/schema'
 import type { InteractionMeta } from '@spaces/db/schema'
-import { JSON_SCHEMA_DRAFT } from '@spaces/core/ai/schema'
-import type { JsonSchema } from '@spaces/core/ai/schema'
 import { ref } from '@spaces/core/context/ref'
 import type { ContextItem } from '@spaces/core/context/types'
 import {
   EMAIL_CATEGORIES,
   EMAIL_CATEGORIES_MAX,
   clean,
-  isEmailCategory,
 } from '@spaces/core/interactions/email-listing'
-import type { EmailCategory } from '@spaces/core/interactions/email-listing'
 import { QUEUES } from '@spaces/core/queue/names'
 import { enqueue } from '#/lib/queue'
 import { completeMessage, completeProgram } from './complete'
-import type { CompleteFailure } from './complete'
-import type { AiLane } from './lanes'
+import type { CompleteFailure, CompleteOptions } from './complete'
+import { decideProgram } from './decide'
+import { decision } from './decision'
 import { sensitivityFor } from './sensitivity-for'
 import type { SensitivityReadFailed } from './sensitivity-for'
 import type { SensitivityVia } from './sensitivity'
@@ -117,36 +114,10 @@ const CATEGORY_TASK = [
   'Choose none when nothing fits.',
 ].join('\n')
 
-function categorySchema(): JsonSchema {
-  return {
-    $schema: JSON_SCHEMA_DRAFT,
-    title: 'email categories',
-    type: 'object',
-    properties: {
-      categories: {
-        type: 'array',
-        maxItems: EMAIL_CATEGORIES_MAX,
-        items: { type: 'string', enum: [...EMAIL_CATEGORIES] },
-      },
-    },
-    required: ['categories'],
-    additionalProperties: false,
-  }
-}
-
-const categoryAnswer = Schema.decodeUnknownOption(
-  Schema.Struct({ categories: Schema.Array(Schema.String) }),
-)
-
-/** The categories an answer names that are categories, deduped, capped. */
-export function categoriesOf(answer: unknown): Array<EmailCategory> | null {
-  const parsed = categoryAnswer(answer)
-  if (Option.isNone(parsed)) return null
-  return [...new Set(parsed.value.categories.filter(isEmailCategory))].slice(
-    0,
-    EMAIL_CATEGORIES_MAX,
-  )
-}
+/** Zero to the most categories an email carries, from the fixed list. */
+const CATEGORIES = decision.anyOf(EMAIL_CATEGORIES, {
+  max: EMAIL_CATEGORIES_MAX,
+})
 
 /**
  * The email's gate: the first of its records, then its body, that resolves
@@ -248,22 +219,16 @@ export const summarizeEmailProgram = Effect.fn('summarizeEmail')(function* (
       at: row.occurredAt.toISOString(),
     },
   ]
-  const call = (
-    lane: AiLane,
-    instructions: string,
-    schema: JsonSchema | undefined,
-  ) =>
-    completeProgram(lane, items, schema, {
-      // Nobody pressed anything: the lane runs off the arrival, as the
-      // workspace, on the workspace's key.
-      caller: { type: 'system' },
-      sensitivity: gate.sensitive ? 'sensitive' : 'normal',
-      ...(gate.via === null ? {} : { via: gate.via }),
-      budgetChars: BUDGET_CHARS,
-      instructions,
-      ...(input.model === undefined ? {} : { model: input.model }),
-      ...(input.jobRunId === undefined ? {} : { jobRunId: input.jobRunId }),
-    })
+  const opts = {
+    // Nobody pressed anything: the lane runs off the arrival, as the
+    // workspace, on the workspace's key.
+    caller: { type: 'system' },
+    sensitivity: gate.sensitive ? 'sensitive' : 'normal',
+    ...(gate.via === null ? {} : { via: gate.via }),
+    budgetChars: BUDGET_CHARS,
+    ...(input.model === undefined ? {} : { model: input.model }),
+    ...(input.jobRunId === undefined ? {} : { jobRunId: input.jobRunId }),
+  } satisfies Omit<CompleteOptions, 'instructions'>
   const gated = <TValue>(
     effect: Effect.Effect<
       TValue | HalfOutcome,
@@ -280,7 +245,12 @@ export const summarizeEmailProgram = Effect.fn('summarizeEmail')(function* (
   const summary: HalfOutcome = wantSummary
     ? yield* gated(
         Effect.gen(function* () {
-          const answered = yield* call('synthesize', SUMMARY_TASK, undefined)
+          const answered = yield* completeProgram(
+            'synthesize',
+            items,
+            undefined,
+            { ...opts, instructions: SUMMARY_TASK },
+          )
           const text = clean(
             answered.output.kind === 'text' ? answered.output.text : undefined,
           )
@@ -293,17 +263,13 @@ export const summarizeEmailProgram = Effect.fn('summarizeEmail')(function* (
   const categories: HalfOutcome = wantCategories
     ? yield* gated(
         Effect.gen(function* () {
-          const answered = yield* call(
-            'classify',
-            CATEGORY_TASK,
-            categorySchema(),
-          )
-          const picked = categoriesOf(
-            answered.output.kind === 'object'
-              ? answered.output.object
-              : undefined,
-          )
-          if (picked === null) return 'blank' as const
+          const decided = yield* decideProgram('', CATEGORIES, {
+            ...opts,
+            items,
+            instructions: CATEGORY_TASK,
+          })
+          if (!decided.readable) return 'blank' as const
+          const picked = decided.answer.map((c) => c.pick)
           return yield* writeOnce(interactionId, 'categories', {
             categories: picked,
           })
